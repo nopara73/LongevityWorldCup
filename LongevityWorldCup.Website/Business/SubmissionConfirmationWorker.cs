@@ -145,17 +145,27 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
 }
 
 public sealed class SubmissionConfirmationWorker(SubmissionConfirmationDispatcher dispatcher,
+    LabSubmissionStore labs, TimeProvider clock,
     ILogger<SubmissionConfirmationWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Durable submission confirmation worker started.");
+        var nextCleanup = clock.GetUtcNow();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         try
         {
             do
             {
-                try { await dispatcher.RunOnceAsync(stoppingToken); }
+                try
+                {
+                    await dispatcher.RunOnceAsync(stoppingToken);
+                    if (clock.GetUtcNow() >= nextCleanup)
+                    {
+                        nextCleanup = clock.GetUtcNow().AddHours(1);
+                        labs.RemoveExpired();
+                    }
+                }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {

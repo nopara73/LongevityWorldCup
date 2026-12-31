@@ -12,7 +12,8 @@ public sealed class ApplicationUploadLimitMiddleware(RequestDelegate next)
     {
         var endpoint = context.GetEndpoint();
         if (endpoint?.Metadata.GetMetadata<ControllerActionDescriptor>() is not
-                { ControllerName: "Application", ActionName: "Application" } ||
+                ({ ControllerName: "Application", ActionName: "Application" }
+                 or { ControllerName: "Labs", ActionName: "Submit" or "Complete" }) ||
             endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize
             is not long limit)
         {

@@ -17,7 +17,8 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
     {
         await using var context = await Browser.NewContextAsync(new()
         {
-            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            // The compact nine-marker sheet needs a shorter viewport to allow a 580px scroll.
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = action == "scroll" ? 650 : 844 },
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);

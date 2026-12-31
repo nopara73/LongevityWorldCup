@@ -22,7 +22,9 @@ public sealed class FlowProgressBrowserTests(
     [InlineData("/apply?fake=1", 195, 32)]
     [InlineData("/apply?fake=1", 320, 32)]
     [InlineData("/apply", 320, 32)]
-    public async Task JourneyLabels_KeepWholeWordsAtPhoneZoomAndEnlargedText(string path, int width, int rootSize)
+    [InlineData("/pheno-age", 1440, 16)]
+    [InlineData("/apply?fake=1", 1024, 16)]
+    public async Task JourneyHeader_FitsOnDesktopAndLeavesRoomForTheFormOnPhones(string path, int width, int rootSize)
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
@@ -35,7 +37,16 @@ public sealed class FlowProgressBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync(path, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.EvaluateAsync("() => document.fonts.ready");
-        var issues = await page.Locator("#mainProgressBar .stage-label").EvaluateAllAsync<string[]>("""
+        if (width < 850)
+        {
+            await Assertions.Expect(page.Locator("#lwc-site-header")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#mainProgressBar")).ToBeHiddenAsync();
+        }
+        else
+        {
+            await Assertions.Expect(page.Locator("#lwc-site-header #mainProgressBar")).ToBeVisibleAsync();
+        }
+        var issues = await page.Locator("#mainProgressBar .stage-label:visible").EvaluateAllAsync<string[]>("""
             labels => labels.flatMap(label => {
                 const range = document.createRange();
                 range.selectNodeContents(label);
@@ -50,7 +61,7 @@ public sealed class FlowProgressBrowserTests(
                 return failures;
             })
             """);
-        Assert.Equal(3, await page.Locator("#mainProgressBar .stage-label").CountAsync());
+        Assert.Equal(width < 850 ? 0 : 3, await page.Locator("#mainProgressBar .stage-label:visible").CountAsync());
         Assert.Empty(issues);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"));
         if (path.StartsWith("/apply", StringComparison.Ordinal))
@@ -185,18 +196,15 @@ public sealed class FlowProgressBrowserTests(
             await page.Keyboard.PressAsync("Escape");
 
             await page.EvaluateAsync("window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })");
-            var strip = page.Locator("#site-sticky-progress");
-            await Assertions.Expect(strip).ToBeVisibleAsync();
-            Assert.True(await strip.EvaluateAsync<bool>("""
-                strip => {
+            await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#site-sticky-header")).ToBeHiddenAsync();
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => {
                     const [camera, labs] = [...document.querySelectorAll('.sub-progress-kit')].map(e => e.getBoundingClientRect());
-                    return camera.right <= labs.left && strip.scrollWidth <= strip.clientWidth + 1
-                        && [...strip.querySelectorAll('.sticky-dot, .sticky-stage-label, .sticky-kit-stop')].every(item => {
-                            const rect = item.getBoundingClientRect();
-                            return rect.width > 0 && rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
-                        });
+                    return camera.width > 0 && labs.width > 0 && camera.left >= 0
+                        && camera.right <= labs.left && labs.right <= document.documentElement.clientWidth;
                 }
-                """), "The full Submit strip and both application stops must fit at phone zoom.");
+                """), "Both application stops must fit at phone zoom.");
 
             await page.EvaluateAsync("() => { currentStage = 6; goToStage(6); }");
             Assert.True(await page.Locator("#subStage6").EvaluateAsync<bool>("""
@@ -305,6 +313,12 @@ public sealed class FlowProgressBrowserTests(
 
         async Task ExpectStationAsync(string stageId, bool connectorShouldMove)
         {
+            if (width < 850)
+            {
+                await Assertions.Expect(page.Locator("#mainProgressBar [aria-current=step]")).ToHaveAttributeAsync("id", stageId);
+                await Assertions.Expect(page.Locator("#mainProgressBar")).ToBeHiddenAsync();
+                return;
+            }
             await page.WaitForFunctionAsync("""
                 id => window.__journeyFrames.at(-1) === [id, id, 1].join(' ')
                     && window.__connectorFull && document.querySelector('#mainProgressBar.is-live')

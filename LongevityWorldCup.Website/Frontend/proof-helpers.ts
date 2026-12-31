@@ -2713,6 +2713,77 @@ window.pastedUploadFiles = event => {
     return data.files;
 };
 
+async function optimizeProofImageOrFallback(raw: string) {
+    let candidate = raw;
+    try {
+        const { dataUrl } = await window.optimizeImageClient(raw, proofOptimizationOptions);
+        candidate = dataUrl || raw;
+    } catch (_) { /* Keep a decodable original when optimization fails. */ }
+    // Match the server's encoded-image limit. A corrupt image or an
+    // oversized fallback must not become a broken, submittable page.
+    if (candidate.length > 10 * 1024 * 1024) {
+        throw new Error('Proof image exceeds the encoded-image limit.');
+    }
+    const image = new Image();
+    image.src = candidate;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Proof image could not be decoded.');
+    return { source: candidate, width: image.naturalWidth, height: image.naturalHeight };
+}
+
+async function renderProofPage(pdfDoc: PdfDocument, pageNum: number, willReadFrequently: boolean) {
+    const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
+    let viewport = page.getViewport({ scale: 1.5 });
+    const longestSide = Math.max(viewport.width, viewport.height);
+    if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
+        throw new Error('Proof page has invalid dimensions.');
+    }
+    if (longestSide > proofOptimizationOptions.maxSize) {
+        viewport = page.getViewport({ scale: 1.5 * proofOptimizationOptions.maxSize / longestSide });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const context = canvas.getContext('2d', { willReadFrequently });
+    if (!context) throw new Error('Canvas context unavailable.');
+    try {
+        await renderPdfPage(page, context, viewport);
+        const encoded = await encodeProofCanvas(canvas);
+        return { page, canvas, context, encoded };
+    } catch (error) {
+        canvas.width = canvas.height = 0;
+        throw error;
+    }
+}
+
+// Assisted entry keeps each report intact. Only commit its pages to the list
+// after the whole document has been opened, decoded and checked.
+export async function prepareLabReport(file: File, remaining: number, progress: (page: number, total: number) => void) {
+    const limit = 'Choose up to ' + maxProofImages + ' images or PDF pages in total.';
+    if (!isSupportedProofFile(file)) throw new Error('Choose an image or a PDF.');
+    if (remaining < 1) throw new Error(limit);
+    if (!isProofPdfFile(file)) {
+        const raw = await LwcUploadPhoto.read(file, proofOptimizationOptions.maxSize);
+        return [(await optimizeProofImageOrFallback(raw)).source];
+    }
+    const pdf = await openProofPdf(await file.arrayBuffer(), file.name);
+    if (!pdf) return [];
+    try {
+        if (pdf.numPages > remaining) throw new Error(limit);
+        const images: string[] = [];
+        for (let n = 1; n <= pdf.numPages; n++) {
+            progress(n, pdf.numPages);
+            const { canvas, encoded } = await renderProofPage(pdf, n, false);
+            canvas.width = canvas.height = 0;
+            images.push(encoded.source);
+        }
+        if (!images.length) throw new Error('This PDF is empty.');
+        return images;
+    } finally {
+        void disposePdf(pdf);
+    }
+}
+
 window.setupProofUploadHTML = function (
     nextButton: HTMLButtonElement,
     uploadProofButton: HTMLButtonElement,
@@ -2869,24 +2940,6 @@ window.setupProofUploadHTML = function (
             if (!maskDraft.available && options?.redactionScope) {
                 review.announce('This browser cannot remember redactions after a refresh. Check each proof before submitting.');
             }
-            const optimizeProofImageOrFallback = async (raw: string) => {
-                let candidate = raw;
-                try {
-                    const { dataUrl } = await window.optimizeImageClient(raw, proofOptimizationOptions);
-                    candidate = dataUrl || raw;
-                } catch (_) { /* Keep a decodable original when optimization fails. */ }
-                // Match the server's encoded-image limit. A corrupt image or an
-                // oversized fallback must not become a broken, submittable page.
-                if (candidate.length > 10 * 1024 * 1024) {
-                    throw new Error('Proof image exceeds the encoded-image limit.');
-                }
-                const image = new Image();
-                image.src = candidate;
-                await image.decode();
-                if (!image.naturalWidth || !image.naturalHeight) throw new Error('Proof image could not be decoded.');
-                return { source: candidate, width: image.naturalWidth, height: image.naturalHeight };
-            };
-
             const keepPdfRedactions = async (source: string, label: string): Promise<string | null> => {
                 if (options?.isActive?.() === false) return null;
                 const edited = await review.redactPdfCopy(source, label);
@@ -2944,23 +2997,9 @@ window.setupProofUploadHTML = function (
                                     hitImageLimit = true;
                                     break;
                                 }
-                                const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
-                                let viewport = page.getViewport({ scale: 1.5 });
-                                const longestSide = Math.max(viewport.width, viewport.height);
-                                if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
-                                    throw new Error('Proof page has invalid dimensions.');
-                                }
-                                if (longestSide > proofOptimizationOptions.maxSize) {
-                                    viewport = page.getViewport({ scale: 1.5 * proofOptimizationOptions.maxSize / longestSide });
-                                }
-                                const canvas = document.createElement('canvas');
-                                canvas.width = viewport.width;
-                                canvas.height = viewport.height;
-                                const context = canvas.getContext('2d', { willReadFrequently: maskDraft.available });
-                                if (!context) throw new Error('Canvas context unavailable.');
+                                const { page, canvas, context, encoded } =
+                                    await renderProofPage(pdfDoc, pageNum, maskDraft.available);
                                 try {
-                                    await renderPdfPage(page, context, viewport);
-                                    const encoded = await encodeProofCanvas(canvas);
                                     const rendition = await imageFingerprint(encoded.source);
                                     const optimizedPage = redactedImages.get(rendition) || encoded.source;
                                     if (optimizedPage === encoded.source) {

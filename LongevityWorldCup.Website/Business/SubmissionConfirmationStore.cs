@@ -44,20 +44,47 @@ public sealed class SubmissionConfirmationStore
         var receipt = new SubmissionConfirmation(key, fingerprint, response,
             now.Add(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime), message?.ToString(),
             message is null ? "Skipped" : "Pending", now);
-        _database.RunDurable(db =>
-        {
-            using var command = db.CreateCommand();
-            // Repeated completion cannot change the recipient, response, content or delivery state.
-            // Retain the delivery tombstone even after response-cache expiry. Reusing an old
-            // submission ID must never reset Sent/Uncertain/Exhausted and resend its receipt.
-            command.CommandText = """
-                INSERT INTO SubmissionConfirmations (SubmissionKey, State, NextAttemptUtc, Data)
-                VALUES ($key, $state, $next, $data)
-                ON CONFLICT(SubmissionKey) DO NOTHING;
-                """;
-            Bind(command, receipt);
-            command.ExecuteNonQuery();
-        });
+        _database.RunDurable(db => Insert(db, null, receipt));
+    }
+
+    // Lab notices commit with the corresponding review, even if the browser disconnects.
+    internal void QueueLabMessage(SqliteTransaction transaction, string id, MimeMessage message, DateTimeOffset now)
+    {
+        var key = Key("labs:" + id);
+        message.MessageId = MessageId(key);
+        Insert(transaction.Connection!, transaction, new SubmissionConfirmation(key, key,
+            new ApplicationSubmissionResponse(true, false, null, null), now.AddDays(2),
+            message.ToString(), "Pending", now));
+    }
+
+    internal static void ForgetLabMessages(SqliteTransaction tx, string id)
+    {
+        using var command = tx.Connection!.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = """
+            UPDATE SubmissionConfirmations SET Data=json_set(Data, '$.Message', NULL)
+            WHERE SubmissionKey IN ($received, $result, $application);
+            """;
+        command.Parameters.AddWithValue("$received", Key($"labs:{id}:received"));
+        command.Parameters.AddWithValue("$result", Key($"labs:{id}:result"));
+        command.Parameters.AddWithValue("$application", Key($"labs:{id}:application"));
+        command.ExecuteNonQuery();
+    }
+
+    private static void Insert(SqliteConnection db, SqliteTransaction? transaction, SubmissionConfirmation receipt)
+    {
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        // Repeated completion cannot change the recipient, response, content or delivery state.
+        // Retain the delivery tombstone even after response-cache expiry. Reusing an old
+        // submission ID must never reset Sent/Uncertain/Exhausted and resend its receipt.
+        command.CommandText = """
+            INSERT INTO SubmissionConfirmations (SubmissionKey, State, NextAttemptUtc, Data)
+            VALUES ($key, $state, $next, $data)
+            ON CONFLICT(SubmissionKey) DO NOTHING;
+            """;
+        Bind(command, receipt);
+        command.ExecuteNonQuery();
     }
 
     internal SubmissionConfirmation? Get(string submissionId) => GetByKey(Key(submissionId));

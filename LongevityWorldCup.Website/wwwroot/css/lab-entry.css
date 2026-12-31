@@ -1,0 +1,603 @@
+/* Only new entries share the illustrated sheet. Returning athletes keep
+   their existing partial-draw editor and portrait. */
+body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
+.lab-entry {
+    --sheet-width: 1192px;
+    --sheet-gap: 16px;
+    --sheet-band: 46px;
+    --sheet-top: 18px;
+    --sheet-line: var(--lwc-border, #d1dfe5);
+    --sheet-radius: var(--lwc-radius-lg, 12px);
+}
+.lab-entry[data-clock="bortz"] { --sheet-width: 1380px; }
+
+.lab-entry #lwcStepsShell { margin: 0 auto; padding: 0; }
+.lab-entry #lwcStepsShell form[data-bioage-dates] { margin: 0 auto; }
+.lab-entry .lab-hero {
+    grid-area: scene;
+    position: relative;
+    isolation: isolate;
+    box-sizing: border-box;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    border-radius: 14px;
+    background:
+        linear-gradient(91deg, #0b141d, #0b151ef7 15%, #0d1922ba 40%, transparent 78%),
+        linear-gradient(0deg, #0b141d8c, transparent 46%),
+        #111c27 url("/assets/content-images/apply-bloodwork-1280.webp") 84% center / cover no-repeat;
+    padding: 16px 22px;
+    color: white;
+}
+.lab-hero :is(#mainPageTitleH2, #mainInstructions) {
+    margin: 0;
+    padding: 0;
+    width: auto;
+    max-width: 100%;
+    min-height: 0;
+    color: white;
+    text-align: left;
+}
+.lab-hero #mainPageTitleH2 {
+    font: 700 clamp(32px, 2.96vw, 42px)/1.035 Roboto, sans-serif;
+    letter-spacing: -1.25px;
+}
+.lab-hero .blood-sport-accent { color: #ff7182; }
+.lab-hero .blood-sport-accent::before { content: "\a"; white-space: pre; }
+.lab-hero #mainInstructions { margin-top: 11px; font-size: 16px; line-height: 1.34; }
+.lab-hero #mainInstructions strong { color: inherit; }
+
+.lab-alternative {
+    grid-area: upload;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 7px;
+    box-sizing: border-box;
+    padding: 5px 16px 5px 19px;
+    border-radius: var(--sheet-radius);
+    border: 1px solid color-mix(in srgb, var(--lwc-accent) 20%, var(--lwc-surface));
+    background: var(--lwc-surface-accent);
+    color: var(--lwc-ink, #17212b);
+    line-height: 1.3;
+}
+.lab-alternative strong { display: block; font-size: 16.5px; letter-spacing: -.1px; }
+.lab-alternative small { display: block; margin-top: 2px; font-size: 14px; color: var(--lwc-muted); }
+#uploadLabs {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 15px;
+    min-height: 45px;
+    border: 1px solid #54aabd;
+    border-radius: 8px;
+    background: var(--lwc-surface);
+    box-shadow: none;
+    color: var(--lwc-accent);
+    font: 700 16px Roboto, sans-serif;
+    cursor: pointer;
+}
+#uploadLabs:hover { background: var(--lwc-accent-soft); }
+#uploadLabs:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
+
+.lab-entry #lwc-step-2 > .bioage-biomarker-progress { font-size: 14px; font-weight: 700; }
+/* Narrower phones use the original stacked measurement and unit. */
+@media (min-width: 360px) {
+    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 {
+        --control-height: 46px;
+        --marker-size: 15.5px;
+        --unit-size: 13.5px;
+        --marker-pad: 14px;
+        --input-width: minmax(164px, 43%);
+
+        & .biomarker-card {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) var(--input-width);
+            gap: 8px;
+            align-items: center;
+            box-sizing: border-box;
+            min-width: 0;
+        }
+        & .biomarker-card:has(#urea, #hba1c) { --input-width: minmax(202px, 44%); }
+        & .biomarker-card-header {
+            display: flex;
+            box-sizing: border-box;
+            align-items: center;
+            min-width: 0;
+            min-height: 0;
+            height: auto;
+            font-size: var(--marker-size);
+            letter-spacing: -.1px;
+            line-height: 1.2;
+            text-align: left;
+            gap: 7px;
+        }
+        & .toggle-icon { flex-shrink: 0; }
+        & .biomarker-card-content {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-width: 0;
+        }
+        & .input-group {
+            display: grid;
+            grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+            grid-template-rows: 100%;
+            gap: 0;
+            width: 100%;
+            max-width: none;
+            min-width: 0;
+            height: var(--control-height);
+            min-height: var(--control-height);
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+        & .input-group:has(#urea, #hba1c) { grid-template-columns: minmax(0, 1fr) minmax(119px, 59%); }
+        & .input-group :is(input, select, .bioage-fixed-unit) {
+            padding-block: 0;
+            height: 100%;
+            min-height: 0;
+            min-width: 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        & .input-group input {
+            grid-area: 1 / 1;
+            padding-inline: 10px 2px;
+            font-size: max(16px, 1rem);
+        }
+        & .input-group :is(select, .bioage-fixed-unit) {
+            grid-area: 1 / 2;
+            border-top: 0 !important;
+            border-left: 1px solid var(--sheet-line) !important;
+            padding-inline: 10px 4px;
+            font-weight: 600;
+            font-size: var(--unit-size);
+            line-height: 1.15;
+            align-content: center;
+        }
+        & .input-group select {
+            padding-right: 19px;
+            background-position: right 5px center;
+            background-size: 12px auto;
+        }
+        & .input-group :is(#ureaUnit, #hba1cUnit) { font-size: 12px; padding-left: 6px; }
+        @supports (appearance: base-select) {
+            & .input-group select { padding-right: 5px; column-gap: 2px; }
+            & .input-group select::picker-icon { width: 12px; height: 12px; }
+        }
+        & .crp-entry-note { margin: 3px 0 0; font-size: 11.5px; line-height: 1.18; text-align: left; }
+    }
+}
+
+@media (min-width: 850px) {
+    body.lab-entry main.initial-view-main {
+        margin-top: var(--sheet-top);
+        padding-inline: 0;
+        width: calc(100% - 52px);
+        max-width: var(--sheet-width);
+    }
+    .lab-entry #lwcStepsShell,
+    .lab-entry #lwcStepsShell form[data-bioage-dates] { width: 100%; max-width: none; }
+
+    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) {
+        --bioage-pad-x: 16px;
+        --bioage-pad-y: 0px;
+        --edge: calc(-1 * var(--sheet-gap));
+        --bleed: calc(100% + 2 * var(--sheet-gap));
+        --sheet-height: clamp(478px, 100vh - 286px, 661px);
+        --group-height: 39px;
+        box-sizing: border-box;
+        padding: 0 var(--sheet-gap);
+        border-radius: 16px;
+        border: 1px solid var(--sheet-line);
+        background: var(--lwc-surface, white);
+        box-shadow: 0 2px 8px #142a3810;
+        overflow: visible;
+        & .lwc-wizard-nav {
+            margin: 0 var(--edge);
+            padding: 0 var(--sheet-gap);
+            width: var(--bleed);
+            height: var(--sheet-band);
+            min-height: var(--sheet-band);
+            border-radius: 15px 15px 0 0;
+            box-sizing: border-box;
+            align-items: center;
+        }
+        & .lwc-wizard-nav > div { min-height: 32px; height: 100%; }
+        &:has(#lwc-step-2.lwc-step--active) .lwc-wizard-nav { padding-right: 240px; }
+
+        & #lwc-step-1.lwc-step--active {
+            display: grid;
+            grid-template-columns: minmax(0, 1.68fr) minmax(333px, 1.5fr) minmax(222px, 1fr);
+            gap: var(--sheet-gap);
+            padding-top: var(--sheet-gap);
+            align-items: stretch;
+        }
+        & #lwc-step-1 .lab-hero {
+            grid-area: 1 / 1;
+            min-height: 252px;
+            justify-content: flex-end;
+            background-position: center, center, 76% 41%;
+            padding: 16px 24px 23px;
+        }
+        & #dobFieldset { grid-area: 1 / 2; }
+        & #dobFieldset > #dob-month { padding-left: .3rem; }
+        & #lwc-step-1 > fieldset:nth-of-type(2) { grid-area: 1 / 3; }
+        & #lwc-step-1 > :is(.flow-action-dock-placeholder, .lwc-step-actions) {
+            grid-column: 1 / -1;
+            margin: 0 var(--edge);
+            width: var(--bleed);
+            max-width: none;
+        }
+        & #lwc-step-1 > .lwc-step-actions { padding-inline: var(--sheet-gap); border-radius: 0 0 15px 15px; }
+
+        /* Named areas preserve the form's logical domain order on narrow screens. */
+        & #lwc-step-2.lwc-step--active {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+            grid-template-rows: 29fr 5fr 9fr 12fr 21fr 24fr;
+            grid-template-areas:
+                "scene  liver"
+                "upload liver"
+                "upload kidney"
+                "immune kidney"
+                "immune metabolic"
+                "immune inflammation";
+            gap: 0 var(--sheet-gap);
+            position: relative;
+            min-height: var(--sheet-height);
+            height: var(--sheet-height);
+            box-sizing: content-box;
+            padding: var(--sheet-gap) 0;
+            width: 100%;
+            max-width: 100%;
+        }
+        & #lwc-step-2:has(.bioage-biomarker-error:not([hidden]), #crp-score-note:not(:empty)) {
+            height: auto;
+            & .biomarker-card { flex-basis: auto; padding-block: 5px; }
+        }
+        & #lwc-step-2 .bioage-biomarker-progress {
+            position: absolute;
+            inset: calc(-1 * var(--sheet-band)) 0 auto auto;
+            display: flex;
+            align-items: center;
+            height: var(--sheet-band);
+            width: max-content;
+            margin: 0;
+            padding: 0;
+            border: 0;
+            background: none;
+            pointer-events: none;
+        }
+        & #lwc-step-2 .lab-hero { margin-bottom: calc(.8 * var(--sheet-gap)); padding-block: 0; }
+        & #lwc-step-2 .lab-alternative { margin-bottom: var(--sheet-gap); }
+        & #lwc-step-2 > fieldset {
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            overflow: visible;
+            width: 100%;
+            min-width: 0;
+            margin: 0;
+            padding: 0;
+            border: 1px solid var(--sheet-line);
+            border-bottom: 0;
+            border-radius: 0;
+            box-sizing: border-box;
+            background: var(--lwc-surface, white);
+        }
+        & #lwc-step-2 > fieldset:has(#wbc) { grid-area: immune; }
+        & #lwc-step-2 > fieldset:has(#albumin) { grid-area: liver; }
+        & #lwc-step-2 > fieldset:has(#creatinine) { grid-area: kidney; }
+        & #lwc-step-2 > fieldset:has(#glucose) { grid-area: metabolic; }
+        & #lwc-step-2 > fieldset:has(#crp) { grid-area: inflammation; }
+        & #lwc-step-2 > fieldset:has(#shbg) { grid-area: hormones; }
+        & #lwc-step-2 > fieldset:has(#wbc, #albumin) { border-radius: var(--sheet-radius) var(--sheet-radius) 0 0; }
+        & #lwc-step-2 > fieldset:has(#crp, #shbg) { border-radius: 0 0 var(--sheet-radius) var(--sheet-radius); }
+        & #lwc-step-2 > fieldset > legend {
+            float: left;
+            flex: 0 0 var(--group-height);
+            height: var(--group-height);
+            min-height: var(--group-height);
+            margin: 0;
+            padding: 0 14px;
+            width: 100%;
+            font-size: 12.5px;
+            color: var(--lwc-muted);
+            background: var(--lwc-surface-muted);
+            border-radius: inherit;
+        }
+        & #lwc-step-2 legend .category-icon { flex: 0 0 22px; height: 22px; min-height: 22px; min-width: 22px; font-size: 12px; }
+        & #lwc-step-2 .biomarker-card {
+            flex: 1 1 0;
+            margin: 0;
+            padding: 0 var(--marker-pad);
+            min-height: calc(var(--control-height) + 5px);
+            width: 100%;
+            height: auto;
+            border-radius: 0;
+        }
+        & #lwc-step-2 .biomarker-card:last-child { border-bottom: 1px solid var(--sheet-line); }
+        & #lwc-step-2 :is(.biomarker-card-header, .biomarker-card-content) { align-self: center; padding: 0 !important; }
+        & #lwc-step-2 > fieldset > legend { border-radius: 0; }
+        & #lwc-step-2 > fieldset:has(#wbc, #albumin) > legend { border-radius: 11px 11px 0 0; }
+        & #lwc-step-2 .biomarker-card:has(#crp) .biomarker-card-header { margin-top: -28px; }
+        /* Keep the dock's reservation outside the marker grid. Otherwise it
+           competes with the last row and compresses the Bortz panel. */
+        &:has(#lwc-step-2.lwc-step--active) { margin-bottom: 110px; }
+        & #lwc-step-2 > :is(.flow-action-dock-placeholder, #lwcStepTwoActions) {
+            position: absolute;
+            inset: 100% 0 auto;
+            margin: var(--sheet-gap) auto 0;
+        }
+    }
+    .lab-entry #lwcStepsShell #phenoAgeForm #lwc-step-2 > fieldset:has(#wbc) { border-radius: var(--sheet-radius); }
+    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-1.lwc-step--active {
+        grid-template-columns: minmax(0, 1fr) minmax(333px, 1.18fr) minmax(222px, .82fr);
+    }
+    .lab-entry #bortzAgeForm #lwc-step-2 .lab-alternative small { font-size: 13px; }
+    .lab-entry #bortzAgeForm #uploadLabs { font-size: 15px; padding-inline: 12px; }
+    .lab-entry #bortzAgeForm #lwc-step-2 .lab-hero #mainPageTitleH2 { font-size: clamp(29px, 4vh, 38px); }
+    .lab-entry #bortzAgeForm #lwc-step-2 .lab-hero #mainInstructions { font-size: 14px; margin-top: 7px; }
+}
+
+@media (min-width: 1180px) {
+    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-2.lwc-step--active {
+        --sheet-height: clamp(510px, 100vh - 266px, 678px);
+        --group-height: clamp(32px, 4.23vh, 40px);
+        --control-height: clamp(42px, 5.14vh, 46px);
+        --marker-size: 14.5px;
+        --marker-pad: 12px;
+        --unit-size: 13px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: 27fr 6fr 10fr 33fr 3fr 21fr;
+        grid-template-areas:
+            "scene  immune       kidney"
+            "upload immune       kidney"
+            "upload immune       metabolic"
+            "liver  immune       metabolic"
+            "liver  immune       hormones"
+            "liver  inflammation hormones";
+        & > fieldset:has(#albumin) { border-radius: var(--sheet-radius); }
+        & > fieldset:has(#creatinine) { border-radius: var(--sheet-radius) var(--sheet-radius) 0 0; }
+        & > fieldset:has(#creatinine) > legend { border-radius: 11px 11px 0 0; }
+        & .biomarker-card { gap: 6px; }
+    }
+}
+@media (min-width: 850px) and (max-width: 1310px) {
+    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-2.lwc-step--active {
+        --marker-size: 13.5px;
+        --unit-size: 12.5px;
+        & .input-group :is(select, .bioage-fixed-unit) { padding-left: 6px; }
+    }
+    .lab-entry #lwcStepsShell #lwc-step-2 .lab-alternative {
+        padding-inline: 11px;
+        & strong { font-size: 15px; }
+        & small { font-size: 12.5px; }
+        & #uploadLabs { font-size: 14px; padding-inline: 9px; }
+    }
+}
+@media (min-width: 850px) and (max-width: 1179px) {
+    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-2.lwc-step--active {
+        --sheet-height: 940px;
+        --group-height: 37px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: 19fr 9fr 2fr 24fr 30fr 16fr;
+        grid-template-areas:
+            "scene        liver"
+            "upload       liver"
+            "immune       liver"
+            "immune       kidney"
+            "immune       metabolic"
+            "inflammation hormones";
+    }
+    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-1.lwc-step--active {
+        grid-template-columns: minmax(0, 1.4fr) minmax(325px, 1.4fr) minmax(180px, .9fr);
+    }
+}
+@media (min-width: 850px) and (max-width: 959px) {
+    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-1.lwc-step--active {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+        & .lab-hero { grid-row: 1 / 3; }
+        & > fieldset:nth-of-type(2) { grid-row: 2; grid-column: 2; }
+    }
+}
+@media (min-width: 850px) and (max-height: 815px) {
+    .lab-entry { --sheet-gap: 12px; --sheet-top: 12px; --sheet-band: 42px; }
+    .lab-entry #lwcStepsShell #phenoAgeForm #lwc-step-2 {
+        --group-height: 34px;
+        --sheet-height: clamp(473px, 100vh - 246px, 569px);
+    }
+    .lab-entry #lwc-step-2 .lab-hero #mainPageTitleH2 { font-size: 32px; }
+    .lab-entry #lwc-step-2 .lab-hero #mainInstructions { font-size: 14px; margin-top: 7px; }
+    #uploadLabs { min-height: 40px; }
+}
+@media (min-width: 1180px) and (max-height: 815px) {
+    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-2.lwc-step--active {
+        --sheet-height: clamp(510px, 100vh - 250px, 565px);
+        --group-height: 30px;
+        & .biomarker-card { min-height: calc(var(--control-height) + 3px); }
+    }
+}
+@media (min-width: 1180px) and (max-height: 750px) {
+    .lab-entry[data-clock="bortz"] { --sheet-top: 6px; --sheet-gap: 10px; --sheet-band: 36px; }
+}
+@media (max-width: 849px) {
+    .lab-entry #lwcStepsShell form[data-bioage-dates] { width: 100%; }
+    .lab-entry #lwcStepsShell > .lab-hero {
+        padding: 17px 19px 16px;
+        width: 100%;
+        margin: 0 auto 12px;
+        max-width: 760px;
+    }
+    .lab-hero #mainPageTitleH2 { font-size: 34px; }
+    .lab-hero #mainInstructions { font-size: 14px; margin-top: 10px; }
+    .lab-entry #lwc-step-2 > .lab-alternative {
+        margin: 11px 0 12px;
+        padding: 11px 12px;
+        border-radius: 10px;
+    }
+    .lab-alternative strong { font-size: 15px; }
+    .lab-alternative small { font-size: 12.5px; }
+    #uploadLabs { font-size: 14.5px; min-height: 43px; gap: 6px; padding: 0 10px; }
+}
+@media (min-width: 360px) and (max-width: 849px) {
+    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 {
+        --marker-size: 14px;
+        --unit-size: 12px;
+        --control-height: 46px;
+        --input-width: minmax(160px, 45%);
+        & .biomarker-card { min-height: 65px; }
+        & .biomarker-card:has(#urea, #hba1c) { --input-width: minmax(201px, 57%); }
+        & .biomarker-card-header { padding: 6px 0 6px var(--bioage-pad-x, 12px); gap: 6px; }
+        & .biomarker-card-content { padding: 8px var(--bioage-pad-x, 12px) 8px 0 !important; }
+        & .input-group { grid-template-columns: 1fr 1fr; }
+        & .input-group:has(#urea, #hba1c) { grid-template-columns: 1fr minmax(118px, 61%); }
+        & .input-group input { padding-left: 6px; letter-spacing: -.15px; }
+        & .input-group :is(select, .bioage-fixed-unit) { padding-left: 5px; }
+    }
+}
+/* Enlarged text needs space for the full example and unit. Allow rows
+   to grow instead of shrinking the value or clipping a validation message. */
+@media (min-width: 850px) {
+    @container bioage-form (max-width: 46rem) {
+        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2.lwc-step--active {
+            height: auto;
+            grid-template-rows: auto;
+            & .lab-hero { min-height: 165px; }
+            & .lab-alternative { min-height: 78px; }
+            & .biomarker-card {
+                grid-template-columns: minmax(0, 1fr);
+                flex-basis: auto;
+                padding-block: 10px;
+            }
+            & .biomarker-card-header { font-size: .875rem; }
+            & .input-group { height: max(46px, 1.75rem); }
+            & .input-group :is(select, .bioage-fixed-unit) { font-size: .75rem; }
+            & .input-group:has(#hba1c, #urea) { grid-template-columns: 1fr 1.3fr; }
+            & .biomarker-card:has(#crp) .biomarker-card-header { margin-top: 0; }
+        }
+    }
+}
+@media (min-width: 360px) and (max-width: 849px) {
+    @container bioage-form (max-width: 17rem) {
+        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 {
+            & .biomarker-card { grid-template-columns: minmax(0, 1fr); }
+            & .biomarker-card-header { font-size: .875rem; }
+            & .biomarker-card-content { padding-left: var(--bioage-pad-x) !important; }
+            & .input-group { height: max(46px, 1.75rem); }
+        }
+    }
+}
+@media (max-width: 380px) {
+    .lab-entry #lwc-step-2 > .lab-alternative { gap: 4px; padding-inline: 8px; margin-inline: -3px; }
+    .lab-alternative strong { font-size: 14px; }
+    .lab-alternative small { font-size: 12px; }
+    #uploadLabs { font-size: 13.5px; padding-inline: 8px; gap: 4px; }
+}
+@media (max-width: 348px) {
+    .lab-alternative small { font-size: 11.5px; max-width: 112px; line-height: 1.22; }
+    #uploadLabs { font-size: 13px; padding-inline: 7px; }
+    .lab-entry #lwcStepsShell > .lab-hero { padding-inline: 14px; }
+    .lab-hero #mainPageTitleH2 { font-size: 29px; }
+    .lab-hero #mainInstructions { font-size: 13px; }
+}
+
+@media (max-width: 285px) {
+    .lab-entry #lwcStepsShell #bortzAgeForm #hba1cUnit { font-size: 13px; }
+    .lab-entry #lwc-step-2 > .lab-alternative { flex-wrap: wrap; gap: 8px; }
+    #uploadLabs { flex: auto; justify-content: center; }
+    .lab-hero #mainPageTitleH2 { font-size: clamp(20px, 10vw, 28px); }
+    .lab-hero #mainInstructions { overflow-wrap: anywhere; }
+}
+
+/* One row per report, regardless of how many pages it contains. */
+html:has(.lab-upload[open]) { overflow: hidden; }
+dialog.lab-upload {
+    --lab-padding: 25px;
+    width: min(500px, 100%);
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto;
+    border: none;
+    border-radius: 20px;
+    box-sizing: border-box;
+    padding: 0;
+    background: var(--lwc-surface);
+    box-shadow: 0 20px 90px #0818254d;
+    color: var(--lwc-ink, #17212b);
+    text-align: left;
+    overscroll-behavior: contain;
+    &::backdrop { background: #0918249c; }
+    & form { display: flex; flex-direction: column; padding: 16px var(--lab-padding) var(--lab-padding); margin: 0; width: auto; }
+    & h2 { display: flex; align-items: center; justify-content: space-between; font-size: 25px; letter-spacing: -.6px; line-height: 1.2; margin: 0 -10px 9px 0; color: inherit; }
+    & button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        margin: 0;
+        padding: 0;
+        font: 700 15px/1.2 Roboto, sans-serif;
+        width: auto;
+        min-height: 44px;
+        background: none;
+        box-shadow: none;
+        color: var(--lwc-accent);
+        border: none;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+    & button:hover:enabled { background: var(--lwc-surface-muted); }
+    & button:disabled { cursor: default; }
+    & button:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 1px; }
+    & :is(.lab-close, li button) { min-width: 44px; border-radius: 50%; font-size: 18px; color: var(--lwc-muted); }
+    & .lab-browse {
+        width: 100%;
+        padding: 23px 12px;
+        border: 1.5px dashed #73b2bc;
+        background: var(--lwc-surface-accent);
+        flex-direction: column;
+        font-size: 17px;
+        color: inherit;
+        & :is(i, u) { color: var(--lwc-accent); text-underline-offset: 3px; }
+        & i { font-size: 22px; }
+    }
+    &.dropping .lab-files { outline: 3px dashed var(--lwc-accent); border-radius: 9px; }
+    & ul { max-height: 36dvh; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--sheet-line); background: var(--lwc-surface-muted); border-radius: 10px; list-style: none; }
+    & li { display: flex; min-height: 48px; gap: 14px; align-items: center; padding: 0 5px 0 16px; color: var(--lwc-ink); font-size: 15px; }
+    & li > i { color: var(--lwc-accent); font-size: 17px; }
+    & li + li { border-top: 1px solid var(--sheet-line); }
+    & li span { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    & .lab-choices { display: flex; gap: 24px; margin: 6px 0 0; }
+    & .lab-choices button { padding: 0 4px; }
+    &:not(.has-files) :is(.lab-choices, ul), &.has-files .lab-browse, & .lab-camera { display: none; }
+    & label { margin: 12px 0 7px; font-size: 16px; font-weight: 700; color: inherit; }
+    & #lab-email { margin: 0; width: 100%; height: 48px; border: 1px solid #9aaeba; border-radius: 9px; padding-inline: 12px; box-sizing: border-box; background: var(--lwc-surface); color: inherit; font: 400 16px Roboto, sans-serif; }
+    & [role] { font-size: 14px; overflow-wrap: anywhere; }
+    & [role=alert]:not(:empty) { margin-top: 10px; color: var(--lwc-danger, #ab1730); }
+    & .lab-submit { width: 100%; margin-top: 16px; min-height: 51px; font-size: 16px; gap: 15px; color: white; background: #1e773d; }
+    & .lab-submit:hover:enabled { background: #166333; }
+    & .lab-submit:disabled { color: var(--lwc-muted); background: var(--lwc-surface-muted); }
+}
+@media (max-width: 849px) {
+    dialog.lab-upload {
+        --lab-padding: 20px;
+        width: 100%;
+        margin-bottom: 0;
+        border-radius: 20px 20px 0 0;
+        & form { padding-top: 10px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+        & form::before { content: ""; width: 40px; height: 4px; background: #d5dfe6; border-radius: 4px; align-self: center; margin-bottom: 6px; }
+        & h2 { font-size: 24px; }
+        & .lab-browse { display: none; }
+        &:not(.has-files) .lab-choices { display: flex; gap: 10px; }
+        &:not(.has-files) .lab-choices button { flex: 1; border: 1px solid #b7c8d1; }
+        & .lab-camera { display: inline-flex; }
+        & li { min-height: 49px; }
+        & label { margin-top: 10px; }
+    }
+}

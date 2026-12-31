@@ -264,6 +264,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddHostedService(sp => sp.GetRequiredService<SiteStatisticsService>());
             builder.Services.AddSingleton<ApplicationSubmissionRetryStore>();
             builder.Services.AddSingleton<SubmissionConfirmationStore>();
+            builder.Services.AddSingleton<LabSubmissionStore>();
             builder.Services.AddSingleton<ISubmissionConfirmationSender, SmtpSubmissionConfirmationSender>();
             builder.Services.AddSingleton<SubmissionConfirmationDispatcher>();
             if (builder.Configuration.GetValue("EnableSubmissionConfirmations", builder.Environment.IsProduction()))

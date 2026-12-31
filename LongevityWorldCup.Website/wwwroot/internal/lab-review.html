@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>Lab review | Longevity World Cup</title>
+    <link rel="icon" href="{{ASSET_FAVICON_ICO}}">
+    <link rel="stylesheet" href="{{ASSET_INITIAL_VIEW_CSS}}">
+    <script src="{{ASSET_INITIAL_VIEW_JS}}"></script>
+    <script>window.LwcInitialView.prepare();</script>
+    <link rel="stylesheet" href="{{ASSET_FONT_AWESOME_CSS}}">
+    <link rel="stylesheet" href="{{ASSET_FLOW_CONTROLS_CSS}}">
+    <link rel="stylesheet" href="{{ASSET_AESTHETIC_SYSTEM_CSS}}">
+    <link rel="stylesheet" href="{{ASSET_LAB_REVIEW_CSS}}">
+    <script src="{{ASSET_UPLOAD_PHOTO_JS}}" data-decoder="{{ASSET_HEIC_DECODER_JS}}" defer></script>
+    <script src="{{ASSET_MISC_JS}}" type="module"></script>
+    <script src="{{ASSET_PROOF_HELPERS_JS}}" type="module"></script>
+    <script src="{{ASSET_LAB_REVIEW_JS}}" type="module"></script>
+</head>
+<body class="lab-review">
+    <header><a href="/internal/lab-review.html">Lab review</a><button id="logout" hidden>Sign out</button></header>
+    <main class="initial-view-main">
+        <form id="signin" hidden>
+            <h1>Internal tools</h1>
+            <label for="secret">Access key</label>
+            <input id="secret" type="password" autocomplete="current-password" required>
+            <button>Sign in</button>
+            <p role="alert"></p>
+        </form>
+        <section id="pending" hidden>
+            <h1>Awaiting lab review</h1>
+            <ul></ul>
+            <p hidden>No reports waiting.</p>
+        </section>
+        <section id="case" hidden>
+            <a href="/internal/lab-review.html">All reports</a>
+            <h1></h1>
+            <p id="case-info"></p>
+            <p id="case-state" role="status"></p>
+            <a id="case-archive" hidden>Download reviewed application</a>
+            <div class="lab-columns" hidden>
+                <section id="proofUploadSection">
+                    <h2>Check the report</h2>
+                    <p>Open each page to hide personal details. Keep the test dates, values, units and reference ranges visible.</p>
+                    <div id="proofImageContainer"></div>
+                    <button type="button" id="uploadProofButton">Add files</button>
+                    <input type="file" id="proofPicInput" accept="image/*,application/pdf,.heic,.heif,.pdf" multiple hidden>
+                    <span id="proofUploadError" role="alert" hidden></span>
+                </section>
+                <form id="panel">
+                    <h2>Enter the verified values</h2>
+                    <p>Use the units shown. If a value is missing, reply to the intake email before sending a result.</p>
+                    <div id="measurements"></div>
+                    <label id="case-consent">
+                        <input type="checkbox" required id="proofChecked">
+                        I verified the draw date, values and units, and cleared every proof page for publication.
+                    </label>
+                    <p role="alert"></p>
+                    <button id="sendResult" type="submit" disabled>Send private result</button>
+                </form>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

@@ -15,7 +15,7 @@ function updateSubProgress(currentSubStage) {
 
     // Update sub-progress stages
     subStages.forEach((s, index) => {
-        if (index < currentSubStage - 1) {
+        if (index < currentSubStage - 1 || s.hasAttribute('data-received')) {
             s.className = 'stage completed';
         } else if (index === currentSubStage - 1) {
             s.className = 'stage active';

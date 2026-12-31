@@ -99,6 +99,7 @@ namespace LongevityWorldCup.Website.Middleware
                 ["/play"] = "Game Menu | Longevity World Cup",
                 ["/join"] = "Join Longevity World Cup",
                 ["/apply"] = "Athlete Application | Longevity World Cup",
+                ["/lab-result"] = "Private Result | Longevity World Cup",
                 ["/review"] = "Application Review | Longevity World Cup",
                 ["/proofs"] = "Proof Upload | Longevity World Cup",
                 ["/select-athlete"] = "Athlete Selection | Longevity World Cup",

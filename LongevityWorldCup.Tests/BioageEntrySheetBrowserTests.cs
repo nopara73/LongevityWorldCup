@@ -92,7 +92,9 @@ public sealed class BioageEntrySheetBrowserTests(
                     unitBox.top - box.top,
                     box.right - unitBox.right,
                     unitBox.width,
-                    unitBox.left
+                    unitBox.left,
+                    Math.round(box.right),
+                    input.matches('#urea, #hba1c') ? 1 : 0
                 ];
             })
             """);
@@ -105,12 +107,18 @@ public sealed class BioageEntrySheetBrowserTests(
             Assert.InRange(group[2], 0, 2);
             Assert.InRange(group[3], 0, 2);
         });
-        Assert.InRange(groups.Max(group => group[4]) - groups.Min(group => group[4]), 0, 1);
-        Assert.InRange(groups.Max(group => group[5]) - groups.Min(group => group[5]), 0, 1);
+        // Each column aligns its caps. Urea and HbA1c share the wider unit menu.
+        var columns = groups.GroupBy(group => (group[6], group[7])).ToList();
+        Assert.Equal(2, columns.Count);
+        foreach (var column in columns)
+        {
+            Assert.InRange(column.Max(group => group[4]) - column.Min(group => group[4]), 0, 1);
+            Assert.InRange(column.Max(group => group[5]) - column.Min(group => group[5]), 0, 1);
+        }
     }
 
     [Theory]
-    [InlineData("/pheno-age", 1440, 900)]
+    [InlineData("/bortz-age", 1024, 568)]
     [InlineData("/bortz-age", 390, 844)]
     [InlineData("/bortz-age", 844, 390)]
     public async Task DomainBand_StaysBelowTheStackedSiteBarsAndTracksTheirLayout(string path, int width, int height)
@@ -124,6 +132,13 @@ public sealed class BioageEntrySheetBrowserTests(
                 window.scrollTo(0, fieldset.getBoundingClientRect().top + scrollY + 60);
             }
             """);
+        if (width < 850)
+        {
+            await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#site-sticky-header")).ToBeHiddenAsync();
+            await AssertBandTopAsync(page, "site-sticky-progress");
+            return;
+        }
         await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeVisibleAsync();
         // These routes normally hide the compact site header. Exercise the
         // supported stacked-bar geometry explicitly rather than letting a
@@ -339,7 +354,7 @@ public sealed class BioageEntrySheetBrowserTests(
                 const right = box.right - parseFloat(style.borderRightWidth);
                 return [...document.querySelectorAll(`${step} > fieldset > legend`)].map(legend => {
                     const band = legend.getBoundingClientRect();
-                    const card = step === "#lwc-step-1" ? legend.parentElement.getBoundingClientRect() : null;
+                    const card = step === "#lwc-step-1" || innerWidth >= 850 ? legend.parentElement.getBoundingClientRect() : null;
                     return [String(band.left - (card?.left ?? left)), String((card?.right ?? right) - band.right), String(band.top), getComputedStyle(legend).backgroundColor, String(band.left), String(band.right)];
                 });
             }

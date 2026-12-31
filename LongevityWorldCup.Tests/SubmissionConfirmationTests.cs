@@ -628,6 +628,93 @@ public sealed class SubmissionConfirmationTests
             || line.Contains(fixture.Environment.ContentRootPath));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LabEntry_ReviewAndApplyCanFinishInEitherOrder(bool reviewFirst)
+    {
+        using var f = new Fixture();
+        var store = new LabSubmissionStore(f.Database, f.Clock, f.Config, f.Store);
+        var labs = new LabsController(store, f.Clock, new ApplicationPaymentStore(f.Database), f.Provider, f.Config,
+            new MutableAthleteSnapshot([]), Microsoft.Extensions.Logging.Abstractions.NullLogger<LabsController>.Instance);
+        var applicant = Applicant("application", "paid");
+        var token = new string('a', 64);
+        var request = new LabsController.Intake(token, "pheno", applicant.DateOfBirth!, "2026-02-02",
+            applicant.AccountEmail!, applicant.ProofPics!);
+        Assert.IsType<OkObjectResult>(labs.Submit(request, default));
+        Assert.IsType<OkObjectResult>(labs.Submit(request, default));
+        Assert.IsType<ConflictObjectResult>(labs.Submit(request with { AccountEmail = "other@example.test" }, default));
+        var entry = Assert.Single(store.Pending());
+        Assert.NotNull(f.Store.Get($"labs:{entry.Id}:received"));
+        Assert.Null(store.ForResult(token));
+        Assert.Null(store.ForApplicant(entry.Id));
+        Assert.IsType<OkObjectResult>(labs.Progress(new(token, 0, new LabDraft(4, "Ada"), null)));
+        Assert.IsType<ConflictObjectResult>(labs.Progress(new(token, 0, new LabDraft(1), null)));
+
+        var panel = new BiomarkerData { Date = request.DrawDate, AlbGL = 45, CreatUmolL = 80, GluMmolL = 5,
+            CrpMgL = 1, Wbc1000cellsuL = 6, LymPc = 30, McvFL = 90, RdwPc = 13, AlpUL = 60 };
+        using var cleared = new Image<Rgb24>(64, 64);
+        using var proof = new MemoryStream();
+        cleared.SaveAsPng(proof);
+        var review = new LabsController.Review(panel, ["data:image/png;base64," + Convert.ToBase64String(proof.ToArray())], true);
+        void Review()
+        {
+            Assert.IsType<BadRequestObjectResult>(labs.Complete(entry.Id, review with { ProofChecked = false }, default));
+            Assert.IsType<NoContentResult>(labs.Complete(entry.Id, review, default));
+            Assert.IsType<ConflictObjectResult>(labs.Complete(entry.Id, review, default));
+            var email = f.Store.Get($"labs:{entry.Id}:result")!;
+            using var message = MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(email.Message!)));
+            Assert.Equal(request.AccountEmail, Assert.Single(message.To.Mailboxes).Address);
+            var key = message.TextBody!.Split("/lab-result#")[1][..64];
+            Assert.NotEqual(token, key);
+            Assert.Equal(entry.Id, store.ForResult(key)?.Id);
+            Assert.DoesNotContain(token, message.TextBody);
+        }
+        if (reviewFirst) Review();
+
+        applicant.LabToken = token;
+        applicant.Biomarkers = null;
+        applicant.ProofPics = null;
+        applicant.DateOfBirth = null;
+        var controller = f.Controller(labs: store);
+        Assert.IsType<BadRequestObjectResult>(await controller.Application(applicant, default));
+        applicant.SubmissionId = entry.ApplicationId;
+        var payload = JsonSerializer.Serialize(applicant);
+        var result = Assert.IsType<ApplicationSubmissionResponse>(Assert.IsType<OkObjectResult>(
+            await controller.Application(applicant, default)).Value);
+        Assert.True(result.PaymentRequired);
+        Assert.Equal(0, controller.AuditAttempts);
+        if (!reviewFirst)
+        {
+            Assert.IsType<NotFoundResult>(labs.Archive(entry.Id));
+            Assert.Null(f.Store.Get($"labs:{entry.Id}:application"));
+            Review();
+        }
+
+        Assert.NotNull(f.Store.Get($"labs:{entry.Id}:application"));
+        Assert.Empty(store.Pending());
+        Assert.Equal(proof.ToArray(), store.Image(entry.Id, 1)!.Bytes);
+        var zip = Assert.IsType<FileContentResult>(labs.Archive(entry.Id));
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(zip.FileContents));
+        using var json = new StreamReader(archive.GetEntry("athlete.json")!.Open());
+        var published = await json.ReadToEndAsync();
+        Assert.Contains("Wbc1000cellsuL", published);
+        Assert.DoesNotContain("AccountEmail", published);
+        Assert.DoesNotContain(token, published);
+
+        f.Restart();
+        store = new LabSubmissionStore(f.Database, f.Clock, f.Config, f.Store);
+        Assert.Equal(result, Assert.IsType<OkObjectResult>(await f.Controller(labs: store)
+            .Application(JsonSerializer.Deserialize<ApplicantData>(payload)!, default)).Value);
+        Assert.Equal(1, f.Provider.CreateCalls);
+        f.Clock.Advance(TimeSpan.FromDays(31));
+        Assert.Null(store.ForApplicant(token));
+        store.RemoveExpired();
+        Assert.Null(store.Image(entry.Id, 1));
+        Assert.Null(f.Store.Get($"labs:{entry.Id}:result")!.Message);
+        Assert.Null(f.Store.Get($"labs:{entry.Id}:application")!.Message);
+    }
+
     private static ApplicantData Applicant(string kind, string payment)
     {
         using var image = new Image<Rgb24>(32, 32);
@@ -699,15 +786,15 @@ public sealed class SubmissionConfirmationTests
         public SmtpSubmissionConfirmationSender Sender() => new(Log, () => Smtp);
         public SubmissionConfirmationDispatcher Dispatcher(SubmissionConfirmationStore? store = null)
             => new(store ?? Store, Sender(), Config, Clock, Log);
-        public FixtureController Controller(bool archive = false) => new(this, archive)
+        public FixtureController Controller(bool archive = false, LabSubmissionStore? labs = null) => new(this, archive, labs)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
         public void Dispose() { _cache.Dispose(); Database.Dispose(); Directory.Delete(_root, recursive: true); }
     }
 
-    private sealed class FixtureController(Fixture f, bool archive) : ApplicationController(f.Environment,
-        f.Log, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider)
+    private sealed class FixtureController(Fixture f, bool archive, LabSubmissionStore? labs) : ApplicationController(f.Environment,
+        f.Log, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider, labs: labs)
     {
         public string? AuditBody;
         public string? AttachmentName;

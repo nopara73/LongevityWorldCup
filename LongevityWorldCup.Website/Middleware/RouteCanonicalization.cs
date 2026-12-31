@@ -69,6 +69,7 @@ namespace LongevityWorldCup.Website.Middleware
             new("/play", "/play/menu.html", "/play/menu", "/play/menu.html"),
             new("/join", "/play/menu.html", "/start", "/onboarding/join-game", "/onboarding/join-game.html"),
             new("/apply", "/onboarding/convergence.html", "/onboarding/convergence", "/onboarding/convergence.html"),
+            new("/lab-result", "/onboarding/lab-result.html", "/onboarding/lab-result", "/onboarding/lab-result.html"),
             new("/review", "/onboarding/application-review.html", "/onboarding/application-review", "/onboarding/application-review.html"),
             new("/proofs", "/play/proof-upload.html", "/play/proof-upload", "/play/proof-upload.html"),
             new("/select-athlete", "/play/menu.html", "/play/character-selection", "/play/character-selection.html"),

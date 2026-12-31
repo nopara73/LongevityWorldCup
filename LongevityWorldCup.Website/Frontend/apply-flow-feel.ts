@@ -14,7 +14,7 @@
 interface LwcApplyFeelApi {
     readonly pulseUpload: (section: HTMLElement) => void;
     readonly callKitStops: () => void;
-    readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
+    readonly bindProofHistory: (current: () => number, move: (stage: number) => void, stages?: number[]) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
 }
 
@@ -108,27 +108,28 @@ declare const applicationProfilePending: boolean;
 
     // Keep proof and portrait files in the same document when the browser's
     // Back button is used. Never replay a stage from an earlier application.
-    function bindProofHistory(current: () => number, move: (stage: number) => void): void {
+    function bindProofHistory(current: () => number, move: (stage: number) => void, stages = [4, 5, 6, 7]): void {
         // A restored application still owns the adjacent photo and proof entries.
-        const id = current() >= 4 && history.state?.stage === current() && history.state?.application
+        const id = stages.includes(current()) && history.state?.stage === current() && history.state?.application
             ? history.state.application : performance.timeOrigin;
         const next = document.getElementById('nextButton') as HTMLButtonElement;
         next.addEventListener('click', () => {
             const stage = current();
-            if (stage < 4 || stage >= 7 || next.disabled) return;
+            const index = stages.indexOf(stage);
+            if (index < 0 || index >= stages.length - 1 || next.disabled) return;
             history.replaceState({ ...history.state, application: id, stage }, '');
-            history.pushState({ ...history.state, stage: stage + 1 }, '');
+            history.pushState({ ...history.state, stage: stages[index + 1] }, '');
         }, true);
         document.getElementById('backButton')?.addEventListener('click', event => {
-            if (current() <= 4 || history.state?.application !== id || history.state.stage !== current()) return;
+            if (stages.indexOf(current()) <= 0 || history.state?.application !== id || history.state.stage !== current()) return;
             event.stopImmediatePropagation();
             history.back();
         }, true);
         window.addEventListener('popstate', event => {
-            if (event.state?.application !== id || current() < 4) return;
+            if (event.state?.application !== id || !stages.includes(current())) return;
             const stage = event.state.stage;
-            if (stage > current() && (stage !== current() + 1 || next.disabled)) return;
-            if (stage >= 4 && stage <= 7 && stage !== current()) move(stage);
+            if (stage > current() && (stage !== stages[stages.indexOf(current()) + 1] || next.disabled)) return;
+            if (stages.includes(stage) && stage !== current()) move(stage);
         });
     }
 

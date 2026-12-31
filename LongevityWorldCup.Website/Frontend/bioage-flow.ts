@@ -192,6 +192,7 @@ interface LwcBioageFlowApi {
     isValidSelectedAthlete: (value: unknown) => value is BioageSelectedAthlete;
     navigateBack: (isUpdate: boolean) => void;
     prepareInitialView: (clock: BioageClock) => void;
+    placeHero: () => void;
     completeInitialView: () => void;
     readBiomarkerValue: (entry: unknown, fieldNames: string | readonly string[]) => number | null;
     readSelectedAthlete: (getItem?: BioageStorageGetter) => unknown;
@@ -2854,6 +2855,22 @@ interface Window {
             || 1;
     }
 
+    const desktopEntry = window.matchMedia('(min-width: 850px)');
+    function placeHero(): void {
+        const hero = document.querySelector('.lab-entry .lab-hero');
+        const form = document.querySelector('form[data-bioage-dates]');
+        if (!hero || !form) return;
+        if (!desktopEntry.matches) {
+            if (hero.parentElement !== form.parentElement) form.before(hero);
+            return;
+        }
+        const panel = form.querySelector('.lwc-step--active');
+        if (!panel || hero.parentElement === panel) return;
+        if (panel.id === 'lwc-step-2') panel.querySelector('.lab-alternative')?.before(hero);
+        else panel.prepend(hero);
+    }
+    desktopEntry.addEventListener('change', placeHero);
+
     let stepFrame = 0;
     function showStep(step: number, shouldFocus: boolean): void {
         window.cancelAnimationFrame(stepFrame);
@@ -2872,12 +2889,16 @@ interface Window {
                 dot.tabIndex = current ? -1 : 0;
             }
         }
+        placeHero();
         const active = document.getElementById('lwc-step-' + step);
         if (!active) return;
         const heading = active.querySelector('h2');
         if (shouldFocus && heading) {
             heading.tabIndex = -1;
             heading.focus({ preventScroll: true });
+            // Swap the date actions for the readout before the user can scroll.
+            // Otherwise moving the dock on the next frame shortens the sheet.
+            getFlowActionDock()?.refreshNow?.();
         }
 
         // The transition needs the next frame. Focus and scrolling may
@@ -2887,7 +2908,9 @@ interface Window {
             active.classList.add('lwc-step--visible');
             active.style.pointerEvents = 'auto';
             if (start === null || document.activeElement !== heading || window.scrollY !== start) return;
-            if (window.matchMedia(
+            if (document.body.classList.contains('lab-entry')) {
+                window.scrollTo({ top: 0, behavior: 'auto' });
+            } else if (window.matchMedia(
                 '(max-width: 760px), (max-width: 1024px) and (max-height: 600px) and (orientation: landscape)'
             ).matches) {
                 window.scrollTo({ top: Math.max(0, start + active.getBoundingClientRect().top - 12), behavior: 'auto' });
@@ -3407,6 +3430,7 @@ interface Window {
     let liveResultForm = '';
     let liveTimer = 0;
     let liveReadout: HTMLButtonElement | null = null;
+    let clockSource: HTMLAnchorElement | null = null;
     let livePartialAge = NaN;
     let liveProgress: HTMLElement | null = null;
     const liveResultValues = new WeakMap<HTMLElement, number>();
@@ -3524,15 +3548,24 @@ interface Window {
         button.type = 'button';
         button.className = 'bioage-live-readout';
         button.hidden = true;
-        const label = document.createElement('span');
+        // A separate link keeps the clock reference usable before a result,
+        // without nesting an interactive element in the result button.
+        const label = document.createElement('a');
         label.className = 'bioage-live-readout__label';
         label.textContent = `${liveInstrumentOptions?.clock} age`;
+        label.href = liveInstrumentOptions?.clock === 'bortz'
+            ? 'https://www.nature.com/articles/s42003-023-05456-z'
+            : 'https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf';
+        label.target = '_blank';
+        label.rel = 'noopener noreferrer';
+        label.setAttribute('aria-label', `Read about ${label.textContent} (opens in a new tab)`);
+        clockSource = label;
         const value = document.createElement('span');
         value.className = 'bioage-live-readout__value';
         const way = document.createElement('span');
         way.className = 'bioage-live-readout__way';
         way.setAttribute('aria-hidden', 'true');
-        button.append(label, value, way);
+        button.append(value, way);
         button.addEventListener('click', () => {
             const resultElement = getShownBioageResultElement();
             if (button.getAttribute('aria-disabled') !== 'true' && resultElement) {
@@ -3583,6 +3616,10 @@ interface Window {
         const shouldShow = options.getStep() === 2;
         const parent = next.classList.contains('show') ? resultActions : entryActions;
         if (readout.parentElement !== parent) parent.insertBefore(readout, parent === resultActions ? next : liveProgress);
+        if (clockSource) {
+            if (clockSource.parentElement !== parent) parent.insertBefore(clockSource, readout);
+            if (clockSource.hidden !== !shouldShow) clockSource.hidden = !shouldShow;
+        }
         if (readout.hidden !== !shouldShow) readout.hidden = !shouldShow;
         readout.classList.toggle('bioage-live-readout--shown', shouldShow);
         if (readout.inert !== !shouldShow) readout.inert = !shouldShow;
@@ -3790,6 +3827,7 @@ interface Window {
         controller.form.classList.add('bioage-live-instrument');
         document.querySelector<HTMLButtonElement>('.bioage-calculate-button')?.setAttribute('hidden', '');
         const entryActions = document.getElementById('lwcStepTwoActions');
+        if (entryActions && document.body.classList.contains('lab-entry')) entryActions.dataset.flowDock = 'always';
         const resultActions = document.getElementById('continueButton')?.closest<HTMLElement>('.flow-action-stack');
         for (const actions of [entryActions, resultActions]) {
             actions?.classList.add('bioage-live-actions');
@@ -3928,6 +3966,7 @@ interface Window {
         isValidSelectedAthlete,
         navigateBack,
         prepareInitialView,
+        placeHero,
         completeInitialView,
         readBiomarkerValue,
         readSelectedAthlete,

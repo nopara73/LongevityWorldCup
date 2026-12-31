@@ -626,17 +626,21 @@
 
         }
     </style>
+    <link rel="stylesheet" href="{{ASSET_LAB_ENTRY_CSS}}">
+    <script src="{{ASSET_UPLOAD_PHOTO_JS}}" data-decoder="{{ASSET_HEIC_DECODER_JS}}" defer></script>
+    <script src="{{ASSET_LAB_APPLICATION_JS}}" defer></script>
+    <script src="{{ASSET_LAB_UPLOAD_JS}}" defer></script>
 </head>
-<body class="play-flow-route" data-journey-stage="2">
+<body class="play-flow-route entry-journey lab-entry" data-clock="pheno" data-journey-stage="2">
     <!--HEADER-->
     <main class="phenoage-main initial-view-main">
         <div class="lwc-steps-shell" id="lwcStepsShell">
             <!--MAIN-PROGRESS-BAR-->
             <!--SHARED-BIOAGE-RESULT-->
-            <h1 id="mainPageTitleH2">
-                This is <span class="blood-sport-accent">blood</span> sport
-            </h1>
-            <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
+            <div class="lab-hero">
+                <h1 id="mainPageTitleH2">This is <span class="blood-sport-accent">blood</span> sport</h1>
+                <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong></p>
+            </div>
             <section id="phenoLabAccessPanel" class="lab-access-panel" aria-labelledby="phenoLabAccessTitle" hidden>
                 <h2 id="phenoLabAccessTitle">Need the blood panel?</h2>
                 <p id="phenoLabAccessDescription">This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.</p>
@@ -650,6 +654,7 @@
                     <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
                 </div>
                 <section id="lwc-step-1" class="lwc-step lwc-step--active lwc-step--visible" aria-labelledby="lwcStep1Title">
+                    <script>window.LwcBioageFlow.placeHero();</script>
 
                     <!-- Date of Birth Fields -->
                     <fieldset id="dobFieldset">
@@ -717,6 +722,12 @@
                     <h2 id="lwcStep2Title" class="visually-hidden">Step 2: Enter biomarkers</h2>
 
                     <!-- Biomarkers grouped by domain (aligned with leaderboard Best domain badges) -->
+                    <div class="lab-alternative">
+                        <div><strong>Too much typing?</strong><small>Results by email in 1–2 days</small></div>
+                        <button type="button" id="uploadLabs" aria-haspopup="dialog" data-helpers="{{ASSET_PROOF_HELPERS_JS}}">
+                            <i class="fas fa-upload" aria-hidden="true"></i>Upload labs
+                        </button>
+                    </div>
                     <fieldset>
                         <legend><i class="fas fa-virus category-icon" aria-hidden="true"></i>Immune</legend>
                         <div class="biomarker-card">
@@ -935,6 +946,7 @@
         const bioageFlow = window.LwcBioageFlow;
         const parseBiomarkerInput = bioageFlow.parseBiomarkerInput;
         const isUpdate = bioageFlow.isUpdateMode(window.location.search);
+        if (isUpdate) document.body.classList.remove('lab-entry', 'entry-journey');
 
         function getBioageBackDestination() {
             return bioageFlow.getBackDestination(isUpdate);

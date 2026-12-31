@@ -5,6 +5,8 @@ import { basename, join } from "node:path";
 // These imports are resolved by the browser, outside HTML asset versioning.
 // Hash the finished dependencies before the site hashes the importing script.
 export const scriptImports = new Map([
+    ["bioage-rank-preview.js", ["./biomarker-labels.js"]],
+    ["lab-review.js", ["./biomarker-labels.js"]],
     ["web-push-worker.js", ["/js/web-push-sync.js"]],
     ["proof-helpers.js", ["./athlete-status.js", "./pdf.min.js", "./pdf.worker.min.js"]],
     ["proof-censor.js", ["./proof-helpers.js"]]

@@ -655,3 +655,30 @@ body[data-convergence-stage] #biomarker-checklist .proof-tracker-group > div {
     .application-athlete-match-go { transition: none; }
 }
 :root[data-lwc-motion="off"] .application-athlete-match:not([hidden]) { animation: none; }
+
+/* A lab receipt fulfils the proof and email stops on the existing form. */
+.assisted .convergence-visual { position: relative; }
+.assisted .receipt-labs {
+    display: none;
+    position: absolute;
+    bottom: 12px;
+    left: 14px;
+    align-items: center;
+    gap: 7px;
+    z-index: 4;
+    padding: 7px 12px;
+    border-radius: 9999px;
+    background: #0c1e2bea;
+    border: 1px solid #ffffff30;
+    font: 700 14px/1.2 Roboto, sans-serif;
+    color: #fff;
+}
+.assisted .receipt-labs i { color: #76e5d3; font-size: 16px; }
+.assisted #subStage7 .sub-progress-kit { right: 0; }
+.assisted .stage[data-received]::before { transform: scaleX(1); }
+.assisted[data-convergence-stage="1"] .receipt-labs { display: flex; }
+.assisted[data-convergence-stage="1"] .convergence-actions #backButton { display: none; }
+.assisted[data-convergence-stage="1"] .convergence-actions #nextButton { grid-column: 1 / -1; width: 100%; flex: 1; }
+@media (max-width: 500px) {
+    .assisted .receipt-labs { bottom: 9px; left: 10px; padding: 6px 10px; font-size: 13px; }
+}
