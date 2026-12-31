@@ -5134,7 +5134,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // largest reduction need not be first because the tracks rank separately.
     const leading = field.reduce((best, entry) =>
         Number.isFinite(entry.metricValue) ? Math.min(best, entry.metricValue) : best, 0);
-    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, leading };
+    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, orderingOnly, leading };
     if (boardArrival) boardArrival.board = board;
     const { filteredAthletes, podiumItems, tableVisibleAthletes } = renderLeaderboardRows(board, preview, rowMotion);
 
@@ -5265,6 +5265,14 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
 
     // Reorder tbody so visible rows match the athletes actually shown in the table.
     const visibleOrdered = tableVisibleAthletes.map(a => rowsByName.get(a.name)).filter(Boolean);
+    if (board.orderingOnly) {
+        // Reversing a sort can bring distant portraits to the top. Start
+        // those few requests before layout, leaving the rest lazy.
+        for (const row of visibleOrdered.slice(0, 6)) {
+            const image = row.querySelector('img.portrait[loading="lazy"]');
+            if (image && !image.naturalWidth) image.loading = 'eager';
+        }
+    }
     const visibleRows = new Set(visibleOrdered);
     // Rows keep their identity, so a reorder or filter glides instead of jumping.
     moveLeaderboardRows(() => {

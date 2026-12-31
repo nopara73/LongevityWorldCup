@@ -68,23 +68,24 @@ function initializeLeaderboardFeel(): void {
 
     // Move the underline between sort columns and animate direction changes.
     let primary = head.querySelector<HTMLElement>("th[data-order-level='1']");
-    let primaryBox = primary?.getBoundingClientRect() ?? null;
     let primaryDirection = primary?.dataset["orderDirection"] ?? "";
 
     function glideHead(): void {
         const next = head.querySelector<HTMLElement>("th[data-order-level='1']");
         const nextDirection = next?.dataset["orderDirection"] ?? "";
-        const before = primary?.getBoundingClientRect() ?? null;
         const was = primary;
         const wasDirection = primaryDirection;
         primary = next;
         primaryDirection = nextDirection;
-        primaryBox = next?.getBoundingClientRect() ?? null;
-        if (!moving() || !next || !primaryBox || typeof next.animate !== "function") return;
+        if (!moving() || !next || typeof next.animate !== "function") return;
 
         const arrow = next.querySelector<SVGElement>(".order-indicator svg");
         if (was !== next) {
-            if (before && was && was.isConnected) {
+            // Only a jump between two visible columns needs their geometry.
+            // Reading it on direction changes would lay out the whole board.
+            if (was?.isConnected) {
+                const before = was.getBoundingClientRect();
+                const primaryBox = next.getBoundingClientRect();
                 const dx = before.left - primaryBox.left;
                 const sx = before.width / Math.max(1, primaryBox.width);
                 try {
