@@ -2052,7 +2052,6 @@
         // Each stage enters from the side it is travelling toward, so Next and Back read as one journey.
         let stageEntranceTimer = 0;
         let hasShownFirstStage = false;
-        let stageIllustrationVersion = 0;
         // Phones and standard screens take a banner sized for them. While a stage is
         // read, the next stage's banner downloads quietly, so Next shows it at once.
         const stageBanners = ['apply-arena', 'apply-encouragement', 'apply-interview', 'apply-reveal', 'apply-bloodwork', 'apply-daydream', 'apply-first-step'];
@@ -2133,34 +2132,20 @@
                 const imageName = stageBanners[stage - 1];
                 const source = `../assets/content-images/${imageName}.jpg`;
                 if (illustrationImage.getAttribute('src') === source && illustrationPicture.dataset.bannerState === 'ready') return;
-                const version = ++stageIllustrationVersion;
                 illustrationPicture.dataset.bannerState = 'loading';
-                // Keep the same node and its listeners. Hide old pixels until the current
-                // stage's image decodes; a late completion must not reveal another stage.
-                const reveal = async () => {
-                    try {
-                        await illustrationImage.decode();
-                        if (version === stageIllustrationVersion) {
-                            illustrationPicture.dataset.bannerState = 'ready';
-                            warmNextBanner(stage, illustrationImage.currentSrc);
-                        }
-                    } catch (_) {
-                        if (version === stageIllustrationVersion && illustrationImage.complete && !illustrationImage.naturalWidth) {
-                            illustrationPicture.dataset.bannerState = 'failed';
-                        }
-                    }
+                const reveal = () => {
+                    illustrationPicture.dataset.bannerState = 'ready';
+                    warmNextBanner(stage, illustrationImage.currentSrc);
                 };
-                illustrationImage.onload = reveal;
-                illustrationImage.onerror = () => {
-                    if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'failed';
-                };
+                illustrationImage.onerror = () => { illustrationPicture.dataset.bannerState = 'failed'; };
                 illustrationImage.loading = 'eager';
                 webpSource.srcset = bannerSrcset(imageName, width);
                 jpegSource.srcset = source;
                 illustrationImage.src = source;
                 illustrationImage.width = width;
                 illustrationImage.height = height;
-                reveal();
+                if (window.LwcApplyFeel) window.LwcApplyFeel.decodeBanner(illustrationImage, reveal);
+                else illustrationImage.onload = reveal;
             }
 
             const nextButton = document.getElementById('nextButton');

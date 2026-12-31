@@ -12,6 +12,7 @@
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly decodeBanner: (image: HTMLImageElement, reveal: () => void) => void;
     readonly pulseUpload: (section: HTMLElement) => void;
     readonly callKitStops: () => void;
     readonly bindProofHistory: (current: () => number, move: (stage: number) => void, stages?: number[]) => void;
@@ -106,6 +107,17 @@ declare const applicationProfilePending: boolean;
         };
     }
 
+    function decodeBanner(image: HTMLImageElement, reveal: () => void): void {
+        // Start cached banners straight away. Firefox can decode the old picture
+        // while the new one is pending, so also check completion and stage ownership.
+        const decoded = async (): Promise<void> => {
+            try { await image.decode(); } catch { return; }
+            if (image.onload === decoded && image.complete && image.naturalWidth) reveal();
+        };
+        image.onload = decoded;
+        void decoded();
+    }
+
     // Keep proof and portrait files in the same document when the browser's
     // Back button is used. Never replay a stage from an earlier application.
     function bindProofHistory(current: () => number, move: (stage: number) => void, stages = [4, 5, 6, 7]): void {
@@ -133,7 +145,7 @@ declare const applicationProfilePending: boolean;
         });
     }
 
-    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops, pulseUpload };
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops, decodeBanner, pulseUpload };
 
     // 2) Field errors open their space -----------------------------------------------
 
