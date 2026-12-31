@@ -55,19 +55,23 @@ public sealed class SmtpApplicationPaymentEmailSender(ILogger<SmtpApplicationPay
         message.To.Add(new MailboxAddress(string.Empty, Required(config.EmailTo)));
         if (MailboxAddress.TryParse(payment.AccountEmail, out var replyTo))
             message.ReplyTo.Add(new MailboxAddress(payment.ApplicantName?.Trim() ?? string.Empty, replyTo.Address));
+        var details = string.Join("\n", new[]
+        {
+            BuildPaymentFollowupIntro(payment.SubmissionType),
+            $"Invoice ID: {payment.InvoiceId}",
+            $"Status: {invoice.Status ?? "unknown"}",
+            $"Additional status: {invoice.AdditionalStatus ?? "unknown"}",
+            $"Amount: {invoice.AmountText ?? "?"} {invoice.Currency ?? "?"}",
+            $"Paid amount: {invoice.PaidAmountText ?? "?"} {invoice.Currency ?? "?"}",
+            $"Checkout link: {invoice.CheckoutLink ?? "n/a"}",
+            $"{BuildPaymentFollowupContactLabel(payment.SubmissionType)}: {payment.AccountEmail ?? "n/a"}"
+        });
         message.Body = new BodyBuilder
         {
-            TextBody = string.Join("\n", new[]
-            {
-                BuildPaymentFollowupIntro(payment.SubmissionType),
-                $"Invoice ID: {payment.InvoiceId}",
-                $"Status: {invoice.Status ?? "unknown"}",
-                $"Additional status: {invoice.AdditionalStatus ?? "unknown"}",
-                $"Amount: {invoice.AmountText ?? "?"} {invoice.Currency ?? "?"}",
-                $"Paid amount: {invoice.PaidAmountText ?? "?"} {invoice.Currency ?? "?"}",
-                $"Checkout link: {invoice.CheckoutLink ?? "n/a"}",
-                $"{BuildPaymentFollowupContactLabel(payment.SubmissionType)}: {payment.AccountEmail ?? "n/a"}"
-            })
+            TextBody = details + (payment.LabId is null ? "" : $"\nLab ID: {payment.LabId}"),
+            HtmlBody = payment.LabId is null ? null : new TransactionalEmail(message.Subject)
+                .Greeting(payment.ApplicantName ?? "Application").Headline("Payment detected")
+                .Meta($"Lab ID: {payment.LabId}").Audit(details).Render()
         }.ToMessageBody();
         return message;
     }

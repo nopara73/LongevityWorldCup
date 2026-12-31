@@ -17,22 +17,118 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
         return message;
     }
 
-    internal void Received(SqliteTransaction tx, LabSubmission lab, DateTimeOffset now)
+    // One self-contained ZIP per email, with global page numbers and no access
+    // tokens. Leave headroom for MIME base64, headers and the second body part.
+    internal static IEnumerable<(int First, int Count)> Batches(IReadOnlyList<ApplicationImage> pages)
     {
-        using var message = Message(config.EmailTo, $"[LWC26] Labs received · {(lab.Pro ? "Pro" : "Amateur")} · {lab.Id[..8]}");
-        message.ReplyTo.Add(new MailboxAddress("", lab.Email));
-        message.Body = new TextPart("plain")
+        const int limit = 15 * 1024 * 1024;
+        int first = 0, size = 0;
+        for (var i = 0; i < pages.Count; i++)
         {
-            Text = $"""
-                Review these {lab.PageCount} private lab pages and send the result within 1–2 days.
-                {lab.ReviewLink}
+            var length = pages[i].Bytes.Length;
+            if (i > first && size + length > limit)
+            {
+                yield return (first, i - first);
+                first = i;
+                size = 0;
+            }
+            size += length;
+        }
+        if (first < pages.Count) yield return (first, pages.Count - first);
+    }
 
-                The applicant can continue to checkout while you review. A result is due even if they stop here.
-                Check the draw date and remove private details before clearing proof for publication.
-                If anything is missing, reply to the applicant. No result has been sent yet.
-                """
-        };
-        confirmations.QueueLabMessage(tx, lab.Id + ":received", message, now);
+    private static byte[] PrivateLabs(LabSubmission lab, IReadOnlyList<ApplicationImage> pages, int first, int count)
+    {
+        using var output = new MemoryStream();
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var json = zip.CreateEntry("case.json").Open())
+                JsonSerializer.Serialize(json, new
+                {
+                    lab.Id, lab.Clock, lab.Birth, lab.DrawDate, lab.Email, lab.ReceivedAt, lab.PageCount
+                }, JsonSerializerOptions.Web);
+            for (var i = first; i < first + count; i++)
+            {
+                var page = pages[i];
+                using var stream = zip.CreateEntry($"proof_{i + 1}.{page.Extension}", CompressionLevel.NoCompression).Open();
+                stream.Write(page.Bytes);
+            }
+        }
+        return output.ToArray();
+    }
+
+    internal void Staff(SqliteTransaction tx, LabSubmission lab, DateTimeOffset now,
+        IReadOnlyList<ApplicationImage>? originals = null, byte[]? archive = null)
+    {
+        if (originals is not null && (originals.Count != lab.PageCount || lab.Panel is not null))
+            throw new InvalidOperationException("Invalid private lab attachment.");
+        var application = lab.Application;
+        var track = lab.Pro ? "Pro" : "Amateur";
+        var subject = application is null ? $"[LWC26] Labs received · {track} · {lab.Id[..8]}"
+            : SmtpApplicationPaymentEmailSender.BuildSubject(application.Data.Name);
+        var notice = application is null ? "received" : archive is null ? "pending" : "application";
+        var headline = application is null ? "Labs received" : archive is null ? "Application received" : "Application files ready";
+        var pages = lab.PageCount == 1 ? "1 page" : $"{lab.PageCount} pages";
+        var contact = $"Account email: {lab.Email}";
+        var reference = $"Lab ID: {lab.Id}";
+        var attachArchive = archive is { Length: <= 16 * 1024 * 1024 };
+        var filename = attachArchive ? application!.FolderKey + ".zip" : null;
+        var summary = application is null ? null : Audit(lab, application, filename);
+        var batches = originals is null ? [(First: 0, Count: 0)] : Batches(originals).ToArray();
+
+        for (int i = 0; i < batches.Length; i++)
+        {
+            var part = batches.Length == 1 ? "" : $" · Part {i + 1} of {batches.Length}";
+            using var message = Message(config.EmailTo, subject + part);
+            message.ReplyTo.Add(new MailboxAddress("", lab.Email));
+            var html = new TransactionalEmail(subject).Greeting($"{track} · {application?.Data.Name ?? pages}{part}")
+                .Headline(headline).Paragraph(contact).Meta(reference);
+            var text = new System.Text.StringBuilder().AppendLine(headline + part).AppendLine(contact).AppendLine(reference);
+            var body = new BodyBuilder();
+
+            if (originals is not null)
+            {
+                var suffix = batches.Length == 1 ? "" : $"-{i + 1}-of-{batches.Length}";
+                var (first, count) = batches[i];
+                var zip = PrivateLabs(lab, originals, first, count);
+                body.Attachments.Add($"private-labs-{lab.Id}{suffix}.zip", zip, new ContentType("application", "zip"));
+                var attached = $"Private lab report attached ({pages}). Blood draw: {lab.DrawDate}.";
+                text.AppendLine(attached);
+                html.Paragraph(attached);
+            }
+            if (application is null)
+            {
+                const string due = "Send the private result within 1–2 days, even if the athlete doesn't apply or pay.";
+                const string reply = "If anything is missing, reply to the athlete.";
+                text.AppendLine(due).AppendLine(reply);
+                html.Paragraph(due).Closing(reply, "");
+            }
+            else
+            {
+                var status = archive is null ? "The athlete ZIP will follow once the results are ready."
+                    : attachArchive ? "The athlete ZIP is attached." : "The ZIP is too large for email. Retrieve it with Athlete Processor.";
+                text.AppendLine(status).AppendLine().AppendLine(summary);
+                html.Paragraph(status).Audit(summary!);
+                if (attachArchive)
+                    body.Attachments.Add(filename!, archive!, new ContentType("application", "zip"));
+            }
+            body.TextBody = text.ToString();
+            body.HtmlBody = html.Render();
+            message.Body = body.ToMessageBody();
+            var key = $"{lab.Id}:{notice}" + (i == 0 ? "" : $":{i + 1}");
+            confirmations.QueueLabMessage(tx, key, message, now, discardAfterSend: originals is not null);
+        }
+    }
+
+    private static string Audit(LabSubmission lab, LabApplication application, string? filename)
+    {
+        var data = application.Data;
+        var differences = lab.Panel is null ? default : SubmittedAgeDifferenceCalculator.Calculate(lab.Birth, [lab.Panel], true, lab.Pro);
+        return ApplicationController.BuildApplicationAuditEmailBody(data, lab.Email, data.PersonalLink,
+            application.FolderKey, filename, [], application.PaymentDue,
+            differences.PhenoDifference?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+            differences.BortzDifference?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+            SubmissionKind.Application, null, lab.PageCount, application.SubmittedAtUtc);
     }
 
     internal void Result(SqliteTransaction tx, LabSubmission lab, string token, DateTimeOffset now)
@@ -45,9 +141,9 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
         using var message = Message(lab.Email, subject);
         message.Body = new BodyBuilder
         {
-            TextBody = $"{subject}\n\nView my result\n{link}\n\n{note}\n\n{closing}",
+            TextBody = $"{subject}\n\nView my result\n{link}\n\n{note}\n\nLab ID: {lab.Id}\n\n{closing}",
             HtmlBody = new TransactionalEmail(subject).Greeting("Hey there,").Headline("Your result is ready")
-                .Action("View my result", link).Paragraph(note).Closing(closing, "").Render()
+                .Action("View my result", link).Paragraph(note).Meta($"Lab ID: {lab.Id}").Closing(closing, "").Render()
         }.ToMessageBody();
         confirmations.QueueLabMessage(tx, lab.Id + ":result", message, now);
     }
@@ -71,29 +167,5 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
             }
         }
         return output.ToArray();
-    }
-
-    internal void Application(SqliteTransaction tx, LabSubmission lab, byte[] archive, DateTimeOffset now)
-    {
-        var application = lab.Application!;
-        var data = application.Data;
-        var differences = SubmittedAgeDifferenceCalculator.Calculate(lab.Birth, [lab.Panel!], true, lab.Pro);
-        var filename = application.FolderKey + ".zip";
-        using var message = Message(config.EmailTo, SmtpApplicationPaymentEmailSender.BuildSubject(data.Name));
-        message.ReplyTo.Add(new MailboxAddress("", lab.Email));
-        var summary = ApplicationController.BuildApplicationAuditEmailBody(data, lab.Email, data.PersonalLink,
-            application.FolderKey, filename, [], application.PaymentDue,
-            differences.PhenoDifference?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
-            differences.BortzDifference?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
-            SubmissionKind.Application, null, lab.PageCount);
-        var body = new BodyBuilder
-        {
-            TextBody = $"{summary}\nLab review and archive: {lab.ReviewLink}\nSubmission ID: {lab.ApplicationId}"
-        };
-        // Include the usual reviewer ZIP when it fits the mail provider's encoded limit.
-        if (archive.Length <= 16 * 1024 * 1024)
-            body.Attachments.Add(filename, archive, new ContentType("application", "zip"));
-        message.Body = body.ToMessageBody();
-        confirmations.QueueLabMessage(tx, lab.Id + ":application", message, now);
     }
 }

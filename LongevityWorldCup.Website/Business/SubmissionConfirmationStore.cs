@@ -40,21 +40,29 @@ public sealed class SubmissionConfirmationStore
         MimeMessage? message, DateTimeOffset now)
     {
         var key = Key(submissionId);
-        if (message is not null) message.MessageId = MessageId(key);
         var receipt = new SubmissionConfirmation(key, fingerprint, response,
-            now.Add(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime), message?.ToString(),
+            now.Add(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime), message is null ? null : Serialize(message, key),
             message is null ? "Skipped" : "Pending", now);
         _database.RunDurable(db => Insert(db, null, receipt));
     }
 
     // Lab notices commit with the corresponding review, even if the browser disconnects.
-    internal void QueueLabMessage(SqliteTransaction transaction, string id, MimeMessage message, DateTimeOffset now)
+    internal void QueueLabMessage(SqliteTransaction transaction, string id, MimeMessage message, DateTimeOffset now,
+        bool discardAfterSend = false)
     {
         var key = Key("labs:" + id);
-        message.MessageId = MessageId(key);
         Insert(transaction.Connection!, transaction, new SubmissionConfirmation(key, key,
             new ApplicationSubmissionResponse(true, false, null, null), now.AddDays(2),
-            message.ToString(), "Pending", now));
+            Serialize(message, key), "Pending", now, DiscardAfterSend: discardAfterSend));
+    }
+
+    private static string Serialize(MimeMessage message, string key)
+    {
+        message.MessageId = MessageId(key);
+        // ToString maps raw MIME bytes to Latin-1. Transfer-encode non-ASCII
+        // parts before the worker reads the queued string back as UTF-8.
+        message.Prepare(EncodingConstraint.SevenBit);
+        return message.ToString();
     }
 
     internal static void ForgetLabMessages(SqliteTransaction tx, string id)
@@ -63,12 +71,24 @@ public sealed class SubmissionConfirmationStore
         command.Transaction = tx;
         command.CommandText = """
             UPDATE SubmissionConfirmations SET Data=json_set(Data, '$.Message', NULL)
-            WHERE SubmissionKey IN ($received, $result, $application);
+            WHERE SubmissionKey IN ($received, $result, $pending, $application);
             """;
         command.Parameters.AddWithValue("$received", Key($"labs:{id}:received"));
         command.Parameters.AddWithValue("$result", Key($"labs:{id}:result"));
+        command.Parameters.AddWithValue("$pending", Key($"labs:{id}:pending"));
         command.Parameters.AddWithValue("$application", Key($"labs:{id}:application"));
         command.ExecuteNonQuery();
+        // Extra ZIP parts are contiguous. Clear even failed/uncertain copies.
+        command.CommandText = """
+            UPDATE SubmissionConfirmations SET Data=json_set(Data, '$.Message', NULL)
+            WHERE SubmissionKey IN ($received, $pending);
+            """;
+        for (var part = 2; part <= 37; part++)
+        {
+            command.Parameters["$received"].Value = Key($"labs:{id}:received:{part}");
+            command.Parameters["$pending"].Value = Key($"labs:{id}:pending:{part}");
+            if (command.ExecuteNonQuery() == 0) break;
+        }
     }
 
     private static void Insert(SqliteConnection db, SqliteTransaction? transaction, SubmissionConfirmation receipt)
@@ -88,6 +108,15 @@ public sealed class SubmissionConfirmationStore
     }
 
     internal SubmissionConfirmation? Get(string submissionId) => GetByKey(Key(submissionId));
+
+    // A status check should never load a private link or a multi-megabyte archive.
+    internal string? DeliveryState(string id) => _database.Run(db =>
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT State FROM SubmissionConfirmations WHERE SubmissionKey=$key";
+        command.Parameters.AddWithValue("$key", Key(id));
+        return command.ExecuteScalar() as string;
+    });
 
     internal SubmissionConfirmation? GetByKey(string key) => _database.Run(db =>
     {
@@ -176,6 +205,7 @@ public sealed class SubmissionConfirmationStore
 
 internal sealed record SubmissionConfirmation(string SubmissionKey, string RequestFingerprint,
     ApplicationSubmissionResponse Response, DateTimeOffset ExpiresAtUtc, string? Message,
-    string State, DateTimeOffset NextAttemptUtc, int Attempts = 0, string? LastError = null, DateTimeOffset? SentAtUtc = null);
+    string State, DateTimeOffset NextAttemptUtc, int Attempts = 0, string? LastError = null, DateTimeOffset? SentAtUtc = null,
+    bool DiscardAfterSend = false);
 
 internal sealed record SubmissionConfirmationLease(string Token, SubmissionConfirmation Receipt);

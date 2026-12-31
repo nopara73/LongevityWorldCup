@@ -498,7 +498,7 @@ namespace LongevityWorldCup.Website.Controllers
                     // bypass it. SMTP runs independently of request retries and cancellation.
                     using var confirmation = BuildSubmissionConfirmationMessage(config, accountEmail,
                         displayNameOrName, kind, paymentDecision.IsPro,
-                        response.CheckoutLink, response.PaymentUnavailable == true);
+                        response.CheckoutLink, response.PaymentUnavailable == true, lab?.Id);
                     submissionLease.Complete(response, confirmation);
                     acceptedResponse = response;
 
@@ -792,7 +792,7 @@ namespace LongevityWorldCup.Website.Controllers
                         requestedAmountUsd,
                         accountEmail,
                         kind,
-                        ct);
+                        ct, lab?.Id);
 
                     if (!invoiceResult.Success)
                     {
@@ -1288,7 +1288,8 @@ namespace LongevityWorldCup.Website.Controllers
             SubmissionKind kind,
             bool isPro,
             string? checkoutLink = null,
-            bool paymentUnavailable = false)
+            bool paymentUnavailable = false,
+            string? labId = null)
         {
             if (string.IsNullOrWhiteSpace(accountEmail))
                 return null;
@@ -1305,7 +1306,7 @@ namespace LongevityWorldCup.Website.Controllers
                 var message = new MimeMessage();
                 message.From.Add(CreateConfiguredFromAddress(config, "Longevity World Cup"));
                 message.To.Add(CreateSubmissionConfirmationRecipient(trimmedEmail));
-                var content = SubmissionConfirmationEmail.Create(kind, applicantName, checkoutLink, paymentUnavailable, isPro);
+                var content = SubmissionConfirmationEmail.Create(kind, applicantName, checkoutLink, paymentUnavailable, isPro, labId: labId);
                 message.Subject = content.Subject;
                 message.Body = new BodyBuilder
                 {
@@ -1412,7 +1413,8 @@ namespace LongevityWorldCup.Website.Controllers
             decimal requestedAmountUsd,
             string? accountEmail,
             SubmissionKind kind,
-            CancellationToken ct)
+            CancellationToken ct,
+            string? labId = null)
         {
             if (string.IsNullOrWhiteSpace(config.BTCPayBaseUrl))
                 return (false, null, null, "BTCPayBaseUrl is missing in config.");
@@ -1459,7 +1461,7 @@ namespace LongevityWorldCup.Website.Controllers
                 RedirectAutomatically: true,
                 ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
 
-            _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow);
+            _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow, labId);
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
@@ -1585,20 +1587,21 @@ namespace LongevityWorldCup.Website.Controllers
             string? accountEmail,
             string? correctedPersonalLink,
             string folderKey,
-            string attachmentFilename,
+            string? attachmentFilename,
             List<string> crpNotes,
             string paymentDueText,
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
             SubmissionKind kind,
             ExistingApplicationAthlete? existingAthlete,
-            int? reviewedProofCount = null)
+            int? labPageCount = null,
+            DateTimeOffset? submittedAt = null)
         {
             // The reviewer publishes the ZIP's folder key. A second pass over
             // the name can collapse separators and point to a different athlete.
             var profileSlug = BuildExpectedAthleteSlug(folderKey).Replace('_', '-');
             var profileUrl = $"{SitemapService.SiteBaseUrl}/athlete/{profileSlug}";
-            var submittedAtUtc = DateTimeOffset.UtcNow;
+            var submittedAtUtc = submittedAt ?? DateTimeOffset.UtcNow;
             var updateType = kind switch
             {
                 SubmissionKind.ResultUpload => "Results submission",
@@ -1616,26 +1619,30 @@ namespace LongevityWorldCup.Website.Controllers
                 existingAthlete?.Fields);
 
             var sb = new StringBuilder();
-            AppendLegacyApplicationEmailIntro(
-                sb,
-                accountEmail,
-                paymentDueText,
-                chronoPhenoDifference,
-                chronoBortzDifference,
-                kind);
+            // Assisted applications already include the contact above this audit.
+            if (labPageCount is null)
+                AppendLegacyApplicationEmailIntro(
+                    sb,
+                    accountEmail,
+                    paymentDueText,
+                    chronoPhenoDifference,
+                    chronoBortzDifference,
+                    kind);
 
             sb.AppendLine("Audit summary")
                 .AppendLine()
-                .AppendLine($"Athlete name: {FormatAuditValue(applicantData.Name)}")
-                .AppendLine($"Account email: {FormatAuditValue(accountEmail)}")
-                .AppendLine($"Profile URL: {profileUrl}")
+                .AppendLine($"Athlete name: {FormatAuditValue(applicantData.Name)}");
+            if (labPageCount is null)
+                sb.AppendLine($"Account email: {FormatAuditValue(accountEmail)}");
+            sb.AppendLine($"Profile URL: {profileUrl}")
                 .AppendLine($"Profile slug: {profileSlug}")
                 .AppendLine($"Archive folder key: {folderKey}")
                 .AppendLine($"Update type: {updateType}")
                 .AppendLine($"Submission kind: {submissionKind}")
-                .AppendLine($"Submitted at: {submittedAtUtc:yyyy-MM-dd HH:mm:ss 'UTC'}")
-                .AppendLine($"Attachment filename: {attachmentFilename}")
-                .AppendLine($"Payment due: {paymentDueText}")
+                .AppendLine($"Submitted at: {submittedAtUtc:yyyy-MM-dd HH:mm:ss 'UTC'}");
+            if (attachmentFilename is not null)
+                sb.AppendLine($"Attachment filename: {attachmentFilename}");
+            sb.AppendLine($"Payment due: {paymentDueText}")
                 .AppendLine($"Payment source: {FormatAuditValue(applicantData.PaymentOffer?.Source)}")
                 .AppendLine($"Payment offer type: {FormatAuditValue(applicantData.PaymentOffer?.OfferType)}")
                 .AppendLine($"Free pass: {FormatFreePassAuditValue(applicantData.FreePass)}")
@@ -1650,7 +1657,7 @@ namespace LongevityWorldCup.Website.Controllers
                     applicantData,
                     chronoPhenoDifference,
                     chronoBortzDifference,
-                    reviewedProofCount));
+                    labPageCount));
             foreach (var note in crpNotes)
                 sb.AppendLine(note);
 
@@ -1782,7 +1789,7 @@ namespace LongevityWorldCup.Website.Controllers
             ApplicantData applicantData,
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
-            int? reviewedProofCount)
+            int? labPageCount)
         {
             var lines = new List<string>();
 
@@ -1804,10 +1811,10 @@ namespace LongevityWorldCup.Website.Controllers
             }
             else
             {
-                lines.Add("- No biomarkers submitted");
+                lines.Add(labPageCount is null ? "- No biomarkers submitted" : "- Results pending");
             }
 
-            var proofCount = reviewedProofCount ?? applicantData.ProofPics?.Count ?? 0;
+            var proofCount = labPageCount ?? applicantData.ProofPics?.Count ?? 0;
             lines.Add($"- Proof files submitted: {proofCount}");
 
             return string.Join(Environment.NewLine, lines);

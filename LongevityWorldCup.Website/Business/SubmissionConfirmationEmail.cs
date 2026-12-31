@@ -19,7 +19,8 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
         string? checkoutLink = null,
         bool paymentUnavailable = false,
         bool isPro = false,
-        string? slackInviteUrl = null)
+        string? slackInviteUrl = null,
+        string? labId = null)
     {
         var (subject, first, second) = kind switch
         {
@@ -67,6 +68,12 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
                     $"Use {TransactionalEmail.Code(ProMerchCouponCode)} at checkout in the " +
                     $"{TransactionalEmail.Link(ProMerchStoreUrl, "Longevity World Cup merch store")}. The code doesn’t expire.") +
                 TransactionalEmail.PanelParagraph("Thanks to Klaus Townsend for making this possible!", muted: true));
+        }
+
+        if (labId is not null)
+        {
+            text.AppendLine().AppendLine($"Lab ID: {labId}");
+            html.Meta($"Lab ID: {labId}");
         }
 
         const string closing = "Questions, concerns, or signs of aging? Reply to this email.";

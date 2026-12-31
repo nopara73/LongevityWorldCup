@@ -4,7 +4,6 @@ using System.Text.Json;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Middleware;
 using LongevityWorldCup.Website.Tools;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -26,7 +25,6 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
         string? FreePass = null, string? Discount = null);
     public sealed record Access(string Token);
     public sealed record Save(string Token, int Version, LabDraft Draft, string? Portrait);
-    public sealed record Review(BiomarkerData Panel, List<string> ProofPics, bool ProofChecked);
 
     [HttpPost("submit")]
     [EnableRateLimiting(SubmissionLimits.AthleteSubmission)]
@@ -54,7 +52,7 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
         if (request.FreePass?.Length > 256 || request.Discount?.Length > 128 || request.PaymentOffer?.Source?.Length > 64 ||
             request.PaymentOffer?.DiscountCode?.Length > 128)
             return BadRequest("Please choose your track again.");
-        if (ReadPages(request.ProofPics, ct) is not { } pages)
+        if (_images.ReadLabPages(request.ProofPics, ct) is not { } pages)
             return BadRequest("Choose up to 37 readable images or PDF pages.");
 
         var entry = new LabSubmission(Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("D"),
@@ -67,20 +65,6 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
         var received = labs.Receive(request.Token, Convert.ToHexString(hash.Hash!), entry, pages);
         return received is null ? Conflict("This upload was already received with different details.")
             : Ok(new { received.ApplicationId });
-    }
-
-    private List<ApplicationImage>? ReadPages(List<string> data, CancellationToken ct)
-    {
-        if (data.Count is < 1 or > 37) return null;
-        var pages = new List<ApplicationImage>();
-        foreach (var source in data.Distinct(StringComparer.Ordinal))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (ApplicationImages.Decode(source) is not { } bytes ||
-                _images.OptimizeProof(bytes, null, pages.Count + 1) is not { } image) return null;
-            pages.Add(image);
-        }
-        return pages;
     }
 
     [HttpPost("resume")]
@@ -165,8 +149,8 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
         var amounts = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [entry.Panel], true, entry.Pro);
         if ((entry.Pro ? amounts.BortzDifference : amounts.PhenoDifference) is not double difference)
             return Problem("The reviewed result is unavailable.");
-        var birth = new DateTime(entry.Birth.Year, entry.Birth.Month, entry.Birth.Day, 0, 0, 0, DateTimeKind.Utc);
-        var age = AthleteBirthDate.AgeAt(birth, DateTime.ParseExact(entry.DrawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+        var birth = entry.BirthDate;
+        var age = entry.AgeAtDraw;
         var receipt = labs.Receipt(entry);
         var field = athletes.GetPublicLeaderboard().Order(entry.Clock);
         var own = receipt?.Response.ProfileImageId is { Length: > 0 } imageId
@@ -188,62 +172,5 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
             name = entry.Draft.Name ?? entry.Application?.Data.Name,
             amount = entry.Application?.Data.PaymentOffer?.AmountUsd
         });
-    }
-
-    [HttpGet("/api/internal-tools/labs")]
-    [Authorize(Roles = InternalToolsController.Role)]
-    public IActionResult Pending() => Ok(labs.Pending().Select(x => new { x.Id, x.Clock, x.ReceivedAt, x.PageCount }));
-
-    [HttpGet("/api/internal-tools/labs/{id}")]
-    [Authorize(Roles = InternalToolsController.Role)]
-    public async Task<IActionResult> Inspect(string id, CancellationToken ct)
-    {
-        if (labs.ForReview(id) is not { } entry) return NotFound();
-        var receipt = labs.Receipt(entry);
-        return Ok(new
-        {
-            entry.Clock, entry.Birth, entry.DrawDate, entry.Email, entry.PageCount, entry.ReceivedAt,
-            approvedPages = entry.Panel is not null, applied = entry.Application is not null,
-            name = entry.Application?.Data.Name, paid = await CheckPaymentAsync(entry, receipt, ct) == "review",
-            paymentDue = entry.Application?.PaymentDue
-        });
-    }
-
-    [HttpGet("/api/internal-tools/labs/{id}/pages/{page:int:min(1)}")]
-    [Authorize(Roles = InternalToolsController.Role)]
-    public IActionResult PageImage(string id, int page)
-    {
-        if (labs.ForReview(id) is null || labs.Image(id, page) is not { } image) return NotFound();
-        return File(image.Bytes, "image/" + (image.Extension == "jpg" ? "jpeg" : image.Extension));
-    }
-
-    [HttpGet("/api/internal-tools/labs/{id}/archive")]
-    [Authorize(Roles = InternalToolsController.Role)]
-    public IActionResult Archive(string id)
-    {
-        if (labs.ForReview(id) is not { Application: not null, Panel: not null } entry) return NotFound();
-        return File(labs.Archive(entry), "application/zip", entry.Application.FolderKey + ".zip");
-    }
-
-    [HttpPost("/api/internal-tools/labs/{id}/review")]
-    [Authorize(Roles = InternalToolsController.Role)]
-    [RequestSizeLimit(ApplicationUploadLimitMiddleware.MaxBodyBytes)]
-    [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
-    public IActionResult Complete(string id, Review request, CancellationToken ct)
-    {
-        if (labs.ForReview(id) is not { } entry) return NotFound();
-        if (entry.Panel is not null) return Conflict("This result has already been queued.");
-        var panel = request.Panel;
-        var markers = entry.Pro ? BiomarkerPanelRequirements.Bortz : BiomarkerPanelRequirements.Pheno;
-        if (!request.ProofChecked || panel.Date != entry.DrawDate ||
-            markers.Any(m => m.Read(panel) is not double n || !double.IsFinite(n) || n < 0) ||
-            (!entry.Pro && BiomarkerPanelRequirements.Bortz.Except(markers).Any(m => m.Read(panel) is not null)) ||
-            BiomarkerDraws.HasExcessDifferentials(panel))
-            return BadRequest("Check the proof, collection date and all required biomarkers.");
-        var result = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [panel], true, entry.Pro);
-        if (result.PhenoDifference is null || (entry.Pro && result.BortzDifference is null))
-            return BadRequest("Check the biomarker values and units.");
-        if (ReadPages(request.ProofPics, ct) is not { } pages) return BadRequest("Check the reviewed proof images.");
-        return labs.Review(id, panel, pages) ? NoContent() : Conflict("This result has already been queued.");
     }
 }

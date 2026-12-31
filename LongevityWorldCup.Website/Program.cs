@@ -36,6 +36,7 @@ namespace LongevityWorldCup.Website
         public static async Task Main(string[] args)
         {
             if (RecoveryBackupCommand.TryRun(args)) return;
+            if (await LabProcessorCommand.TryRunAsync(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
 
             var builder = WebApplication.CreateBuilder(args);

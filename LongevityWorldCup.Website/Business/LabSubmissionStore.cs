@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
@@ -11,7 +13,8 @@ public sealed record LabDraft(int Stage = 1, string? Name = null, string? Divisi
 
 internal sealed record LabOffer(string? Source, string? Discount, string? FreePass, bool PerfectGuessDiscount);
 
-internal sealed record LabApplication(string FolderKey, string PaymentDue, ApplicantData Data, string Fingerprint);
+internal sealed record LabApplication(string FolderKey, string PaymentDue, ApplicantData Data, string Fingerprint,
+    DateTimeOffset? SubmittedAtUtc = null);
 
 internal sealed record LabSubmission(
     string Id, string ApplicationId, string Clock, DateOfBirthData Birth, string DrawDate, string Email,
@@ -19,7 +22,8 @@ internal sealed record LabSubmission(
     LabApplication? Application = null, BiomarkerData? Panel = null)
 {
     [JsonIgnore] public bool Pro => Clock == "bortz";
-    [JsonIgnore] public string ReviewLink => $"{SitemapService.SiteBaseUrl}/internal/lab-review.html#{Id}";
+    [JsonIgnore] public DateTime BirthDate => new(Birth.Year, Birth.Month, Birth.Day, 0, 0, 0, DateTimeKind.Utc);
+    [JsonIgnore] public double AgeAtDraw => AthleteBirthDate.AgeAt(BirthDate, DateTime.ParseExact(DrawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture));
 }
 
 // Evidence is private even after checkout. Only staff can retrieve it. Replace the intake
@@ -69,6 +73,17 @@ public sealed class LabSubmissionStore
 
     internal LabSubmission? ForReview(string id) => _database.Run(db => Find(db, "Id=$value", id));
 
+    internal object Status(LabSubmission lab) => new
+    {
+        lab.Id, lab.Clock, lab.PageCount, lab.ReceivedAt,
+        applied = lab.Application is not null, reviewed = lab.Panel is not null,
+        intakeDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:received"),
+        staffApplicationDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:pending"),
+        applicantReceiptDelivery = lab.Application is null ? null : _confirmations.DeliveryState(lab.ApplicationId),
+        resultDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:result"),
+        reviewedArchiveDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:application")
+    };
+
     private LabSubmission? Find(SqliteConnection db, string predicate, string value, SqliteTransaction? tx = null)
     {
         using var cmd = db.CreateCommand();
@@ -79,19 +94,55 @@ public sealed class LabSubmissionStore
         return cmd.ExecuteScalar() is string json ? ApplicationRecordJson.Read<LabSubmission>(json) : null;
     }
 
-    internal IReadOnlyList<LabSubmission> Pending() => _database.Run(db =>
+    internal IReadOnlyList<LabSubmission> Pending(string? after = null) => _database.Run(db =>
     {
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT Data FROM LabSubmissions WHERE Expires > $now AND json_extract(Data, '$.Panel') IS NULL
+              AND rowid > COALESCE((SELECT rowid FROM LabSubmissions WHERE Id=$after), 0)
             ORDER BY rowid LIMIT 100
             """;
         cmd.Parameters.AddWithValue("$now", _clock.GetUtcNow().ToUnixTimeSeconds());
+        cmd.Parameters.AddWithValue("$after", (object?)after ?? DBNull.Value);
         using var rows = cmd.ExecuteReader();
         var pending = new List<LabSubmission>();
         while (rows.Read()) pending.Add(ApplicationRecordJson.Read<LabSubmission>(rows[0]));
         return pending;
     });
+
+    // Earlier releases saved Apply without notifying staff until review. Only
+    // fill a missing notice. A delivery record in ANY state prevents replay.
+    internal void RecoverMissingApplicationNotices()
+    {
+        string? after = null;
+        while (Pending(after) is { Count: > 0 } batch)
+        {
+            foreach (var lab in batch)
+            {
+                if (lab.Application is not { SubmittedAtUtc: null } ||
+                    _confirmations.DeliveryState($"labs:{lab.Id}:pending") is not null ||
+                    _confirmations.DeliveryState($"labs:{lab.Id}:application") is not null)
+                    continue;
+
+                var submitted = Receipt(lab)?.ExpiresAtUtc - ApplicationSubmissionRetryStore.CompletedSubmissionLifetime;
+                _database.RunDurable(db =>
+                {
+                    using var tx = db.BeginTransaction();
+                    // Staff may have finished the review since discovery. The
+                    // normal outbox key also deduplicates concurrent recoveries.
+                    if (Find(db, "Id=$value", lab.Id, tx) is not { Panel: null, Application: { } application } active)
+                        return;
+                    var notice = active with { Application = application with { SubmittedAtUtc = submitted } };
+                    // The earlier intake email only had a link to the retired staff page.
+                    var originals = Enumerable.Range(1, active.PageCount).Select(page => ReadImage(db, active.Id, page, tx)
+                        ?? throw new InvalidDataException("Missing lab page.")).ToArray();
+                    _mail.Staff(tx, notice, _clock.GetUtcNow(), originals);
+                    tx.Commit();
+                });
+            }
+            after = batch[^1].Id;
+        }
+    }
 
     // Expire reports even if no further applications arrive. Keep the mail
     // delivery tombstones, never an extra copy of an expired link or archive.
@@ -140,7 +191,7 @@ public sealed class LabSubmissionStore
             return cmd.ExecuteScalar() is string json ? ApplicationRecordJson.Read<LabSubmission>(json) : null;
         }
         for (int i = 0; i < pages.Count; i++) PutImage(tx, entry.Id, i + 1, pages[i]);
-        _mail.Received(tx, entry, now);
+        _mail.Staff(tx, entry, now, pages);
         tx.Commit();
         return entry;
     });
@@ -186,7 +237,11 @@ public sealed class LabSubmissionStore
             if (entry.Application is not null)
                 return entry.Application.Fingerprint == application.Fingerprint ? entry : null;
             PutImage(tx, entry.Id, 0, portrait);
-            return entry with { Application = application, Draft = new LabDraft(), Version = entry.Version + 1 };
+            return entry with
+            {
+                Application = application with { SubmittedAtUtc = _clock.GetUtcNow() },
+                Draft = new LabDraft(), Version = entry.Version + 1
+            };
         }) is not null;
 
     internal bool Review(string id, BiomarkerData panel, List<ApplicationImage> pages)
@@ -206,8 +261,8 @@ public sealed class LabSubmissionStore
         }, token) is not null;
     }
 
-    // Review and Apply can happen in either order. Whichever comes second queues
-    // the complete, reviewed archive once. There is never a partial athlete ZIP.
+    // Apply always notifies staff, independently of checkout. If review comes
+    // later it adds the complete archive once, never a ZIP of the original labs.
     private LabSubmission? Change(string id, Func<LabSubmission, SqliteTransaction, LabSubmission?> update,
         string? resultToken = null) => _database.RunDurable(db =>
     {
@@ -228,8 +283,8 @@ public sealed class LabSubmissionStore
         cmd.Parameters.AddWithValue("$result", resultToken is null ? DBNull.Value : SubmissionConfirmationStore.Key(resultToken));
         cmd.Parameters.AddWithValue("$expires", resultToken is null ? DBNull.Value : now.AddDays(30).ToUnixTimeSeconds());
         cmd.ExecuteNonQuery();
-        if (next is { Panel: not null, Application: not null })
-            _mail.Application(tx, next, BuildArchive(db, next, tx), now);
+        if (next.Application is not null)
+            _mail.Staff(tx, next, now, archive: next.Panel is null ? null : BuildArchive(db, next, tx));
         tx.Commit();
         return next;
     });

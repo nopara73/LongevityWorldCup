@@ -38,12 +38,12 @@ public sealed class ApplicationPaymentStore
         });
     }
 
-    public void Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now)
+    public void Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now, string? labId = null)
     {
         var payment = new ApplicationPayment(
             request.OrderId, null, config.BTCPayBaseUrl!.TrimEnd('/'), config.BTCPayStoreId!,
             request.BuyerName, request.BuyerEmail, request.Metadata["submissionType"]?.ToString(),
-            now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString());
+            now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString(), LabId: labId);
         _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
@@ -236,7 +236,8 @@ public sealed record ApplicationPayment(
     string? LastError = null,
     DateTimeOffset? SentAtUtc = null,
     string? SubmissionId = null,
-    DateTimeOffset? PaymentObservedAtUtc = null)
+    DateTimeOffset? PaymentObservedAtUtc = null,
+    string? LabId = null)
 {
     internal bool BelongsToStore(Config config) =>
         StoreId == config.BTCPayStoreId &&

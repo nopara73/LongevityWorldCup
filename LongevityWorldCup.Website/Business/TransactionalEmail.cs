@@ -117,6 +117,11 @@ internal sealed partial class TransactionalEmail
     internal TransactionalEmail Meta(string text) => Block(
         $"<p class=\"lwc-email-meta lwc-email-subtle\" style=\"margin:0;font-family:{FontStack};font-size:14px;line-height:1.5;color:{Subtle};\">{Encode(text)}</p>", 16);
 
+    // Keep the same machine-readable audit in the plain part. Escape the entire
+    // report, including athlete-entered text, before preserving its line breaks.
+    internal TransactionalEmail Audit(string text) => Block(
+        $"<p class=\"lwc-email-meta lwc-email-ink\" style=\"margin:0;font-family:{FontStack};font-size:15px;line-height:1.55;color:{Ink};\">{EncodeWrappable(text.Trim()).ReplaceLineEndings("<br>")}</p>", 16);
+
     // The message's one main step. A label that is a whole sentence keeps its condition or its details on a
     // smaller line of the same button, so the step itself is what the eye lands on.
     internal TransactionalEmail Action(string label, string url, string? before = null, string? after = null)

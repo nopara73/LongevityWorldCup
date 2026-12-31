@@ -638,14 +638,65 @@ public sealed class SubmissionConfirmationTests
         var labs = new LabsController(store, f.Clock, new ApplicationPaymentStore(f.Database), f.Provider, f.Config,
             new MutableAthleteSnapshot([]), Microsoft.Extensions.Logging.Abstractions.NullLogger<LabsController>.Instance);
         var applicant = Applicant("application", "paid");
+        applicant.Why = "Zürich – Bogotá";
         var token = new string('a', 64);
+        if (reviewFirst)
+        {
+            using var second = new Image<Rgb24>(48, 48);
+            using var bytes = new MemoryStream();
+            second.SaveAsPng(bytes);
+            applicant.ProofPics!.Add("data:image/png;base64," + Convert.ToBase64String(bytes.ToArray()));
+        }
         var request = new LabsController.Intake(token, "pheno", applicant.DateOfBirth!, "2026-02-02",
             applicant.AccountEmail!, applicant.ProofPics!);
         Assert.IsType<OkObjectResult>(labs.Submit(request, default));
         Assert.IsType<OkObjectResult>(labs.Submit(request, default));
         Assert.IsType<ConflictObjectResult>(labs.Submit(request with { AccountEmail = "other@example.test" }, default));
         var entry = Assert.Single(store.Pending());
-        Assert.NotNull(f.Store.Get($"labs:{entry.Id}:received"));
+        MimeMessage Mail(string key)
+        {
+            var queued = f.Store.Get(key)!;
+            using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(queued.Message!));
+            var message = MimeMessage.Load(bytes);
+            Assert.Contains($"Lab ID: {entry.Id}", message.TextBody);
+            Assert.Contains($"Lab ID: {entry.Id}", message.HtmlBody);
+            Assert.DoesNotContain(entry.ApplicationId, message.TextBody);
+            Assert.DoesNotContain(token, message.TextBody);
+            Assert.DoesNotContain(token, message.HtmlBody);
+            return message;
+        }
+        using var received = Mail($"labs:{entry.Id}:received");
+        Assert.Equal(request.AccountEmail, Assert.Single(received.ReplyTo.Mailboxes).Address);
+        Assert.Contains($"Account email: {request.AccountEmail}", received.TextBody);
+        Assert.Contains($"Account email: {request.AccountEmail}", received.HtmlBody);
+        Assert.Contains(reviewFirst ? "(2 pages)" : "(1 page)", received.TextBody);
+        Assert.Contains("1–2 days", received.TextBody);
+        Assert.DoesNotContain("/internal/", received.HtmlBody);
+        void CheckPrivateZip(MimeMessage email)
+        {
+            var attachment = Assert.IsType<MimePart>(Assert.Single(email.Attachments));
+            Assert.Equal($"private-labs-{entry.Id}.zip", attachment.FileName);
+            using var content = new MemoryStream();
+            attachment.Content!.DecodeTo(content);
+            using var zip = new System.IO.Compression.ZipArchive(content);
+            Assert.Equal(entry.PageCount + 1, zip.Entries.Count);
+            Assert.Null(zip.GetEntry("athlete.json"));
+            using var details = new StreamReader(zip.GetEntry("case.json")!.Open());
+            var metadata = details.ReadToEnd();
+            Assert.Contains(entry.Id, metadata);
+            Assert.DoesNotContain(token, metadata);
+            Assert.DoesNotContain(entry.ApplicationId, metadata);
+            for (int i = 1; i <= entry.PageCount; i++)
+            {
+                var image = store.Image(entry.Id, i)!;
+                using var page = zip.GetEntry($"proof_{i}.{image.Extension}")!.Open();
+                using var bytes = new MemoryStream();
+                page.CopyTo(bytes);
+                Assert.Equal(image.Bytes, bytes.ToArray());
+            }
+        }
+        CheckPrivateZip(received);
+        Assert.Empty(store.Pending(entry.Id));
         Assert.Null(store.ForResult(token));
         Assert.Null(store.ForApplicant(entry.Id));
         Assert.IsType<OkObjectResult>(labs.Progress(new(token, 0, new LabDraft(4, "Ada"), null)));
@@ -656,14 +707,23 @@ public sealed class SubmissionConfirmationTests
         using var cleared = new Image<Rgb24>(64, 64);
         using var proof = new MemoryStream();
         cleared.SaveAsPng(proof);
-        var review = new LabsController.Review(panel, ["data:image/png;base64," + Convert.ToBase64String(proof.ToArray())], true);
+        var review = new LabProcessorCommand.Review(panel, ["data:image/png;base64," + Convert.ToBase64String(proof.ToArray())], true);
+        JsonElement Process(string action, string? digest = null) =>
+            JsonSerializer.SerializeToElement(LabProcessorCommand.Run(new(action, entry.Id, review, digest), store), JsonSerializerOptions.Web);
         void Review()
         {
-            Assert.IsType<BadRequestObjectResult>(labs.Complete(entry.Id, review with { ProofChecked = false }, default));
-            Assert.IsType<NoContentResult>(labs.Complete(entry.Id, review, default));
-            Assert.IsType<ConflictObjectResult>(labs.Complete(entry.Id, review, default));
-            var email = f.Store.Get($"labs:{entry.Id}:result")!;
-            using var message = MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(email.Message!)));
+            review = review with { ProofChecked = false };
+            Assert.True(Process("preview").TryGetProperty("error", out _));
+            review = review with { ProofChecked = true };
+            var digest = Process("preview").GetProperty("approval").GetString();
+            panel.AlbGL = 48;
+            Assert.True(Process("send-approved", digest).TryGetProperty("error", out _));
+            Assert.Null(f.Store.Get($"labs:{entry.Id}:result"));
+            panel.AlbGL = 45;
+            Assert.True(Process("send-approved", digest).GetProperty("queued").GetBoolean());
+            Assert.True(Process("send-approved", digest).TryGetProperty("error", out _));
+            using var message = Mail($"labs:{entry.Id}:result");
+            Assert.Empty(message.Attachments);
             Assert.Equal(request.AccountEmail, Assert.Single(message.To.Mailboxes).Address);
             var key = message.TextBody!.Split("/lab-result#")[1][..64];
             Assert.NotEqual(token, key);
@@ -684,34 +744,94 @@ public sealed class SubmissionConfirmationTests
             await controller.Application(applicant, default)).Value);
         Assert.True(result.PaymentRequired);
         Assert.Equal(0, controller.AuditAttempts);
+        using var confirmation = Mail(entry.ApplicationId);
+        Assert.Empty(confirmation.Attachments);
+        Assert.Equal(request.AccountEmail, Assert.Single(confirmation.To.Mailboxes).Address);
+        Assert.Contains(result.CheckoutLink!, confirmation.TextBody);
+        var payment = new ApplicationPaymentStore(f.Database).GetUniqueBySubmission(entry.ApplicationId)!;
+        Assert.Null(payment.PaidInvoice);
+        Assert.Equal(entry.Id, payment.LabId);
+        var paid = BtcpayInvoiceClient.ParseInvoiceJson("""{"status":"Settled","paidAmount":"10","currency":"USD"}""");
+        using var notification = SmtpApplicationPaymentEmailSender.BuildMessage(f.Config, payment with { PaidInvoice = paid });
+        Assert.Contains($"Lab ID: {entry.Id}", notification.TextBody);
+        Assert.Contains($"Lab ID: {entry.Id}", notification.HtmlBody);
+        var pendingKey = $"labs:{entry.Id}:pending";
         if (!reviewFirst)
         {
-            Assert.IsType<NotFoundResult>(labs.Archive(entry.Id));
+            Assert.True(Process("archive").TryGetProperty("error", out _));
             Assert.Null(f.Store.Get($"labs:{entry.Id}:application"));
+            using var pending = Mail(pendingKey);
+            Assert.Equal("[LWC26] Application: Applicant Ada", pending.Subject);
+            Assert.Equal(f.Config.EmailTo, Assert.Single(pending.To.Mailboxes).Address);
+            Assert.Equal(request.AccountEmail, Assert.Single(pending.ReplyTo.Mailboxes).Address);
+            Assert.DoesNotContain("/internal/", pending.HtmlBody);
+            Assert.Contains("Application received", pending.HtmlBody);
+            Assert.Contains("Payment due: USD", pending.TextBody);
+            Assert.Contains(applicant.Why, pending.TextBody);
+            Assert.DoesNotContain("Attachment filename", pending.TextBody);
+            Assert.DoesNotContain("No biomarkers submitted", pending.TextBody);
+            Assert.Empty(pending.Attachments);
+            Assert.Equal(result, Assert.IsType<OkObjectResult>(await controller.Application(
+                JsonSerializer.Deserialize<ApplicantData>(payload)!, default)).Value);
+            // Reproduce an older accepted application with no staff notification.
+            f.Database.RunDurable(db =>
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    UPDATE LabSubmissions SET Data=json_remove(Data, '$.Application.SubmittedAtUtc');
+                    DELETE FROM SubmissionConfirmations WHERE SubmissionKey=$key;
+                    """;
+                command.Parameters.AddWithValue("$key", SubmissionConfirmationStore.Key(pendingKey));
+                command.ExecuteNonQuery();
+            });
+            f.Clock.Advance(TimeSpan.FromMinutes(5));
+            store.RecoverMissingApplicationNotices();
+            using var recovered = Mail(pendingKey);
+            CheckPrivateZip(recovered);
+            Assert.Contains("Application received", recovered.TextBody);
+            await f.Dispatcher().RunOnceAsync();
+            store.RecoverMissingApplicationNotices();
+            var status = Process("status");
+            Assert.Equal("Sent", status.GetProperty("staffApplicationDelivery").GetString());
+            Assert.Equal("Sent", status.GetProperty("applicantReceiptDelivery").GetString());
+            Assert.Equal(3, f.Smtp.SendCalls);
+            f.Clock.Advance(TimeSpan.FromHours(2));
             Review();
         }
+        else Assert.Null(f.Store.Get(pendingKey));
 
-        Assert.NotNull(f.Store.Get($"labs:{entry.Id}:application"));
+        using var reviewed = Mail($"labs:{entry.Id}:application");
+        Assert.Contains("Application files ready", reviewed.TextBody);
+        Assert.Contains("Application files ready", reviewed.HtmlBody);
+        Assert.Contains("Pheno age difference:", reviewed.TextBody);
+        Assert.Equal("applicant_ada.zip", Assert.IsType<MimePart>(Assert.Single(reviewed.Attachments)).FileName);
+        await f.Dispatcher().RunOnceAsync();
+        Assert.Equal("Sent", Process("status").GetProperty("resultDelivery").GetString());
+        Assert.Equal(reviewFirst ? 4 : 5, f.Smtp.SendCalls);
         Assert.Empty(store.Pending());
         Assert.Equal(proof.ToArray(), store.Image(entry.Id, 1)!.Bytes);
-        var zip = Assert.IsType<FileContentResult>(labs.Archive(entry.Id));
-        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(zip.FileContents));
+        Assert.Null(f.Store.Get($"labs:{entry.Id}:received")!.Message);
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(Process("archive").GetProperty("bytes").GetBytesFromBase64()));
         using var json = new StreamReader(archive.GetEntry("athlete.json")!.Open());
         var published = await json.ReadToEndAsync();
         Assert.Contains("Wbc1000cellsuL", published);
         Assert.DoesNotContain("AccountEmail", published);
         Assert.DoesNotContain(token, published);
+        Assert.DoesNotContain(entry.Id, published);
 
         f.Restart();
         store = new LabSubmissionStore(f.Database, f.Clock, f.Config, f.Store);
         Assert.Equal(result, Assert.IsType<OkObjectResult>(await f.Controller(labs: store)
             .Application(JsonSerializer.Deserialize<ApplicantData>(payload)!, default)).Value);
         Assert.Equal(1, f.Provider.CreateCalls);
+        await f.Dispatcher().RunOnceAsync();
+        Assert.Equal(reviewFirst ? 4 : 5, f.Smtp.SendCalls);
         f.Clock.Advance(TimeSpan.FromDays(31));
         Assert.Null(store.ForApplicant(token));
         store.RemoveExpired();
         Assert.Null(store.Image(entry.Id, 1));
         Assert.Null(f.Store.Get($"labs:{entry.Id}:result")!.Message);
+        Assert.Null(f.Store.Get(pendingKey)?.Message);
         Assert.Null(f.Store.Get($"labs:{entry.Id}:application")!.Message);
     }
 

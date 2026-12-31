@@ -32,8 +32,6 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_LAB_ENTRY_CSS}}"] = "/css/lab-entry.css",
         ["{{ASSET_LAB_UPLOAD_JS}}"] = "/js/lab-upload.js",
         ["{{ASSET_LAB_APPLICATION_JS}}"] = "/js/lab-application.js",
-        ["{{ASSET_LAB_REVIEW_CSS}}"] = "/css/lab-review.css",
-        ["{{ASSET_LAB_REVIEW_JS}}"] = "/js/lab-review.js",
         ["{{ASSET_LAB_RESULT_JS}}"] = "/js/lab-result.js",
         ["{{ASSET_LAB_RESULT_CSS}}"] = "/css/lab-result.css",
         ["{{ASSET_BIOAGEFORM_CSS}}"] = "/css/bioageform.css",

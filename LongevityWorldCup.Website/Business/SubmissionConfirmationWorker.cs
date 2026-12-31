@@ -107,7 +107,11 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
                 store.Save(lease, receipt, now, release: false);
                 dispatchStarted = true;
             }, timeout.Token);
-            store.Save(lease, receipt with { State = "Sent", SentAtUtc = clock.GetUtcNow(), LastError = null }, clock.GetUtcNow());
+            store.Save(lease, receipt with
+            {
+                State = "Sent", SentAtUtc = clock.GetUtcNow(), LastError = null,
+                Message = receipt.DiscardAfterSend ? null : receipt.Message
+            }, clock.GetUtcNow());
             logger.LogInformation("Submission confirmation accepted. ReceiptKey={ReceiptKey}", receipt.SubmissionKey);
         }
         catch (Exception ex)
@@ -164,6 +168,7 @@ public sealed class SubmissionConfirmationWorker(SubmissionConfirmationDispatche
                     {
                         nextCleanup = clock.GetUtcNow().AddHours(1);
                         labs.RemoveExpired();
+                        labs.RecoverMissingApplicationNotices();
                     }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
