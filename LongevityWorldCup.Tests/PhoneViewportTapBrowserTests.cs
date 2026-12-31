@@ -32,12 +32,13 @@ public sealed class PhoneViewportTapBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(".podium-item.first .podium-rank", 844, 780)]
-    [InlineData("label[for=view-pheno]", 844, 780)]
-    [InlineData("#athleteSearch", 780, 844)]
-    public async Task Homepage_KeepsThePressedTargetWhenThePodiumResizes(string selector, int from, int to)
+    [InlineData(".podium-item.first .podium-rank", 390, 844, 780)]
+    [InlineData("label[for=view-pheno]", 390, 844, 780)]
+    [InlineData("#athleteSearch", 390, 780, 844)]
+    [InlineData(".podium-item.first .podium-score", 1366, 844, 780)]
+    public async Task Homepage_KeepsThePressedTargetWhenThePodiumResizes(string selector, int width, int from, int to)
     {
-        await using var context = await PhoneAsync(from);
+        await using var context = await PhoneAsync(from, width);
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -77,9 +78,9 @@ public sealed class PhoneViewportTapBrowserTests(PlaywrightBrowserFixture browse
         Assert.False(await page.EvaluateAsync<bool>("window.unexpectedClick === true"));
     }
 
-    private Task<IBrowserContext> PhoneAsync(int height) => NewContextAsync(Browser, App, new()
+    private Task<IBrowserContext> PhoneAsync(int height, int width = 390) => NewContextAsync(Browser, App, new()
     {
-        ViewportSize = new() { Width = 390, Height = height }, HasTouch = true, IsMobile = true,
+        ViewportSize = new() { Width = width, Height = height }, HasTouch = true, IsMobile = true,
         ReducedMotion = ReducedMotion.Reduce
     });
 
