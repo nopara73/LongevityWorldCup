@@ -135,8 +135,10 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     public Task RecordClientEventAsync(SiteStatisticsEventRequest? request, HttpContext context, CancellationToken ct = default)
     {
-        // Match the raw name before sanitization can trim or strip it into an allowed name.
-        if (request?.EventName is not { Length: <= MaxEventNameLength } name || !ClientEventNames.Contains(name))
+        // Check the browser's raw values before sanitization and first-touch attribution.
+        // Flows come from flowFromPath and the explicit overrides in site-statistics-tracking.ts.
+        if (request?.EventName is not { Length: <= MaxEventNameLength } name || !ClientEventNames.Contains(name) ||
+            request.Flow is not (null or "site" or "onboarding" or "pheno" or "bortz" or "application" or "challenge"))
             return Task.CompletedTask;
 
         return RecordEventAsync(request, context, actorId: null, ct);

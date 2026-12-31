@@ -407,14 +407,14 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
-    public async Task EventEndpoint_AcceptsOnlyExactBrowserNamesBeforeRecordingEventsOrSessions()
+    public async Task EventEndpoint_AcceptsOnlyExactBrowserNamesAndFlowsBeforeRecordingEventsOrSessions()
     {
         await using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient();
         var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
-        async Task Post(string? name, string sessionId)
+        async Task Post(string? name, string sessionId, string? flow = null)
         {
-            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", new { eventName = name, sessionId });
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", new { eventName = name, sessionId, flow });
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
 
@@ -430,6 +430,8 @@ public sealed class SiteStatisticsServiceTests
         ];
         foreach (var name in rejected)
             await Post(name, "rejected");
+        foreach (var flow in new[] { "invented", "site!", " site", "SITE", "" })
+            await Post("site_page_viewed", "rejected", flow);
 
         // A dashboard read flushes the queue. Even a session without an event would affect attribution.
         Assert.Empty((await statistics.GetDashboardAsync(new())).Events);
@@ -440,18 +442,21 @@ public sealed class SiteStatisticsServiceTests
             Assert.Equal(0L, command.ExecuteScalar());
         });
 
-        string[] accepted =
+        (string Name, string? Flow)[] accepted =
         [
-            "site_page_viewed", "calculator_result_generated", "proof_file_rejected", "rank_preview_failed",
-            "challenge_signup_submitted", "challenge_practice_checkin_started", "challenge_scored_checkin_started",
-            "challenge_participant_state_failed", "payment_status_failed", "api_request_failed"
+            ("site_page_viewed", "site"), ("onboarding_entry_viewed", "onboarding"),
+            ("calculator_result_generated", "pheno"), ("rank_preview_failed", "bortz"),
+            ("proof_file_rejected", "application"), ("payment_status_failed", "application"),
+            ("challenge_signup_submitted", "challenge"), ("challenge_practice_checkin_started", "challenge"),
+            ("challenge_scored_checkin_started", "challenge"), ("challenge_participant_state_failed", "challenge"),
+            ("api_request_failed", null)
         ];
-        foreach (var name in accepted)
-            await Post(name, "browser");
+        foreach (var (name, flow) in accepted)
+            await Post(name, "browser", flow);
         await statistics.RecordServerEventAsync("challenge_signup_succeeded", sessionId: "browser");
 
         var dashboard = await statistics.GetDashboardAsync(new());
-        Assert.Equal(accepted.Append("challenge_signup_succeeded").Order(), dashboard.Events.Select(e => e.EventName).Order());
+        Assert.Equal(accepted.Select(e => e.Name).Append("challenge_signup_succeeded").Order(), dashboard.Events.Select(e => e.EventName).Order());
         Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
     }
 
