@@ -145,14 +145,14 @@ public sealed class ApplicationPaymentReconciler(
         {
             var now = timeProvider.GetUtcNow();
             store.Save(lease, payment with { State = "Sent", SentAtUtc = now, LastError = null }, now);
-            logger.LogInformation("Application payment notification recorded for invoice {InvoiceId}", payment.InvoiceId);
+            logger.LogInformation("Application payment notification recorded for order {OrderId}", payment.OrderId);
         }
 
         void MarkUncertain(string reason)
         {
             store.Save(lease, payment with { State = "Uncertain", LastError = reason }, timeProvider.GetUtcNow());
-            logger.LogError("Application payment notification needs reconciliation. InvoiceId={InvoiceId} MessageId={MessageId} Reason={Reason}",
-                payment.InvoiceId, payment.MessageId, reason);
+            logger.LogError("Application payment notification needs reconciliation. OrderId={OrderId} MessageId={MessageId} Reason={Reason}",
+                payment.OrderId, payment.MessageId, reason);
         }
     }
 

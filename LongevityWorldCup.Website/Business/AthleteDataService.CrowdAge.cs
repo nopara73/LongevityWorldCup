@@ -17,16 +17,19 @@ public partial class AthleteDataService
     public bool TryAddAgeGuess(string athleteSlug, string profileImageId, int ageGuess, out double? previousCrowdAge)
         => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, null, out previousCrowdAge) == GuessOutcome.Recorded;
 
-    internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed }
+    internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed, Ignored, Corrected }
 
     private readonly record struct GuessResult(GuessOutcome Outcome, double? PreviousMedian = null,
         double Median = 0, int Count = 0, bool Queued = false, long Revision = 0);
 
     internal GuessOutcome SubmitAgeGuess(string athleteSlug, string profileImageId, int ageGuess,
-        Guid? submissionId, Func<CrowdAgeGuessRateLimiter.Reservation?>? reserve, out double? previousCrowdAge)
+        Guid? submissionId, Func<CrowdAgeGuessRateLimiter.Reservation?>? reserve, out double? previousCrowdAge,
+        CrowdAgeTickets.Voter? voter = null, bool unrealistic = false)
     {
         using var operation = _reloadOperations.Enter();
         previousCrowdAge = null;
+        var received = _clock.GetUtcNow().UtcDateTime;
+        GuessOutcome outcome;
         _reloadLock.Wait();
         try
         {
@@ -43,12 +46,41 @@ public partial class AthleteDataService
                 using var transaction = sqlite.BeginTransaction(deferred: false);
                 // A replay keeps the original comparison and consumes no rate limit.
                 if (submission?.Read(sqlite, transaction) is string previous)
-                    return new GuessResult(GuessOutcome.Replayed, JsonSerializer.Deserialize<double?>(previous));
+                    return previous == CrowdAgeVoteFilter.RemovedReceipt
+                        ? new GuessResult(GuessOutcome.Ignored)
+                        : new GuessResult(GuessOutcome.Replayed, JsonSerializer.Deserialize<double?>(previous));
+
+                if (voter is { } client && !CrowdAgeVoteFilter.Claim(sqlite, transaction, client,
+                    canonicalAthleteSlug, profileImageId, received))
+                {
+                    transaction.Commit();
+                    return new GuessResult(GuessOutcome.Ignored);
+                }
 
                 using var reservation = reserve?.Invoke();
-                if (reserve is not null && reservation is null) return new GuessResult(GuessOutcome.RateLimited);
+                if (reserve is not null && reservation is null)
+                {
+                    transaction.Commit();
+                    return new GuessResult(GuessOutcome.RateLimited);
+                }
 
-                var vote = AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, profileImageId, ageGuess, now);
+                string? voteId = null;
+                HashSet<string> remove = [];
+                if (voter is { } verified)
+                {
+                    (voteId, remove) = CrowdAgeVoteFilter.CheckCluster(sqlite, transaction, verified.Source,
+                        canonicalAthleteSlug, profileImageId, unrealistic ? null : ageGuess, received, submission?.Key);
+                    if (unrealistic)
+                    {
+                        transaction.Commit();
+                        return new GuessResult(GuessOutcome.Ignored);
+                    }
+                }
+
+                var correction = remove.Count > 0;
+                var vote = correction
+                    ? RemoveAgeGuesses(sqlite, transaction, canonicalAthleteSlug, profileImageId, remove)
+                    : AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, profileImageId, ageGuess, now, voteId);
                 if (vote is null) return new GuessResult(GuessOutcome.ProfileChanged);
                 var (priorMedian, median, count) = vote.Value;
                 var subject = field.FindIndex(candidate => candidate.Slug == canonicalAthleteSlug);
@@ -63,16 +95,18 @@ public partial class AthleteDataService
                     };
                 }
 
-                var queued = SaveCrowdAgeTop10Placements(sqlite, transaction, field, now, canonicalAthleteSlug);
-                submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
+                var queued = SaveCrowdAgeTop10Placements(sqlite, transaction, field, now, correction ? null : canonicalAthleteSlug);
+                if (!correction) submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
                 var revision = ReadRosterRevision(sqlite, transaction);
                 transaction.Commit();
                 reservation?.Commit();
-                return new GuessResult(GuessOutcome.Recorded, priorMedian, median, count, queued, revision);
+                return new GuessResult(correction ? GuessOutcome.Corrected : GuessOutcome.Recorded,
+                    priorMedian, median, count, queued, revision);
             });
 
             previousCrowdAge = result.PreviousMedian;
-            if (result.Outcome != GuessOutcome.Recorded) return result.Outcome;
+            outcome = result.Outcome;
+            if (outcome is not (GuessOutcome.Recorded or GuessOutcome.Corrected)) return outcome;
 
             ChangeRoster(() =>
             {
@@ -105,11 +139,32 @@ public partial class AthleteDataService
         }
 
         NotifyAthletesChanged();
-        return GuessOutcome.Recorded;
+        return outcome;
+    }
+
+    private static (double? PreviousMedian, double Median, int Count)? RemoveAgeGuesses(
+        SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, HashSet<string> remove)
+    {
+        // Match only the exact votes in the cluster, never other guesses with the same age.
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            UPDATE Athletes SET AgeGuesses = (
+                SELECT json_group_array(json(value)) FROM json_each(AgeGuesses)
+                WHERE coalesce(json_extract(value, '$.VoteId'), '') NOT IN (SELECT value FROM json_each(@remove))
+            ) WHERE Key=@slug AND {CrowdAgeProfileImageIdColumn}=@imageId
+            RETURNING AgeGuesses;
+            """;
+        command.Parameters.AddWithValue("@slug", slug);
+        command.Parameters.AddWithValue("@imageId", imageId);
+        command.Parameters.AddWithValue("@remove", JsonSerializer.Serialize(remove));
+        if (command.ExecuteScalar() is not string history) return null;
+        var (median, count) = CalculateCrowdStats(history, imageId);
+        return (null, median, count);
     }
 
     private static (double? PreviousMedian, double Median, int Count)? AppendAgeGuess(
-        SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, int guess, DateTime now)
+        SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, int guess, DateTime now, string? voteId)
     {
         // Append on the reserved connection. The marker predicate rejects a
         // portrait that another process replaced before our file watcher ran.
@@ -119,7 +174,7 @@ public partial class AthleteDataService
             UPDATE Athletes
             SET AgeGuesses = json_insert(
                 CASE WHEN json_type(AgeGuesses) = 'null' THEN '[]' ELSE AgeGuesses END,
-                '$[#]', json_object('TimestampUtc', @now, 'AgeGuess', @guess, '{ProfileImageIdProperty}', @imageId))
+                '$[#]', json_object('TimestampUtc', @now, 'AgeGuess', @guess, '{ProfileImageIdProperty}', @imageId, 'VoteId', @voteId))
             WHERE Key=@slug AND {CrowdAgeProfileImageIdColumn}=@imageId
             RETURNING AgeGuesses;
             """;
@@ -127,6 +182,7 @@ public partial class AthleteDataService
         command.Parameters.AddWithValue("@imageId", imageId);
         command.Parameters.AddWithValue("@now", now.ToString("o"));
         command.Parameters.AddWithValue("@guess", guess);
+        command.Parameters.AddWithValue("@voteId", (object?)voteId ?? DBNull.Value);
         if (command.ExecuteScalar() is not string history) return null;
 
         var ages = GetSortedGuesses(history, imageId);

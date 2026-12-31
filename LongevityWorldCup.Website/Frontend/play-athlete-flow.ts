@@ -992,10 +992,6 @@ function createAthleteSelectionController(
         return true;
     }
 
-    function parentForMatches(): Element {
-        return input.parentElement || input;
-    }
-
     function renderAthleteLoadError(): void {
         closeAllLists();
         clearSearchFeedback();
@@ -1187,9 +1183,10 @@ function createAthleteSelectionController(
         });
 
         document.addEventListener("click", event => {
-            if (autocompleteRootSelector
-                && event.target instanceof Element
-                && event.target.closest(autocompleteRootSelector)) return;
+            // Retry removes its button before the click bubbles here. Use the
+            // original path so a fast response doesn't close its own matches.
+            if (autocompleteRootSelector && event.composedPath().some(
+                node => node instanceof Element && node.matches(autocompleteRootSelector))) return;
             closeAllLists();
         });
         window.addEventListener("lwc-application-wait-change", () => {

@@ -38,7 +38,89 @@ internal sealed class InstagramAthleteCardRenderer(
             TrackedRight(ctx, FormattableString.Invariant($"{card.Season} SEASON"), 1290, 23, standings ? Color.ParseHex("b2c4cb") : Teal);
         });
         if (standings) await DrawStandingsAsync(image, card, ct);
-        else await DrawResultAsync(image, card.Featured, ct);
+        else await DrawResultAsync(image, card.Featured, card.Improvement, ct);
+    }
+
+    internal async Task DrawCommunityAsync(Image<Rgba32> image, InstagramVisual visual, string logoPath, CancellationToken ct)
+    {
+        using var logo = await ImageLogo.LoadMarkAsync(logoPath, ct);
+        logo.Mutate(x => x.Resize(76, 76));
+        ImageMasks.MakeCircular(logo);
+        var secondary = Color.ParseHex("bdcfd4");
+        var rule = Color.ParseHex("374a51");
+        var snapshot = visual.Snapshot;
+        image.Mutate(ctx =>
+        {
+            ctx.Fill(Graphite);
+            ctx.DrawImage(logo, new Point(57, 41), 1f);
+            Text(ctx, "Longevity World Cup", 153, 78, 38, Paper);
+            TrackedRight(ctx, snapshot is null ? "DONATION" : "MILESTONE", 78, 24, Mint);
+            ctx.Fill(rule, new RectangularPolygon(58, 160, 964, 2));
+            ctx.Fill(rule, new RectangularPolygon(58, 1218, 964, 2));
+            Text(ctx, "longevityworldcup.com", 58, 1281, 31, secondary, regular: true);
+        });
+
+        if (visual.DonationSats is { } sats)
+        {
+            image.Mutate(ctx =>
+            {
+                Text(ctx, sats.ToString("N0", CultureInfo.InvariantCulture), 54, 448, 206, Mint, 962);
+                Text(ctx, sats == 1 ? "sat donated" : "sats donated", 60, 635, 75, Paper);
+                ctx.Fill(Mint, new RectangularPolygon(60, 879, 864, 46));
+                ctx.Fill(Paper, new RectangularPolygon(930, 879, 90, 46));
+                Text(ctx, "90% prize pool", 60, 1000, 43, Mint);
+                Text(ctx, "10% costs", 1020, 1000, 43, Paper, align: HorizontalAlignment.Right);
+            });
+            return;
+        }
+
+        if (snapshot is null) throw new ArgumentException("Missing milestone data.");
+        image.Mutate(ctx =>
+        {
+            Text(ctx, FormattableString.Invariant($"{snapshot.Count:N0} athletes"), 55, 289, 112, Mint, 960);
+            Text(ctx, snapshot.Teams.Count > 0 ? "Most entrants by flag" : "Top three by age reduction", 60, 404, 48, Paper);
+        });
+        if (snapshot.Teams.Count > 0)
+        {
+            var step = 670 / snapshot.Teams.Count;
+            for (var i = 0; i < snapshot.Teams.Count; i++)
+            {
+                var team = snapshot.Teams[i];
+                var y = 494 + i * step + step / 2;
+                image.Mutate(ctx =>
+                {
+                    Text(ctx, team.Flag, 60, y - 23, 42, Paper, 780);
+                    Text(ctx, team.Count.ToString(CultureInfo.InvariantCulture), 1020, y - 23, 47, Mint, align: HorizontalAlignment.Right);
+                    ctx.Fill(rule, new RectangularPolygon(60, y + 30, 960, 13));
+                    ctx.Fill(Mint, new RectangularPolygon(60, y + 30, 960f * team.Count / snapshot.Teams[0].Count, 13));
+                });
+            }
+            return;
+        }
+
+        foreach (var (x, label, podium) in new[] { (58, "Bortz", snapshot.Bortz), (558, "Pheno", snapshot.Pheno) })
+        {
+            image.Mutate(ctx =>
+            {
+                ctx.Fill(rule, new RectangularPolygon(x, 510, 462, 2));
+                Text(ctx, label, x, 578, 55, Paper);
+            });
+            for (var i = 0; i < podium.Count; i++)
+            {
+                var row = podium[i];
+                var y = 717 + i * 167;
+                var shared = snapshot.Bortz.Any(a => a.Row.Slug == row.Row.Slug) && snapshot.Pheno.Any(a => a.Row.Slug == row.Row.Slug);
+                var (lines, font) = ShareCardCanvas.FitHeadline(fonts, row.Row.DisplayName, 39, 32, 312, 2, 24);
+                image.Mutate(ctx =>
+                {
+                    if (shared) ctx.Fill(Color.ParseHex("194540"), ShareCardCanvas.RoundedRect(x - 10, y - 77, 478, 156, 24));
+                    Text(ctx, $"#{i + 1}", x + 145, y - 48, 29, Mint, display: true);
+                    for (var j = 0; j < lines.Count; j++)
+                        Text(ctx, lines[j], x + 145, y + (lines.Count == 1 ? 12 : 0) + j * 43, font.Size, Paper, 312);
+                });
+                await PortraitAsync(image, row.Source["ProfilePic"]?.GetValue<string>(), row.Row.DisplayName, x + 65, y, 124, ct);
+            }
+        }
     }
 
     private async Task DrawStandingsAsync(Image<Rgba32> image, InstagramAthleteCard card, CancellationToken ct)
@@ -101,7 +183,7 @@ internal sealed class InstagramAthleteCardRenderer(
         }
     }
 
-    private async Task DrawResultAsync(Image<Rgba32> image, InstagramCardAthlete athlete, CancellationToken ct)
+    private async Task DrawResultAsync(Image<Rgba32> image, InstagramCardAthlete athlete, InstagramImprovement? improvement, CancellationToken ct)
     {
         image.Mutate(DrawDial);
         await PortraitAsync(image, athlete, 540, 456, 496, ct);
@@ -113,20 +195,22 @@ internal sealed class InstagramAthleteCardRenderer(
             Text(ctx, Rank(athlete), 751, 654, 68, Color.White, 144, center, display: true);
             Text(ctx, athlete.Name, 540, 832, 87, Ink, 956, center);
             var date = athlete.Result?.DateUtc.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
-            var details = string.Join("  ·  ", new[] { athlete.Flag, date }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var details = improvement is null
+                ? string.Join("  ·  ", new[] { athlete.Flag, date }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                : $"#{improvement.Place} in {improvement.Clock} Improvement";
             Text(ctx, details, 540, 911, 34, Muted, 956, center, regular: true);
             if (athlete.Result is not { } result) return;
 
-            Text(ctx, PublicHtmlFormat.Fixed(result.ChronologicalAge, 2), 174, 1065, 81, Ink, 255, center);
-            Text(ctx, "Age at test", 174, 1137, 34, Muted, align: center, regular: true);
+            Text(ctx, PublicHtmlFormat.Fixed(improvement?.Highest ?? result.ChronologicalAge, 2), 174, 1065, 81, Ink, 255, center);
+            Text(ctx, improvement is null ? "Age at test" : "Highest age", 174, 1137, 34, Muted, align: center, regular: true);
             ctx.DrawLine(Teal, 5, new PointF(314, 1065), new PointF(386, 1065));
             ctx.DrawLine(Teal, 5, new PointF(371, 1051), new PointF(386, 1065), new PointF(371, 1079));
-            Text(ctx, PublicHtmlFormat.Fixed(result.BiologicalAge, 2), 544, 1065, 81, Ink, 255, center);
-            Text(ctx, athlete.Clock + " age", 544, 1137, 34, Muted, align: center, regular: true);
+            Text(ctx, PublicHtmlFormat.Fixed(improvement?.Latest ?? result.BiologicalAge, 2), 544, 1065, 81, Ink, 255, center);
+            Text(ctx, improvement is null ? athlete.Clock + " age" : "Latest age", 544, 1137, 34, Muted, align: center, regular: true);
             ctx.Fill(Teal, ShareCardCanvas.RoundedRect(714, 992, 306, 192, 24));
-            var score = athlete.Score(2);
+            var score = improvement is null ? athlete.Score(2) : PublicHtmlFormat.Fixed(improvement.Highest - improvement.Latest, 2);
             Text(ctx, score.TrimStart('-'), 867, 1065, 81, Color.White, 270, center);
-            Text(ctx, score.StartsWith('-') ? "Years older" : "Years reduced", 867, 1137, 34, Paper, 282, center, regular: true);
+            Text(ctx, improvement is not null ? "Years lower" : score.StartsWith('-') ? "Years older" : "Years reduced", 867, 1137, 34, Paper, 282, center, regular: true);
         });
     }
 
@@ -151,11 +235,14 @@ internal sealed class InstagramAthleteCardRenderer(
     }
 
     private async Task PortraitAsync(Image<Rgba32> image, InstagramCardAthlete athlete, int x, int y, int size, CancellationToken ct)
+        => await PortraitAsync(image, athlete.Portrait, athlete.Name, x, y, size, ct);
+
+    private async Task PortraitAsync(Image<Rgba32> image, string? path, string name, int x, int y, int size, CancellationToken ct)
     {
-        using var photo = await loadPhoto(athlete.Portrait, ct);
+        using var photo = await loadPhoto(path, ct);
         if (photo is null)
         {
-            image.Mutate(ctx => ShareCardCanvas.DrawMonogramDisc(ctx, fonts, athlete.Name, x, y, size / 2f, Mint));
+            image.Mutate(ctx => ShareCardCanvas.DrawMonogramDisc(ctx, fonts, name, x, y, size / 2f, Mint));
             return;
         }
         photo.Mutate(ctx => ctx.AutoOrient().Resize(new ResizeOptions { Size = new Size(size, size), Mode = ResizeMode.Crop }));

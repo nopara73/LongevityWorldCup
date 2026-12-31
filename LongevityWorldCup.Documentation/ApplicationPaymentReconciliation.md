@@ -6,6 +6,8 @@ The worker scans at startup and every minute, processing up to 25 due orders per
 
 Paid evidence is saved before mail dispatch, so subsequent mail retries work during provider outages. New applications and paid Amateur-to-Pro result submissions share this path. Free applications, ordinary result updates, and profile edits do not create payment work. Email subject, body, internal recipient, and Reply-To behavior are preserved. The review endpoint still returns the existing status contract, but never sends or registers notification work from browser-supplied identity fields. Confirmed payment clears the browser's payment handoff and matching pending submission without waiting for email delivery; newer submissions remain intact.
 
+The browser checks payment status with the local invoice ID and its matching submission receipt. Unknown or cancelled orders and mismatched receipts are rejected before contacting BTCPay. A local invoice without a stored submission ID retains invoice-only lookup for compatibility. Keep both values private. To investigate a notification, use the internal order ID. Application logs use a temporary receipt reference that changes on restart.
+
 ## Delivery states
 
 - `Pending`: awaiting invoice discovery/payment, or retrying a definite provider/mail failure. `Data.PaidInvoice` retains the first paid observation.

@@ -161,9 +161,8 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await trigger.TapAsync();
         var menu = page.Locator(".lwc-share");
         await Assertions.Expect(menu).ToHaveAttributeAsync("aria-modal", "false");
-        var progress = page.Locator("#site-sticky-progress.visible");
-        await Assertions.Expect(progress).ToBeVisibleAsync();
-        Assert.True(await menu.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= document.querySelector('#site-sticky-progress').getBoundingClientRect().bottom"));
+        await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeHiddenAsync();
+        Assert.True(await menu.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= 0"));
         Assert.True(await menu.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight + 1"));
         await AssertAboveAsync(menu, await dock.EvaluateAsync<double>("e => e.getBoundingClientRect().top"));
 

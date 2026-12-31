@@ -22,7 +22,13 @@ public enum SocialEventSkipReason
     SupersededBadgeAward,
     SupersededUltimateRank,
     RoutineInstagramUpdate,
-    TelegramQuietPeriod
+    TelegramQuietPeriod,
+    RoutineXUpdate,
+    AlreadyCoveredOnX,
+    SupersededXResult,
+    RoutineUpdate,
+    AlreadyCovered,
+    SupersededResult
 }
 
 public static class SocialEventSkipPolicy

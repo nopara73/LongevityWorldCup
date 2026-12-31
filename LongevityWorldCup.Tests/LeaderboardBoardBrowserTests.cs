@@ -398,13 +398,41 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await search.FillAsync("zzqx");
         var state = page.Locator(".no-results-empty-state");
         await Assertions.Expect(state).ToBeVisibleAsync();
+        await Assertions.Expect(state.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear search");
         await Assertions.Expect(rows).ToHaveCountAsync(0);
+        if (width == 390)
+        {
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await state.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        }
         await page.Locator(".show-all-athletes-btn").PressAsync("Enter");
         await Assertions.Expect(state).ToHaveCountAsync(0);
         await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToBeInViewportAsync(new() { Ratio = .99f });
         await Assertions.Expect(search).ToHaveValueAsync("");
         await Assertions.Expect(rows.First).ToHaveAttributeAsync("data-athlete-name", firstName!);
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Fact]
+    public async Task NoResults_TappingClearKeepsTheFirstAthleteInViewWithoutReopeningTheKeyboard()
+    {
+        var (context, page) = await OpenAsync(320, 640, dark: false, hasTouch: true);
+        await using var _ = context;
+        await page.SetRootFontSizeAsync(175);
+        var search = page.Locator("#athleteSearch");
+        await search.TapAsync();
+        await page.Keyboard.TypeAsync("zzqx");
+        var clear = page.Locator(".no-results-empty-state .show-all-athletes-btn");
+        await Assertions.Expect(clear).ToBeVisibleAsync();
+        // Scroll far enough to expose the footer below the empty board.
+        await clear.EvaluateAsync("b => scrollBy({ top: b.getBoundingClientRect().top - innerHeight / 3, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("footer")).ToBeInViewportAsync();
+        await clear.TapAsync();
+
+        await Assertions.Expect(search).ToHaveValueAsync("");
+        await Assertions.Expect(search).Not.ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#rank-1 a.athlete-name")).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     [Theory]

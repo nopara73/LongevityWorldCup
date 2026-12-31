@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Jobs;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.ImageSharp;
@@ -9,90 +10,30 @@ public sealed class BlueskyAnnouncementService(
     EventDataService events,
     SocialDeliveryStore deliveries,
     BlueskyApiClient api,
-    ThreadsEventService messageComposer,
+    DailyPostMedia dailyMedia,
     AthleteDataService athletes,
     CustomEventImageService images,
     CustomEventLinkPreviewService links,
-    AthleteCountMilestoneMemeService memes,
+    SocialLinkCard cards,
     TimeProvider time,
     ILogger<BlueskyAnnouncementService> log)
 {
-    private readonly SemaphoreSlim _dispatchGate = new(1, 1);
+    private readonly ShortPostQueue _queue = new(SocialPlatform.Bluesky, events, deliveries, athletes, dailyMedia, time, log);
 
-    public async Task DispatchAsync(bool customOnly, CancellationToken ct = default)
+    public Task DispatchAsync(bool customOnly, CancellationToken ct = default) =>
+        api.IsConfigured ? _queue.DispatchAsync(customOnly, PrepareAsync, SendAsync, ct) : Task.CompletedTask;
+
+    private async Task<SocialPostReceipt> SendAsync(string key, string json, CancellationToken ct)
     {
-        // Resolve EventDataService first so its schema migration and historical baseline have completed.
-        _ = events;
-        if (!api.IsConfigured) return;
-        if (!await _dispatchGate.WaitAsync(0, ct)) return;
-        try
-        {
-            var now = time.GetUtcNow();
-            var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Bluesky, customOnly, now));
-            if (candidates.Count == 0) return;
-
-            var directory = athletes.GetSocialDirectory();
-
-            foreach (var pending in candidates)
-            {
-                ct.ThrowIfCancellationRequested();
-                var e = pending.Event;
-                if (pending.HiddenForMissingAthlete)
-                {
-                    deliveries.Skip(SocialDeliveryStore.Bluesky, e.Id, "MissingAthlete", now);
-                    continue;
-                }
-                var subject = pending.Headline.Subject;
-                if (pending.RecordJson is null)
-                {
-                    if (SocialEventSkipPolicy.TryGetBroadcastSkipReason(e.Type, e.Text, e.OccurredAtUtc, pending.Headline,
-                        now.UtcDateTime.AddDays(-7), athletes.HasSingleGlobalPlaceOneBadgeHolder, out var reason))
-                    {
-                        deliveries.Skip(SocialDeliveryStore.Bluesky, e.Id, reason.ToString(), now);
-                        continue;
-                    }
-                    if (subject is not null && deliveries.IsSubjectOnCooldown(SocialDeliveryStore.Bluesky, subject, now)) continue;
-                }
-
-                try
-                {
-                    var key = pending.RecordKey;
-                    var json = pending.RecordJson;
-                    if (json is null)
-                    {
-                        var record = await BuildRecordAsync(e, now, directory, ct);
-                        if (record is null)
-                        {
-                            deliveries.Skip(SocialDeliveryStore.Bluesky, e.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
-                            continue;
-                        }
-                        key = BlueskyPost.NewRecordKey(now);
-                        json = record.ToJsonString();
-                        (key, json) = deliveries.Prepare(SocialDeliveryStore.Bluesky, e.Id, json, subject, now, key);
-                    }
-                    if (deliveries.SuppressIfSuperseded(SocialDeliveryStore.Bluesky, e.Id,
-                            athletes.SupersededAnnouncementReason(e.Type, e.Text), time.GetUtcNow())) continue;
-                    if (!deliveries.BeginAttempt(SocialDeliveryStore.Bluesky, e.Id, time.GetUtcNow())) continue;
-                    var receipt = await api.SendRecordAsync(key!, JsonNode.Parse(json)!.AsObject(), ct);
-                    deliveries.Complete(SocialDeliveryStore.Bluesky, e.Id, new(receipt.Cid, receipt.Uri), time.GetUtcNow());
-                    log.LogInformation("Bluesky delivered event {EventId}: {PostUri}", e.Id, receipt.Uri);
-                    return; // One scheduled announcement, or one custom announcement per queue tick.
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
-                {
-                    var errorCode = ex is BlueskyApiException apiError ? apiError.Code : ex.GetType().Name;
-                    var delay = TimeSpan.FromMinutes(Math.Min(1440, Math.Pow(2, Math.Min(pending.Attempts + 1, 11))));
-                    deliveries.Fail(SocialDeliveryStore.Bluesky, e.Id, errorCode, delay, false, time.GetUtcNow());
-                    log.LogWarning("Bluesky event {EventId} remains pending after {ErrorCode}; retry {Attempt}", e.Id, errorCode, pending.Attempts + 1);
-                    return;
-                }
-            }
-        }
-        finally { _dispatchGate.Release(); }
+        var receipt = await api.SendRecordAsync(key, JsonNode.Parse(json)!.AsObject(), ct);
+        return new(receipt.Cid, receipt.Uri);
     }
 
-    private async Task<JsonObject?> BuildRecordAsync(EventItem e, DateTimeOffset now, SocialAthleteDirectory directory, CancellationToken ct)
+    private async Task<PreparedShortPost?> PrepareAsync(ShortPostDraft draft, CancellationToken ct)
     {
+        var e = draft.Item;
+        var directory = draft.Field.Standings.SocialDirectory;
+        var now = draft.Now;
         JsonObject record;
         byte[]? media = null;
         var contentType = "image/png";
@@ -112,25 +53,14 @@ public sealed class BlueskyAnnouncementService(
         }
         else
         {
-            // Preserve established event copy and athlete names without borrowing X or Threads handles.
-            var text = messageComposer.TryBuildMessage(e.Type, e.Text, e.Id, e.VisibleOnWebsite, directory, directory.DisplayName);
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            if (!BlueskyPost.Fits(text))
+            var text = draft.Post!.Message;
+            if (draft.Image is { } image)
             {
-                using var stream = await images.RenderToStreamAsync(text, directory.DisplayName, ct)
-                    ?? throw new InvalidOperationException("Announcement image rendering is unavailable.");
-                media = stream.ToArray();
-                alt = text;
-                text = $"Longevity World Cup update\n\n{SocialPostLinks.LeaderboardUrl}";
+                media = image.Bytes;
+                contentType = image.ContentType;
+                alt = image.Alt;
             }
-            record = BlueskyPost.CreateRecord(text, now);
-            if (media is null && e.Type == EventType.AthleteCountMilestone && EventHelpers.TryExtractAthleteCount(e.Text, out var count)
-                && memes.TryGetMeme(count, out var meme))
-            {
-                media = await File.ReadAllBytesAsync(meme.FullPath, ct);
-                contentType = meme.ContentType;
-                alt = text;
-            }
+            record = BlueskyPost.CreateDailyRecord(text, now);
         }
 
         if (media is not null)
@@ -157,18 +87,23 @@ public sealed class BlueskyAnnouncementService(
         }
         else if (record["facets"] is JsonArray facets && facets.LastOrDefault()?["features"]?[0]?["uri"]?.GetValue<string>() is { } link)
         {
-            var preview = await links.FetchAsync(link, ct);
-            record["embed"] = new JsonObject
+            var local = draft.Post is null ? null : await cards.RenderAsync(link, draft.Field, ct);
+            var preview = local is null ? await links.FetchAsync(link, ct) : null;
+            var external = new JsonObject
             {
-                ["$type"] = "app.bsky.embed.external",
-                ["external"] = new JsonObject
-                {
-                    ["uri"] = link,
-                    ["title"] = preview?.Title ?? new Uri(link).Host,
-                    ["description"] = preview?.Description ?? ""
-                }
+                ["uri"] = link,
+                ["title"] = local?.Title ?? preview?.Title ?? new Uri(link).Host,
+                ["description"] = local?.Description ?? preview?.Description ?? ""
             };
+            if (local?.File is { } file && File.Exists(file))
+            {
+                using var image = ImageInput.Load(await File.ReadAllBytesAsync(file, ct));
+                using var jpeg = new MemoryStream();
+                await image.SaveAsJpegAsync(jpeg, new JpegEncoder { Quality = 85 }, ct);
+                external["thumb"] = await api.UploadImageAsync(jpeg.ToArray(), "image/jpeg", ct);
+            }
+            record["embed"] = new JsonObject { ["$type"] = "app.bsky.embed.external", ["external"] = external };
         }
-        return record;
+        return new(record.ToJsonString(), BlueskyPost.NewRecordKey(now));
     }
 }

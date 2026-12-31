@@ -436,10 +436,11 @@ public sealed class HomepageLoadingBrowserTests(
 
     [Theory]
     [InlineData("/api/data/athletes", 1440)]
+    [InlineData("/api/data/athletes", 320)]
     [InlineData("/api/events", 390)]
     public async Task StalledResponseBody_IsAbortedAndRetried_ThenOffersWorkingRecovery(string target, int width)
     {
-        await using var context = await NewContextAsync(width);
+        await using var context = await NewContextAsync(width, touch: width == 320);
         await context.AddInitScriptAsync(
             """
             (() => {
@@ -452,6 +453,8 @@ public sealed class HomepageLoadingBrowserTests(
                     if (path.startsWith('/api/')) {
                         window.publicDataAttempts[path] = (window.publicDataAttempts[path] || 0) + 1;
                     }
+                    if (path === '/api/bitcoin/total-received') return Promise.resolve(Response.json({ totalReceivedSatoshis: 100000000 }));
+                    if (path === '/api/bitcoin/btcusd') return Promise.resolve(Response.json({ btcToUsdRate: 50000 }));
                     if (path === TARGET && window.holdPublicData) {
                         // Headers arrive, but the JSON body never finishes. A timeout
                         // around fetch() alone cannot recover from this failure.
@@ -495,14 +498,21 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
             Assert.Equal(0, await page.Locator(".podium-skeleton-item").CountAsync());
+            // The published winners need no directory response to show their prizes.
+            await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         }
         await CaptureAsync(page, $"failure-{width}");
 
         await page.EvaluateAsync("window.holdPublicData = false");
-        if (target == "/api/data/athletes") await page.Locator(".leaderboard-retry-button").ClickAsync();
-        await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
+        // Either Retry restores both sections after a shared failure.
+        if (target == "/api/data/athletes" && width > 768)
+            await page.Locator(".leaderboard-retry-button").ClickAsync();
+        else
+            await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
         await ExpectHomepageLoadedAsync(page);
+        await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         Assert.Equal(3, await page.EvaluateAsync<int>("path => window.publicDataAttempts[path]", target));
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.publicDataAttempts['/api/bitcoin/btcusd']"));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await CaptureAsync(page, $"recovered-{width}");
     }
@@ -585,6 +595,8 @@ public sealed class HomepageLoadingBrowserTests(
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await prizeRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await ExpectHomepageLoadedAsync(page);
+            if (slowPath == "/api/bitcoin/btcusd")
+                await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
             await page.Locator(".podium-item.first .athlete-name").FocusAsync();
             await page.EvaluateAsync("window.originalPodiumCard = document.querySelector('.podium-item.first')");
         }
@@ -593,11 +605,11 @@ public sealed class HomepageLoadingBrowserTests(
             releasePrize.TrySetResult();
         }
 
-        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27000.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
-        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11250.00");
-        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6750.00");
-        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27000.00 (0.54000000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11,250.00");
+        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6,750.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27,000.00 (0.54000000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("window.originalPodiumCard === document.querySelector('.podium-item.first')"));
         Assert.Equal(1, totalRequests);
@@ -745,6 +757,8 @@ public sealed class HomepageLoadingBrowserTests(
 
     private static async Task ExpectHomepageLoadedAsync(IPage page)
     {
+        // pageReady waits for DOMContentLoaded before starting the standings.
+        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator(".podium-item:not(.podium-skeleton-item)")).ToHaveCountAsync(3);

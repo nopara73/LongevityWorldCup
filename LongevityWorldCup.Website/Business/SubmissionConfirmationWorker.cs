@@ -107,7 +107,11 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
                 store.Save(lease, receipt, now, release: false);
                 dispatchStarted = true;
             }, timeout.Token);
-            store.Save(lease, receipt with { State = "Sent", SentAtUtc = clock.GetUtcNow(), LastError = null }, clock.GetUtcNow());
+            store.Save(lease, receipt with
+            {
+                State = "Sent", SentAtUtc = clock.GetUtcNow(), LastError = null,
+                Message = receipt.DiscardAfterSend ? null : receipt.Message
+            }, clock.GetUtcNow());
             logger.LogInformation("Submission confirmation accepted. ReceiptKey={ReceiptKey}", receipt.SubmissionKey);
         }
         catch (Exception ex)
@@ -145,17 +149,28 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
 }
 
 public sealed class SubmissionConfirmationWorker(SubmissionConfirmationDispatcher dispatcher,
+    LabSubmissionStore labs, TimeProvider clock,
     ILogger<SubmissionConfirmationWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Durable submission confirmation worker started.");
+        var nextCleanup = clock.GetUtcNow();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         try
         {
             do
             {
-                try { await dispatcher.RunOnceAsync(stoppingToken); }
+                try
+                {
+                    await dispatcher.RunOnceAsync(stoppingToken);
+                    if (clock.GetUtcNow() >= nextCleanup)
+                    {
+                        nextCleanup = clock.GetUtcNow().AddHours(1);
+                        labs.RemoveExpired();
+                        labs.RecoverMissingApplicationNotices();
+                    }
+                }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {

@@ -280,7 +280,7 @@
 
         /* Focal positions belong to the image, independently of banner size.
            A stage may also set --convergence-banner-position-phone. */
-        body[data-convergence-stage="1"] { --convergence-banner-position: center 35%; --convergence-banner-aspect: 2170 / 725; }
+        body[data-convergence-stage="1"] { --convergence-banner-position: center 35%; --convergence-banner-aspect: 2168 / 725; }
         body[data-convergence-stage="2"] { --convergence-banner-position: center 35%; }
         body[data-convergence-stage="3"] { --convergence-banner-position: center 35%; }
         body[data-convergence-stage="4"] { --convergence-banner-position: center top; }
@@ -672,7 +672,7 @@
             margin-right: 0 !important;
         }
 
-        #applicationDraftStatus:not([hidden]) {
+        :is(#applicationDraftStatus, #lab-save-status):not([hidden]) {
             margin: 1rem 0 0;
         }
 
@@ -1026,7 +1026,7 @@
     <link rel="stylesheet" href="{{ASSET_FLAG_FIELD_CSS}}">
     <link rel="stylesheet" href="{{ASSET_PORTRAIT_CROP_CSS}}">
 </head>
-<body class="play-flow-route" data-convergence-stage="1" data-journey-stage="3">
+<body class="play-flow-route entry-journey" data-convergence-stage="1" data-journey-stage="3">
     <!--HEADER-->
     <main class="convergence-main initial-view-main">
         <!--MAIN-PROGRESS-BAR-->
@@ -1034,10 +1034,10 @@
             <form id="descriptionForm" class="bioageform">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
-                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
+                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2168w"
                                 sizes="(max-width: 240px) calc(100vw - 6px), (max-width: 640px) calc(100vw - 2rem - 2px), min(638px, 100vw - 3rem - 2px)">
                         <source type="image/jpeg" srcset="../assets/content-images/apply-arena.jpg">
-                        <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2170" height="725" loading="eager" fetchpriority="high" decoding="async">
+                        <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2168" height="725" loading="eager" fetchpriority="high" decoding="async">
                     </picture>
                     <img style="display:none" id="profileImage" src="" alt="Profile picture" class="illustration" loading="lazy">
                 </div>
@@ -1191,6 +1191,7 @@
                     <span id="whyError" class="error-message" aria-live="polite"></span>
                 </fieldset>
     
+                <p id="lab-save-status" role="status" hidden></p>
                 <p id="applicationDraftStatus" role="status" hidden></p>
                 <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
                     <button type="button" class="option-button green flow-action" id="nextButton" disabled>
@@ -1224,6 +1225,7 @@
     </div>
     <!--FOOTER-->
     <!-- JavaScript -->
+    <script src="{{ASSET_LAB_APPLICATION_JS}}"></script>
     <script>
         var currentStage = 1;
         let profilePic = null;
@@ -1248,7 +1250,7 @@
         function updateApplicationStops() {
             // A recovered application can open on any step, before the proof controls exist.
             for (const stop of photoStops) stop.toggleAttribute('data-kit-ready', !!profilePic);
-            document.body.classList.toggle('proof-upload-has-proofs', proofPics.length > 0);
+            document.body.classList.toggle('proof-upload-has-proofs', assisted || proofPics.length > 0);
         }
 
         function updateCardForStage(stage) {
@@ -1265,7 +1267,7 @@
             const why = document.getElementById('why').value.trim();
             applyCard.querySelector('.apply-card-why').textContent = why ? '“' + why + '”' : '';
             applyCard.classList.toggle('has-chips', stage >= 6);
-            if (stage < 7) emailChip.classList.remove('is-lit');
+            if (stage < 7) emailChip.classList.toggle('is-lit', assisted);
         }
 
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
@@ -1309,9 +1311,12 @@
         const urlParams = new URLSearchParams(window.location.search);
         const isFake = urlParams.get('fake') === '1';
         const proofRedactionScope = isFake ? 'application-preview' : 'application';
-        const APPLICATION_DRAFT_KEY = 'applicationDetailsDraft:v1';
+        const assisted = !isFake && location.hash === '#labs';
+        const assistedStages = [1, 2, 3, 4, 6];
+        let lab = null;
+        let APPLICATION_DRAFT_KEY = 'applicationDetailsDraft:v1';
         const applicationFieldStages = { name: 1, division: 1, flag: 1, why: 2, personalLink: 6, mediaContact: 6, accountEmail: 7 };
-        const applicationDraftFields = Object.keys(applicationFieldStages);
+        const applicationDraftFields = Object.keys(applicationFieldStages).filter(id => !assisted || id !== 'accountEmail');
         let applicationDraftDivision = '';
         let applicationDraftClosed = false;
         let applicationDraftUnsaved = false;
@@ -1321,7 +1326,7 @@
         let refreshProfileCrop = null;
 
         function saveApplicationDraft(event) {
-            if (isFake || applicationDraftClosed) return;
+            if (isFake || applicationDraftClosed || (assisted && !lab)) return;
             if (event?.type === 'input' || event?.type === 'change') applicationDraftEdited = true;
             const fields = Object.fromEntries(applicationDraftFields.map(id => [id,
                 id === 'division' && !document.getElementById(id).options.length
@@ -1329,7 +1334,7 @@
             const hasDetails = Object.values(fields).some(value => value.length > 0);
             try {
                 if (hasDetails) {
-                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({ fields }));
+                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({ fields, labVersion: lab?.data.version }));
                 } else {
                     sessionStorage.removeItem(APPLICATION_DRAFT_KEY);
                 }
@@ -1349,7 +1354,9 @@
             // form history disabled. Only the current tab draft owns Back.
             if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') form.reset();
             try {
-                const draft = JSON.parse(getSessionItem(APPLICATION_DRAFT_KEY));
+                const local = JSON.parse(getSessionItem(APPLICATION_DRAFT_KEY));
+                // Another device can advance the same application through the result link.
+                const draft = lab && local?.labVersion !== lab.data.version ? { fields: lab.data.draft } : local;
                 if (draft && draft.fields && typeof draft.fields === 'object') {
                     applicationDraftFields.forEach(id => {
                         const value = draft.fields[id];
@@ -1376,7 +1383,8 @@
                 if (applicationDraftClosed) return;
                 saveApplicationDraft();
                 if (!applicationDraftUnsaved && !applicationProfilePending && !isApplicationSubmitting
-                    && ((!profilePic && !proofPics.length) || proofDraft?.canReload())) return;
+                    && (assisted ? lab?.canReload && (!profilePic || lab.hasPortrait(profilePic))
+                        : (!profilePic && !proofPics.length) || proofDraft?.canReload())) return;
                 event.preventDefault();
                 event.returnValue = '';
             });
@@ -1387,14 +1395,14 @@
         }
 
         // Restore before asynchronous modules or directory reads can delay typing.
-        initializeApplicationDraft();
+        if (!assisted) initializeApplicationDraft();
         const invitedFlag = urlParams.get('team');
         if (invitedFlag !== null) {
             // Consume an invitation once. Subsequent reloads restore the entrant's edits.
             const cleanUrl = new URL(location.href);
             cleanUrl.searchParams.delete('team');
             history.replaceState(history.state, '', cleanUrl);
-            if (!isFake && validateFlag(invitedFlag).valid) {
+            if (!assisted && !isFake && validateFlag(invitedFlag).valid) {
                 document.getElementById('flag').value = invitedFlag.trim();
                 saveApplicationDraft();
             }
@@ -1892,7 +1900,7 @@
             applyCard.classList.add('is-stamped');
             window.LwcInitialView.hold();
             proofDraft?.finish();
-            await window.clearProofRedactionDraft?.(proofRedactionScope);
+            if (!assisted) await window.clearProofRedactionDraft?.(proofRedactionScope);
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
@@ -1916,7 +1924,7 @@
                 if (!waitId) setLocalItem('contactEmail', accountEmail);
             }
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
-            clearCompletedBioageState();
+            if (!assisted) clearCompletedBioageState();
             if (!isFake) {
                 applicationDraftClosed = true;
                 removeSessionItem(APPLICATION_DRAFT_KEY);
@@ -1971,6 +1979,10 @@
             const accountEmail = normalizeContactEmail(accountEmailInput.value);
             const personalLink = normalizeOptionalUrl(document.getElementById('personalLink').value);
 
+            if (lab) {
+                return { name, division, flag, why, mediaContact, personalLink, profilePic,
+                    accountEmail: lab.data.email, labToken: lab.token };
+            }
             // Get the differences from sessionStorage
             const chronoPhenoDifference = readStoredAgeDifference('chronoPhenoDifference');
             let chronoBortzDifference = readStoredAgeDifference('chronoBortzDifference');
@@ -2040,7 +2052,6 @@
         // Each stage enters from the side it is travelling toward, so Next and Back read as one journey.
         let stageEntranceTimer = 0;
         let hasShownFirstStage = false;
-        let stageIllustrationVersion = 0;
         // Phones and standard screens take a banner sized for them. While a stage is
         // read, the next stage's banner downloads quietly, so Next shows it at once.
         const stageBanners = ['apply-arena', 'apply-encouragement', 'apply-interview', 'apply-reveal', 'apply-bloodwork', 'apply-daydream', 'apply-first-step'];
@@ -2050,7 +2061,7 @@
             .join(', ');
         const warmedBanners = new Set();
         function warmNextBanner(stage, currentSrc) {
-            const nextName = stageBanners[stage];
+            const nextName = assisted ? stageBanners[assistedStages[assistedStages.indexOf(stage) + 1] - 1] : stageBanners[stage];
             if (!nextName || navigator.connection?.saveData) return;
             // All seven scenes share the same variant suffixes. Reuse the browser's
             // selected file so a resize or JPEG fallback warms only the next scene.
@@ -2121,34 +2132,20 @@
                 const imageName = stageBanners[stage - 1];
                 const source = `../assets/content-images/${imageName}.jpg`;
                 if (illustrationImage.getAttribute('src') === source && illustrationPicture.dataset.bannerState === 'ready') return;
-                const version = ++stageIllustrationVersion;
                 illustrationPicture.dataset.bannerState = 'loading';
-                // Keep the same node and its listeners. Hide old pixels until the current
-                // stage's image decodes; a late completion must not reveal another stage.
-                const reveal = async () => {
-                    try {
-                        await illustrationImage.decode();
-                        if (version === stageIllustrationVersion) {
-                            illustrationPicture.dataset.bannerState = 'ready';
-                            warmNextBanner(stage, illustrationImage.currentSrc);
-                        }
-                    } catch (_) {
-                        if (version === stageIllustrationVersion && illustrationImage.complete && !illustrationImage.naturalWidth) {
-                            illustrationPicture.dataset.bannerState = 'failed';
-                        }
-                    }
+                const reveal = () => {
+                    illustrationPicture.dataset.bannerState = 'ready';
+                    warmNextBanner(stage, illustrationImage.currentSrc);
                 };
-                illustrationImage.onload = reveal;
-                illustrationImage.onerror = () => {
-                    if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'failed';
-                };
+                illustrationImage.onerror = () => { illustrationPicture.dataset.bannerState = 'failed'; };
                 illustrationImage.loading = 'eager';
                 webpSource.srcset = bannerSrcset(imageName, width);
                 jpegSource.srcset = source;
                 illustrationImage.src = source;
                 illustrationImage.width = width;
                 illustrationImage.height = height;
-                reveal();
+                if (window.LwcApplyFeel) window.LwcApplyFeel.decodeBanner(illustrationImage, reveal);
+                else illustrationImage.onload = reveal;
             }
 
             const nextButton = document.getElementById('nextButton');
@@ -2163,7 +2160,7 @@
                 case 1:
                     // Stage 1: Enter the Arena
                     document.querySelector('h1').textContent = "Enter the arena";
-                    updateIllustration(2170, 725);
+                    updateIllustration(2168, 725);
                     illustrationImage.alt = "Hooded applicant enters a sunlit stadium with longevity athletes";
                     document.getElementById('personalDetails').style.display = '';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2184,7 +2181,7 @@
                 case 2:
                     // Stage 2: Finding Your Why
                     document.querySelector('h1').textContent = "Finding your why";
-                    updateIllustration();
+                    updateIllustration(1530, 510);
                     illustrationImage.alt = "Dave Pascoe offers a helping hand to the hooded applicant";
                     document.getElementById('whyField').style.display = 'block';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2203,7 +2200,7 @@
                 case 3:
                     // Stage 3: The price of glory
                     document.querySelector('h1').textContent = "The price of glory";
-                    updateIllustration();
+                    updateIllustration(1524, 508);
                     illustrationImage.alt = "Siim Land and Wong join the hooded applicant for a press interview";
                     document.getElementById('privacyText').style.display = '';
                     document.getElementById('privacyDetails').style.display = '';
@@ -2217,7 +2214,7 @@
                 case 4:
                     // Stage 4: Almost There
                     document.querySelector('h1').textContent = "Almost there";
-                    updateIllustration();
+                    updateIllustration(1527, 509);
                     illustrationImage.alt = "The applicant lifts their hood to reveal their identity";
                     document.getElementById('profilePicText').style.display = '';
                     document.getElementById('profileUploadSection').style.display = '';
@@ -2289,6 +2286,7 @@
                     addStageListenerOnce(mediaContactInput, 'blur', normalizeStage6MediaContact, 'stage6NormalizeMediaContactOnBlur');
                     addStageListenerOnce(personalLinkInput, 'blur', normalizeStage6PersonalLink, 'stage6NormalizePersonalLinkOnBlur');
 
+                    if (assisted) setNextButtonToApply();
                     // Run checkFormValidityStage6 initially
                     checkFormValidityStage6();
 
@@ -2318,6 +2316,7 @@
             updateCardForStage(stage);
             updateApplicationStops();
             updateSubProgress(stage);
+            if (lab && hasShownFirstStage && previousStage && stage !== previousStage) lab.save(stage, profilePic);
             playStageEntrance(previousStage, stage);
             finishStageMotion?.();
             updateUploadButtons();
@@ -2394,13 +2393,39 @@
         window.LwcInitialView.run(async function () {
             // Back can reach this step after the user started an athlete update.
             // Keep that result for /proofs and the applicant's details for re-entry.
-            if (!isFake && getSessionItem('biomarkerDraftKey')?.includes(':update:')) {
+            if (assisted) {
+                try {
+                    lab = await LabEntry.resume();
+                } catch (error) {
+                    if (!(error instanceof LabEntryError)) throw error;
+                    window.LwcInitialView.fail();
+                    document.querySelector('.initial-view-recovery p').textContent = error.message;
+                    return;
+                }
+                APPLICATION_DRAFT_KEY += ':' + lab.data.applicationId;
+                if (lab.data.submitted) {
+                    const { applicationId, name, email, paid, checkoutLink, invoiceId, profileImageId } = lab.data;
+                    await finishFullApplicationSubmission({
+                        paymentRequired: !paid, paymentUnavailable: !paid && !checkoutLink, checkoutLink, invoiceId, profileImageId
+                    }, { submissionId: applicationId, applicantName: name, accountEmail: email });
+                    return;
+                }
+                LabEntry.markReceived();
+                initializeApplicationDraft();
+                if (invitedFlag && !lab.data.version && validateFlag(invitedFlag).valid) {
+                    document.getElementById('flag').value = invitedFlag.trim();
+                }
+                document.getElementById('accountEmail').value = lab.data.email;
+                profilePic = lab.data.portrait;
+                currentStage = lab.data.draft.stage;
+            }
+            if (!assisted && !isFake && getSessionItem('biomarkerDraftKey')?.includes(':update:')) {
                 window.navigateToFlowDestination('/join');
                 return;
             }
 
-            const pendingSubmission = window.getPendingApplicationSubmission('full-application');
-            if (pendingSubmission) {
+            // Uploaded labs already resumed their own receipt from the server.
+            if (!lab && window.getPendingApplicationSubmission('full-application')) {
                 showLoading();
                 try {
                     const recovered = await window.tryRecoverPendingApplicationSubmission('full-application');
@@ -2415,7 +2440,7 @@
                 hideLoading();
             }
 
-            if (!isFake && window.prepareApplicationProofs) {
+            if (!assisted && !isFake && window.prepareApplicationProofs) {
                 proofDraft = await window.prepareApplicationProofs(proofPics, document.getElementById('biomarker-checklist'),
                     document.getElementById('nextButton'), { portrait: () => profilePic, stage: () => currentStage });
                 if (proofPics.length && window.isProfileImageDataUrl(proofDraft.portrait)) {
@@ -2429,7 +2454,7 @@
                 if (applicationDraftClosed || isApplicationSubmitting) return;
                 currentStage = stage;
                 goToStage(stage, { focus: true });
-            });
+            }, assisted ? assistedStages : undefined);
 
             // Initialize the first stage
             initializeApplicationFieldValidation();
@@ -2488,7 +2513,7 @@
                 .then(([flags, athletes]) => {
                     flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
                     flagAutocomplete.refresh();
-                    if (!isFake && Array.isArray(athletes) && athletes.length) {
+                    if (!assisted && !isFake && Array.isArray(athletes) && athletes.length) {
                         window.LwcBioAgeRankPreview?.bindFlagPreview(
                             input, document.getElementById('flagImpact'), flagOptions, athletes,
                             getSessionItem('biomarkerData'), getSessionItem('bioageClock'));
@@ -2548,7 +2573,7 @@
                     populateDivisionSelect(fallbackDivisions);
                 });
 
-            applyProofInstructionCopy();
+            if (!assisted) applyProofInstructionCopy();
 
             // Leave native controls, flag selection and composing keyboards in charge of Enter.
             const inputForm = document.getElementById('inputForm');
@@ -2584,8 +2609,8 @@
             // Remove the 'clickable' class from the illustrationImage
             document.getElementById('illustrationImage').classList.remove('clickable');
 
-            if (currentStage < 7) {
-                currentStage++;
+            if (currentStage < (assisted ? 6 : 7)) {
+                currentStage = assisted ? assistedStages[assistedStages.indexOf(currentStage) + 1] : currentStage + 1;
                 goToStage(currentStage, { focus: true });
             } else {
                 if (showApplicationFieldProblems()) return;
@@ -2603,9 +2628,9 @@
                 if (!applicantData) return;
                 const submissionKind = 'full-application';
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
-                const submissionId = window.createApplicationSubmissionId(submissionPayloadKey);
+                const submissionId = lab?.data.applicationId || window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                window.rememberPendingApplicationSubmission({
+                if (!lab) window.rememberPendingApplicationSubmission({
                     submissionId: submissionId,
                     payloadFingerprint: submissionPayloadKey,
                     submissionKind: submissionKind,
@@ -2689,9 +2714,9 @@
         // "Back" Button Click Event Handler
         document.getElementById('backButton').addEventListener('click', function () {
             if (currentStage > 1) {
-                currentStage--;
+                currentStage = assisted ? assistedStages[assistedStages.indexOf(currentStage) - 1] : currentStage - 1;
                 goToStage(currentStage, { focus: true });
-            } else {
+            } else if (!assisted) {
                 window.navigateToFlowDestination(getConvergenceBackDestination());
             }
         });

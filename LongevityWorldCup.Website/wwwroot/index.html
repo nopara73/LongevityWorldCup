@@ -132,14 +132,14 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     }
     main.dataset.homepageVisitLayout = layout;
     if (layout === 'repeat') {
-        // On narrow screens Highlights and Swag stack above the standings.
+        // Give returning visitors a direct route past Highlights and Swag.
         const shortcut = document.getElementById('homepage-standings-shortcut');
         for (const group of document.querySelectorAll('.site-header-actions, .site-sticky-actions')) {
             group.prepend(shortcut.content.cloneNode(true));
         }
-        // Parser-inserted body styles let the header paint while the first
-        // section waits for its own layout. A first visit fetches these later.
-        const styles = ['{{ASSET_HOMEPAGE_CSS}}', '{{ASSET_EVENT_BOARD_CSS}}', '{{ASSET_MERCH_SHELF_CSS}}'];
+        // Let the two sections paint together. Swag decoration can arrive
+        // with the other enhancements, without blocking Highlights.
+        const styles = ['{{ASSET_HOMEPAGE_CSS}}', '{{ASSET_EVENT_BOARD_CSS}}'];
         document.write(styles.map(href => `<link rel="stylesheet" href="${href}">`).join(''));
     }
 })();
@@ -152,8 +152,13 @@ if (matchMedia('(any-pointer: coarse)').matches) {
 </template>
 <script>
     {
-        // Build the phone slides while the shelf is inert. Both layouts use the same cards.
+        // Fill the loading rows and phone slides while the shelf is still inert.
         const board = document.getElementById('homepage-highlights');
+        const tbody = board.content.querySelector('#eventsTable tbody');
+        if (tbody?.rows.length === 1) {
+            const placeholder = tbody.rows[0];
+            for (let i = 1; i < 5; i++) tbody.append(placeholder.cloneNode(true));
+        }
         const track = board.content.querySelector('.lwc-merch-mobile-track');
         for (const card of board.content.querySelectorAll('.lwc-merch-item')) {
             const slide = card.cloneNode(true);
@@ -346,5 +351,7 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     <script src="{{ASSET_HOMEPAGE_JS}}"></script>
     <script defer src="{{ASSET_LEADERBOARD_ROW_PREVIEW_JS}}"></script>
     <script src="{{ASSET_LEADERBOARD_PODIUM_JS}}"></script>
+    <link rel="stylesheet" href="{{ASSET_LEADERBOARD_OWN_ROW_CSS}}">
+    <script defer src="{{ASSET_LEADERBOARD_OWN_ROW_JS}}"></script>
 </body>
 </html>

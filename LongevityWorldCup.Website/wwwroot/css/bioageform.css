@@ -2672,11 +2672,35 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     outline-offset: 2px;
 }
 
-.bioage-live-readout__label {
-    font-size: 0.75rem;
-    line-height: 1.2;
-    font-weight: 500;
-    color: var(--lwc-ink, #18212a);
+/* Reserve room above the score for its independent source link. */
+.bioage-live-readout::before {
+    content: "";
+    height: .9rem;
+}
+
+.bioage-live-actions .bioage-live-readout__label {
+    grid-area: 1 / 2;
+    justify-self: stretch;
+    align-self: center;
+    position: relative;
+    z-index: 1;
+    translate: 0 -1.32rem;
+    display: grid;
+    place-items: center;
+    min-height: 26px;
+    font: 600 .8125rem/1.1 Roboto, sans-serif;
+    color: var(--lwc-accent, #006d79);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+}
+
+.bioage-live-actions .bioage-live-readout__label:focus-visible {
+    outline: 2px solid var(--lwc-accent, #087685);
+}
+
+.bioage-live-actions:has(.bioage-live-readout[data-complete="true"]:not([data-result-place="here"])) .bioage-live-readout__label {
+    translate: 0 -1.56rem;
 }
 
 /* Once every value is in, the number is the way to the full result: a button
@@ -2699,7 +2723,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     transform: translateY(-25%) rotate(45deg);
 }
 
-.bioage-live-readout :is(.bioage-live-readout__label, .bioage-live-readout__value) {
+.bioage-live-readout .bioage-live-readout__value {
     translate: 0 0.35rem;
 }
 
@@ -2709,7 +2733,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     background: var(--lwc-surface, #fff);
 }
 
-.bioage-live-readout[data-complete="true"]:not([data-result-place="here"]) :is(.bioage-live-readout__label, .bioage-live-readout__value) {
+.bioage-live-readout[data-complete="true"]:not([data-result-place="here"]) .bioage-live-readout__value {
     translate: none;
 }
 
@@ -2785,8 +2809,8 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         padding-inline: 0.15rem;
         font-size: 0.75rem;
     }
-    .bioage-live-readout__label {
-        font-size: 0.65rem;
+    .bioage-live-actions .bioage-live-readout__label {
+        font-size: 0.72rem;
     }
 }
 
@@ -2801,7 +2825,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 
 /* At enlarged text sizes, give the action an entire row so words stay whole. */
 @container bioage-actions (max-width: 18rem) {
-    .bioage-live-actions > .bioage-live-readout {
+    .bioage-live-actions > :is(.bioage-live-readout, .bioage-live-readout__label) {
         grid-column: 2 / -1;
     }
     .flow-action-stack.bioage-live-actions > :is(#continueButton, .bioage-live-progress) {

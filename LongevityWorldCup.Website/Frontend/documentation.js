@@ -414,11 +414,14 @@ function setDocumentationNavOpen(documentationNav, open) {
                 target.getBoundingClientRect().top + window.scrollY - getOffset(),
                 document.documentElement.scrollHeight - window.innerHeight);
             if (hash !== window.location.hash) {
-                // Back from Contents can jump to the question even after the
+                // Back from Contents can jump to a question or rank even after the
                 // reader has moved on. Save their place on the outgoing entry only.
                 const state = history.state;
+                const seasonReading = window.LwcHistoryTimeline?.reading();
                 if (document.getElementById(location.hash.slice(1))?.closest(".ruleset-faq-item.is-open")) {
                     history.replaceState({ ...state, rulesetAnswerY: scrollY }, "");
+                } else if (seasonReading) {
+                    history.replaceState({ ...state, seasonReading }, "");
                 }
                 history.pushState(state, "", hash);
                 window.LwcHistoryTimeline?.refresh();

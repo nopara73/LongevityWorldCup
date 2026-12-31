@@ -21,6 +21,7 @@ public sealed class ApplicationRequestSizeTests
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/application/application") { Content = content };
         request.Headers.TransferEncodingChunked = chunked;
         request.Headers.ExpectContinue = !chunked;
+        request.Headers.Add("X-Lwc-Ticket", await SubmissionGuardTests.Ticket(client, "/api/application/application"));
 
         using var response = await client.SendAsync(request);
 
@@ -48,6 +49,7 @@ public sealed class ApplicationRequestSizeTests
             Content = content
         };
         request.Headers.TransferEncodingChunked = chunked;
+        request.Headers.Add("X-Lwc-Ticket", await SubmissionGuardTests.Ticket(client, "/api/application/application"));
 
         using var response = await client.SendAsync(request);
 

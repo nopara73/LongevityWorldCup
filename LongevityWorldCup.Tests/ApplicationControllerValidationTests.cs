@@ -43,7 +43,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("Application submission client report failed.", warning.Message);
         Assert.Contains("HTTP 413", warning.Message);
         Assert.Contains("184,503", warning.Message);
-        Assert.Contains(legacy!.SubmissionId!, warning.Message);
+        Assert.DoesNotContain(legacy!.SubmissionId!, warning.Message);
+        Assert.Contains("SubmissionId=ref-", warning.Message);
+        controller.SubmissionReport(legacy);
+        Assert.Equal(warning.Message, logger.Entries.Last().Message);
         Assert.DoesNotContain("private@example.test", warning.Message);
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
     }
@@ -722,21 +725,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Equal(expectedError, badRequest.Value);
     }
 
-    [Fact]
-    public async Task InterviewRequestInvalidModelStateReturnsValidationProblemDetails()
-    {
-        var factory = sharedFactory;
-        var controller = CreateController(factory);
-        controller.ModelState.AddModelError(nameof(InterviewRequestData.Email), "Email is invalid.");
-
-        var result = await controller.InterviewRequest(new InterviewRequestData(), CancellationToken.None);
-
-        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result);
-        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
-        var details = Assert.IsType<ValidationProblemDetails>(objectResult.Value);
-        Assert.True(details.Errors.ContainsKey(nameof(InterviewRequestData.Email)));
-    }
-
     [Theory]
     [InlineData(" athlete@example.test ", "athlete@example.test")]
     [InlineData("Applicant Ada <athlete@example.test>", "athlete@example.test")]
@@ -746,13 +734,9 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [InlineData("not-an-email", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
-    public void NormalizeOptionalAccountEmail_TrimsValidEmailAndDropsInvalidEmail(string? accountEmail, string? expected)
+    public void SubmissionEmail_TrimsValidEmailAndDropsInvalidEmail(string? accountEmail, string? expected)
     {
-        var method = typeof(ApplicationController).GetMethod("NormalizeOptionalAccountEmail", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var normalized = (string?)method!.Invoke(null, [accountEmail]);
-
-        Assert.Equal(expected, normalized);
+        Assert.Equal(expected, SubmissionEmail.Normalize(accountEmail));
     }
 
     [Fact]
@@ -913,27 +897,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Equal(expectedName, mailbox.Name);
     }
 
-    [Fact]
-    public void InterviewRequestEmail_UsesRequesterAsReplyTo()
-    {
-        var method = typeof(ApplicationController).GetMethod("BuildInterviewRequestEmail", BindingFlags.Static | BindingFlags.NonPublic);
-        var config = new Config
-        {
-            EmailFrom = "lwc@example.test",
-            EmailTo = "admin@example.test"
-        };
-
-        var message = Assert.IsType<MimeMessage>(method!.Invoke(null, [config, " athlete@example.test "]));
-
-        Assert.Equal("LWC Interview Request", message.Subject);
-        Assert.Equal("admin@example.test", Assert.IsType<MailboxAddress>(message.To[0]).Address);
-        var replyTo = Assert.IsType<MailboxAddress>(message.ReplyTo[0]);
-        Assert.Equal("athlete@example.test", replyTo.Address);
-        Assert.Equal("athlete@example.test", replyTo.Name);
-        Assert.Equal("Interview request received.", message.TextBody);
-        Assert.DoesNotContain("athlete@example.test", message.TextBody);
-    }
-
     [Theory]
     [InlineData(null, null)]
     [InlineData("  ", null)]
@@ -949,43 +912,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var normalized = (string?)method!.Invoke(null, [value]);
 
         Assert.Equal(expected, normalized);
-    }
-
-    [Fact]
-    public void InterviewRequest_DoesNotPersistOrLogRawRequesterEmail()
-    {
-        string? sourcePath = null;
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(
-                directory.FullName,
-                "LongevityWorldCup.Website",
-                "Controllers",
-                "ApplicationController.cs");
-            if (File.Exists(candidate))
-            {
-                sourcePath = candidate;
-                break;
-            }
-
-            directory = directory.Parent;
-        }
-
-        Assert.NotNull(sourcePath);
-
-        var source = File.ReadAllText(sourcePath);
-        var actionStart = source.IndexOf("public async Task<IActionResult> InterviewRequest", StringComparison.Ordinal);
-        var actionEnd = source.IndexOf("[HttpPost(\"payment-status\")]", actionStart, StringComparison.Ordinal);
-
-        Assert.True(actionStart >= 0);
-        Assert.True(actionEnd > actionStart);
-
-        var actionBody = source[actionStart..actionEnd];
-
-        Assert.DoesNotContain("NewsletterService.SubscribeAsync(email", actionBody);
-        Assert.DoesNotContain("{Email}", actionBody);
-        Assert.Contains("Failed to send interview request email.", actionBody);
     }
 
     [Fact]
@@ -1029,7 +955,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.Contains("If you haven't paid yet, complete your payment here:", body);
         Assert.DoesNotContain("Your payment link is unavailable.", body);
-        Assert.DoesNotContain("application, which usually takes a day or two", body);
+        Assert.DoesNotContain("Application received", body);
     }
 
     [Fact]
@@ -1058,7 +984,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("Questions, concerns, or signs of aging? Reply to this email.", body);
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.DoesNotContain("result upload and proof", body);
-        Assert.DoesNotContain("application, which usually takes a day or two", body);
+        Assert.DoesNotContain("Application received", body);
         Assert.DoesNotContain("Your payment link is unavailable.", body);
     }
 
@@ -1070,7 +996,9 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
 
         Assert.NotNull(body);
         Assert.Contains("Hey Applicant Ada,", body);
-        Assert.Contains("application, which usually takes a day or two", body);
+        Assert.Contains("Application received", body);
+        Assert.Contains("We'll review it and email you in 1–2 days.", body);
+        Assert.DoesNotContain("Already paid?", body);
         Assert.Contains("Questions, concerns, or signs of aging? Reply to this email.", body);
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.DoesNotContain("result upload and proof", body);
@@ -1083,9 +1011,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             "Applicant Ada", SubmissionKind.Application, paymentUnavailable: true).Text;
 
         Assert.NotNull(body);
-        Assert.Contains("application, which usually takes a day or two", body);
+        Assert.Contains("Application received", body);
         Assert.Contains("Your payment link is unavailable. We'll email you the next step.", body);
-        Assert.DoesNotContain("complete your payment here", body);
+        Assert.DoesNotContain("Complete payment", body);
+        Assert.DoesNotContain("Already paid?", body);
     }
 
     [Fact]

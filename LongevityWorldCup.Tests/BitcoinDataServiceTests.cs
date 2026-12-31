@@ -1,6 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using LongevityWorldCup.Website.Business;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -69,8 +74,8 @@ public sealed class BitcoinDataServiceTests
         var second = service.GetTotalReceivedSatoshisAsync();
         release.SetResult();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => first);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => second);
+        Assert.Null(await first);
+        Assert.Null(await second);
         Assert.Equal(2, handler.Requests.Count);
         recovered = true;
         Assert.Equal(4000L, await service.GetTotalReceivedSatoshisAsync());
@@ -94,6 +99,8 @@ public sealed class BitcoinDataServiceTests
     {
         var handler = new RecordingHandler(request => request.RequestUri?.Host switch
         {
+            "api.coingecko.com" when !request.Headers.UserAgent.ToString().Contains("LongevityWorldCup") =>
+                new HttpResponseMessage(HttpStatusCode.Forbidden),
             "api.coingecko.com" => JsonResponse("""{"bitcoin":{"usd":65432.10}}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
         });
@@ -134,15 +141,35 @@ public sealed class BitcoinDataServiceTests
     }
 
     [Fact]
-    public async Task GetBtcUsdAsync_ThrowsWhenPrimaryAndFallbackFail()
+    public async Task PrizeEndpoints_ReturnUncached503WhenBothProvidersFailThenRecover()
     {
-        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var service = CreateService(handler);
+        var recovered = false;
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v3/simple/price" => recovered
+                ? JsonResponse("""{"bitcoin":{"usd":65000}}""")
+                : new HttpResponseMessage(HttpStatusCode.Forbidden),
+            var path when path.StartsWith("/q/addressbalance/") => TextResponse(recovered ? "0" : "unavailable"),
+            _ => throw new TaskCanceledException("Fallback timed out")
+        });
+        await using var app = new TestWebApplicationFactory(builder => builder.UseEnvironment("Production")
+            .ConfigureTestServices(services => services.AddSingleton<IHttpClientFactory>(new StaticHttpClientFactory(handler))));
+        using var client = app.CreateClient();
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetBtcUsdAsync());
+        foreach (var path in new[] { "/api/bitcoin/btcusd", "/api/bitcoin/total-received" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            Assert.NotNull(response.Headers.RetryAfter);
+        }
+        Assert.Equal(4, handler.Requests.Count);
 
-        Assert.Equal("Both primary and fallback APIs failed for BTC to USD rate.", ex.Message);
-        Assert.Equal(2, handler.Requests.Count);
+        recovered = true;
+        var price = await client.GetFromJsonAsync<JsonElement>("/api/bitcoin/btcusd");
+        var balance = await client.GetFromJsonAsync<JsonElement>("/api/bitcoin/total-received");
+        Assert.Equal(65000m, price.GetProperty("btcToUsdRate").GetDecimal());
+        Assert.Equal(0L, balance.GetProperty("totalReceivedSatoshis").GetInt64());
     }
 
     [Fact]

@@ -22,15 +22,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         Object.entries(EMBEDDED_FLAG_ICON_CODES).map(([name, code]) => [normalizeFlagKey(name), code])
     );
 
-    function normalizeText(value: unknown): string {
-        const input = String(value || "");
-        if (typeof window.normalizeString === "function") {
-            return window.normalizeString(input);
-        }
-
-        return input.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    }
-
     function normalizeFlagKey(flag: unknown): string {
         return String(flag || "").normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase()
             .replace(/[._-]+/g, " ")

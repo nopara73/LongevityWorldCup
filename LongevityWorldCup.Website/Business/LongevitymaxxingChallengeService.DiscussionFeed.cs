@@ -59,7 +59,8 @@ public sealed partial class LongevitymaxxingChallengeService
                 throw new InvalidOperationException("That discussion feed cursor is invalid.");
             var snapshot = before?.ReadSnapshotRevision ?? versions.Activity;
             var rankedAt = DateTimeOffset.FromUnixTimeMilliseconds(before?.RankedAtUnixMs ?? now.ToUnixTimeMilliseconds());
-            var unread = viewer is null ? null : UnreadPositions(ReadDiscussionNotifications(sqlite, viewer, snapshot));
+            var unread = viewer is null ? null
+                : ReadDiscussionNotifications(sqlite, viewer, snapshot == versions.Activity ? null : snapshot);
             var rows = sharedRows ?? ReadDiscussionFeedRows(publicOnly: viewer is null);
             var notes = rows.Notes
                 .Where(row => viewer is not null || row.IsPublic)
@@ -92,15 +93,16 @@ public sealed partial class LongevitymaxxingChallengeService
                 ? page[^1].Position with { RankingRevision = versions.Ranking, ReadSnapshotRevision = snapshot }
                 : null;
             return new LongevitymaxxingDiscussionFeedPage(threads, next)
-            { ReadContext = viewer is null ? null : BuildDiscussionReadContext(sqlite, viewer, threads) };
+            { ReadContext = unread is null ? null : DescribeUnread(threads, unread, versions.Activity) };
         });
 
     private static LongevitymaxxingDiscussionFeedSnapshot DiscussionSnapshot(LongevitymaxxingDiscussionFeedPage page)
         => new(page.Threads.Select(ThreadKey).ToList(), page.NextCursor);
 
-    private static long? PersonalUnreadAt(IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread,
+    private static long? PersonalUnreadAt(
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, ThreadUnreadActivity>? unread,
         string participant, int day, string? systemPost = null)
-        => unread is not null && unread.TryGetValue(new(participant, day, systemPost), out var at) ? at : null;
+        => unread is { Count: > 0 } ? unread.GetValueOrDefault(new(participant, day, systemPost))?.UnreadAtSnapshot : null;
 
     private static LongevitymaxxingDiscussionFeedCursor DiscussionFeedPosition(
         DateTimeOffset rankedAt, int replyCount, DateTimeOffset activityAt, int day, string participantId,

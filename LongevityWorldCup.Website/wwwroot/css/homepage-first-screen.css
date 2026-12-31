@@ -262,6 +262,22 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
     }
 }
 
+/* Leave the ranking choices in reach on short phones. */
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
+    body.home-page header[role="banner"] {
+        padding-top: max(var(--lwc-space-2), env(safe-area-inset-top, 0px));
+        padding-bottom: var(--lwc-space-2);
+    }
+
+    html body main.homepage-main {
+        margin-top: var(--lwc-space-2);
+    }
+
+    html body main.homepage-main .podium {
+        margin-bottom: var(--lwc-space-2);
+    }
+}
+
 /* A soft light falls on the champion's step; the medal rings take the stage colour. */
 @media (min-width: 769px) and (min-height: 481px), (min-width: 933px) {
     html body main.homepage-main .podium {

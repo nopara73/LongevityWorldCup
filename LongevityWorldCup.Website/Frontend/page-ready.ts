@@ -1,6 +1,7 @@
 interface Window {
     // Public pages can still offer their own fallback if an import fails.
     pageReady?: Promise<boolean>;
+    initializeSharedPageData(): void;
 }
 
 (() => {
@@ -38,4 +39,115 @@ interface Window {
             }
         }, { once: true });
     });
+})();
+
+// Keep page data inline so prefetch can start before the first module downloads.
+(() => {
+    type Key = '__sharedAthletesRequest' | '__sharedArchivedAthletesRequest' | '__sharedEventsRequest' | '__sharedPrizeFundRequest';
+    const data: Partial<Record<Key, Promise<unknown> | null>> & {
+        fetchPublicJson?(url: string, options?: { force?: boolean; expectRows?: boolean }): Promise<unknown>;
+        getSharedAthletes?(refresh?: boolean): Promise<unknown>;
+        getSharedArchivedAthletes?(refresh?: boolean): Promise<unknown>;
+        getSharedEvents?(refresh?: boolean): Promise<unknown>;
+        getSharedPrizeFund?(): Promise<unknown>;
+    } = window;
+    let initialized = false;
+    window.initializeSharedPageData = function () {
+        if (initialized) return;
+        initialized = true;
+
+        // Give the server ten seconds to send headers or the next body chunk.
+        data.fetchPublicJson = async function (url, options = {}) {
+            let retry = false;
+            while (true) {
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                let timer: number | undefined;
+                let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+                let expired = false;
+                let retryable = true;
+                let resetDeadline: () => void;
+                const timeout = new Promise<never>((_, reject) => {
+                    const expire = () => {
+                        expired = true;
+                        reject(new Error('Public data request timed out'));
+                        controller?.abort();
+                        reader?.cancel().catch(() => {});
+                    };
+                    resetDeadline = () => {
+                        window.clearTimeout(timer);
+                        timer = window.setTimeout(expire, 10000);
+                    };
+                    resetDeadline();
+                });
+                try {
+                    const payload: unknown = await Promise.race([
+                        fetch(url, {
+                            ...(options.force || retry ? { cache: 'no-store' } : {}),
+                            headers: { accept: 'application/json' },
+                            ...(controller ? { signal: controller.signal } : {})
+                        }).then(async response => {
+                            if (expired || !response.ok) {
+                                response.body?.cancel?.().catch(() => {});
+                                if (expired) return;
+                                retryable = response.status >= 500;
+                                throw new Error(`Public data request failed (${response.status})`);
+                            }
+                            resetDeadline();
+                            if (!response.body?.getReader || typeof TextDecoder === 'undefined') return response.json();
+                            reader = response.body.getReader();
+                            const decoder = new TextDecoder();
+                            let text = '';
+                            try {
+                                while (true) {
+                                    const { done, value } = await reader.read();
+                                    if (expired) return;
+                                    if (done) break;
+                                    if (value.byteLength) {
+                                        resetDeadline();
+                                        text += decoder.decode(value, { stream: true });
+                                    }
+                                }
+                                return JSON.parse(text + decoder.decode());
+                            } finally {
+                                reader.releaseLock();
+                            }
+                        }),
+                        timeout
+                    ]);
+                    // An error object in a successful response must not replace a readable feed.
+                    if (options.expectRows && (!Array.isArray(payload) ||
+                        payload.some(row => !row || typeof row !== 'object' || Array.isArray(row)))) {
+                        throw new TypeError('Expected a list of public records');
+                    }
+                    return payload;
+                } catch (error) {
+                    if (retry || !retryable) throw error;
+                    retry = true;
+                } finally {
+                    window.clearTimeout(timer);
+                }
+            }
+        };
+
+        function getSharedJson(url: string, key: Key, refresh = false) {
+            const prior = data[key];
+            if (!refresh && prior) return prior;
+            const request = data.fetchPublicJson!(url, { force: refresh, expectRows: key !== '__sharedPrizeFundRequest' });
+            data[key] = request;
+            request.catch(() => {
+                // An older request must not invalidate a later refresh.
+                if (data[key] === request) data[key] = null;
+            });
+            return request;
+        }
+
+        data.getSharedAthletes ||= (refresh = false) =>
+            getSharedJson('/api/data/athletes', '__sharedAthletesRequest', refresh);
+        data.getSharedArchivedAthletes = (refresh = false) =>
+            getSharedJson('/api/data/archived-athletes', '__sharedArchivedAthletesRequest', refresh);
+        data.getSharedEvents ||= (refresh = false) =>
+            getSharedJson('/api/events', '__sharedEventsRequest', refresh);
+        data.getSharedPrizeFund = () =>
+            getSharedJson('/api/bitcoin/total-received', '__sharedPrizeFundRequest');
+    };
 })();

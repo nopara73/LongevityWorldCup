@@ -30,7 +30,8 @@ namespace LongevityWorldCup.Website.Controllers
         IBtcpayInvoiceClient btcpayInvoices,
         DiscountSignupReportService? discountSignupReports = null,
         SiteStatisticsService? statistics = null,
-        IAthleteSnapshotProvider? athleteSnapshots = null) : ControllerBase
+        IAthleteSnapshotProvider? athleteSnapshots = null,
+        LabSubmissionStore? labs = null) : ControllerBase
     {
         private readonly IWebHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         private readonly ILogger<ApplicationController> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -105,6 +106,7 @@ namespace LongevityWorldCup.Website.Controllers
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> Application([FromBody] ApplicantData applicantData, CancellationToken ct)
         {
+            Response.Headers.CacheControl = "no-store";
             var startedAt = Stopwatch.GetTimestamp();
             var submissionKind = "unknown";
             bool? paymentRequiredForStats = null;
@@ -170,6 +172,29 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("missing_applicant_data", "Applicant data is null.").ConfigureAwait(false);
             }
 
+            // The browser may present a receipt, never a "skip validation" flag. A lab
+            // submission owns one application ID, draw, track and contact address.
+            LabSubmission? lab = null;
+            if (applicantData.LabToken is not null)
+            {
+                lab = labs?.ForApplicant(applicantData.LabToken);
+                if (lab is null || applicantData.SubmissionId != lab.ApplicationId ||
+                    applicantData.Biomarkers is not null || applicantData.ProofPics is not null ||
+                    applicantData.ChronoBortzDifference is not null || applicantData.ChronoPhenoDifference is not null ||
+                    applicantData.DateOfBirth is not null || applicantData.CrpReports is not null ||
+                    !string.Equals(applicantData.AccountEmail, lab.Email, StringComparison.OrdinalIgnoreCase))
+                    return await BadRequestWithStatsAsync("invalid_lab_receipt", "The lab receipt is invalid or expired.");
+                applicantData.LabToken = null;
+                applicantData.DateOfBirth = lab.Birth;
+                applicantData.AccountEmail = lab.Email;
+                applicantData.PaymentOffer = new PaymentOfferData
+                {
+                    Source = lab.Offer.Source, PerfectGuessDiscount = lab.Offer.PerfectGuessDiscount
+                };
+                applicantData.FreePass = lab.Offer.FreePass;
+                applicantData.Discount = lab.Offer.Discount;
+            }
+
             var submissionId = NormalizeSubmissionId(applicantData.SubmissionId);
             applicantData.SubmissionId = submissionId;
             var diagnosticId = DiagnosticSubmissionId(submissionId);
@@ -226,12 +251,18 @@ namespace LongevityWorldCup.Website.Controllers
             };
 
             var submittedAccountEmail = applicantData.AccountEmail?.Trim();
-            string? accountEmail = NormalizeOptionalAccountEmail(submittedAccountEmail);
+            string? accountEmail = SubmissionEmail.Normalize(submittedAccountEmail);
             string? chronoPhenoDifference = applicantData.ChronoPhenoDifference?.Trim();
             string? chronoBortzDifference = applicantData.ChronoBortzDifference?.Trim();
-            if (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null)
+            if (SubmissionEmail.IsBlocked(accountEmail) ||
+                (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null))
             {
                 return await BadRequestWithStatsAsync("invalid_account_email", "Account email is invalid.").ConfigureAwait(false);
+            }
+
+            if (SubmissionEmail.IsBlocked(SubmissionEmail.Normalize(applicantData.MediaContact)))
+            {
+                return await BadRequestWithStatsAsync("invalid_media_contact", "Media contact is invalid.").ConfigureAwait(false);
             }
 
             if (kind != SubmissionKind.ResultUpload && hasOnlyResultSubmissionProfileFields && (hasSubmittedBiomarkers || hasSubmittedProofs))
@@ -269,12 +300,12 @@ namespace LongevityWorldCup.Website.Controllers
                     return await BadRequestWithStatsAsync("invalid_date_of_birth", "Date of birth is invalid.").ConfigureAwait(false);
                 }
 
-                if (!hasSubmittedBiomarkers)
+                if (lab is null && !hasSubmittedBiomarkers)
                 {
                     return await BadRequestWithStatsAsync("missing_biomarkers", "Biomarker data is required.").ConfigureAwait(false);
                 }
 
-                if (!hasSubmittedProofs)
+                if (lab is null && !hasSubmittedProofs)
                 {
                     return await ProofBadRequestWithStatsAsync("missing_proof", "Proof attachment is required.").ConfigureAwait(false);
                 }
@@ -350,6 +381,12 @@ namespace LongevityWorldCup.Website.Controllers
                 return Ok(submissionLease.CachedResponse);
             }
 
+            // The mailed result can outlive the usual checkout retry window.
+            if (lab is not null && labs!.Receipt(lab) is { } previous)
+                return previous.RequestFingerprint == requestFingerprint
+                    ? Ok(previous.Response)
+                    : Conflict("This application has already been received.");
+
             // Once the complete request body has been accepted, finish the bounded server-side
             // work even if a mobile browser drops its response connection. An identical retry
             // waits on the submission lease and receives the cached successful response.
@@ -399,7 +436,8 @@ namespace LongevityWorldCup.Website.Controllers
                     applicantData,
                     kind,
                     existingAthleteFields,
-                    existingAthlete?.Snapshot);
+                    existingAthlete?.Snapshot,
+                    lab?.Pro);
                 if (!paymentDecision.Success)
                 {
                     return await BadRequestWithStatsAsync(
@@ -460,7 +498,7 @@ namespace LongevityWorldCup.Website.Controllers
                     // bypass it. SMTP runs independently of request retries and cancellation.
                     using var confirmation = BuildSubmissionConfirmationMessage(config, accountEmail,
                         displayNameOrName, kind, paymentDecision.IsPro,
-                        response.CheckoutLink, response.PaymentUnavailable == true);
+                        response.CheckoutLink, response.PaymentUnavailable == true, lab?.Id);
                     submissionLease.Complete(response, confirmation);
                     acceptedResponse = response;
 
@@ -499,135 +537,40 @@ namespace LongevityWorldCup.Website.Controllers
                 }
                 AddReplyToIfValid(message, accountEmail, displayNameOrName);
 
-                object? athleteJsonObject;
-                if (kind == SubmissionKind.ResultUpload)
-                {
-                    athleteJsonObject = new { applicantData.Name, DisplayName = trimmedDisplayName, applicantData.Biomarkers };
-                }
-                else if (kind == SubmissionKind.EditRequest)
-                {
-                    athleteJsonObject = new
-                    {
-                        applicantData.Name,
-                        DisplayName = trimmedDisplayName,
-                        applicantData.MediaContact,
-                        applicantData.Division,
-                        applicantData.Flag,
-                        applicantData.Why,
-                        PersonalLink = correctedPersonalLink
-                    };
-                }
-                else
-                {
-                    athleteJsonObject = (new
-                    {
-                        applicantData.Name,
-                        DisplayName = trimmedDisplayName,
-                        applicantData.MediaContact,
-                        applicantData.DateOfBirth,
-                        applicantData.Biomarkers,
-                        applicantData.Division,
-                        applicantData.Flag,
-                        applicantData.Why,
-                        PersonalLink = correctedPersonalLink
-                    });
-                }
-
-                var attachmentFilename = $"{folderKey}.zip";
-                var zipPath = Path.Combine(submissionWorkspace.RootPath, attachmentFilename);
-                var crpNotes = GetReportedCrpNotes(applicantData);
                 string? applicationProfileImageId = null;
-                await using (var archive = await ZipFile.OpenAsync(zipPath, ZipArchiveMode.Create, ct))
+                ApplicationImage? profileImage = null;
+                var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
+                if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
+                    && (kind != SubmissionKind.EditRequest || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                 {
-                    // Recovery can have just the ZIP. Keep private lab wording outside
-                    // the files the reviewer extracts for publication.
-                    archive.Comment = string.Join(Environment.NewLine, crpNotes);
-                    await using (var json = await archive.CreateEntry("athlete.json").OpenAsync(ct))
-                        await JsonSerializer.SerializeAsync(json, athleteJsonObject, CachedJsonSerializerOptions, ct);
+                    _logger.LogWarning(
+                        "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
+                        diagnosticId,
+                        submissionKind,
+                        profilePicLength);
+                    return await ProfileBadRequestWithStatsAsync("invalid_profile_image", "Please choose your profile picture again.").ConfigureAwait(false);
+                }
 
-                    var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
-                    if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
-                        && (kind != SubmissionKind.EditRequest || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+                if (hasSubmittedProfileImage)
+                {
+                    var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
+                    if (parsedProfile is null)
                     {
                         _logger.LogWarning(
-                            "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
+                            "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                             diagnosticId,
-                            submissionKind,
                             profilePicLength);
-                        return await ProfileBadRequestWithStatsAsync("invalid_profile_image", "Please choose your profile picture again.").ConfigureAwait(false);
+                        return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
                     }
 
-                    if (hasSubmittedProfileImage)
-                    {
-                        var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
-                        if (parsedProfile is null)
-                        {
-                            _logger.LogWarning(
-                                "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
-                                diagnosticId,
-                                profilePicLength);
-                            return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
-                        }
+                    profileImage = _images.OptimizeProfile(parsedProfile, diagnosticId);
+                    if (profileImage is null)
+                        return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please try another photo.").ConfigureAwait(false);
 
-                        var profileImage = _images.OptimizeProfile(parsedProfile, diagnosticId);
-                        if (profileImage is null)
-                            return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please try another photo.").ConfigureAwait(false);
-
-                        // Match the published portrait after optimization, including on a recovered receipt.
-                        if (kind == SubmissionKind.Application)
-                            applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
-                        await profileImage.WriteAsync(archive, folderKey, ct);
-                    }
-
-                    if (applicantData.ProofPics != null)
-                    {
-                        int idx = 1;
-                        foreach (var b64 in applicantData.ProofPics)
-                        {
-                            var parsedProof = ApplicationImages.Decode(b64);
-                            if (parsedProof is null)
-                            {
-                                _logger.LogWarning(
-                                    "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
-                                    diagnosticId,
-                                    idx,
-                                    b64?.Length ?? 0);
-                                return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
-                            }
-
-                            var proofImage = _images.OptimizeProof(parsedProof, diagnosticId, idx);
-                            if (proofImage is null)
-                                return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please try another image or PDF page.", idx).ConfigureAwait(false);
-
-                            await proofImage.WriteAsync(archive, $"proof_{idx}", ct);
-                            idx++;
-                        }
-
-                        await TrackApplicationProofEventAsync(
-                            outcome: "succeeded",
-                            submissionKind: submissionKind,
-                            proofCount: applicantData.ProofPics.Count,
-                            errorCode: null,
-                            proofIndex: null,
-                            durationMs: ElapsedMilliseconds(startedAt),
-                            ct: ct).ConfigureAwait(false);
-                    }
+                    // Match the published portrait after optimization, including on a recovered receipt.
+                    if (kind == SubmissionKind.Application)
+                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
                 }
-
-                // Only a finalized ZIP is eligible for timeout recovery.
-                recoverableZipPath = zipPath;
-                recoverableFolderKey = folderKey;
-                var zipSizeBytes = new FileInfo(zipPath).Length;
-
-                // Read the ZIP directly while MailKit sends it. The workspace outlives the message.
-                await using var attachment = System.IO.File.OpenRead(zipPath);
-                builder.Attachments.Add(new MimePart("application", "zip")
-                {
-                    Content = new MimeContent(attachment),
-                    ContentDisposition = new ContentDisposition(ContentDisposition.Attachment),
-                    ContentTransferEncoding = ContentEncoding.Base64,
-                    FileName = attachmentFilename
-                });
 
                 var paymentAmountUsd = hasFreePass ? 0m : applicantData.PaymentOffer?.AmountUsd ?? 0m;
                 var paymentCurrency = string.IsNullOrWhiteSpace(applicantData.PaymentOffer?.Currency)
@@ -639,57 +582,156 @@ namespace LongevityWorldCup.Website.Controllers
                         ? $"free ({paymentCurrency})"
                         : $"{paymentCurrency} {paymentAmountUsd:0.##}";
 
-                var emailBody = BuildApplicationAuditEmailBody(
-                    applicantData,
-                    accountEmail,
-                    correctedPersonalLink,
-                    folderKey,
-                    attachmentFilename,
-                    crpNotes,
-                    paymentDueText,
-                    chronoPhenoDifference,
-                    chronoBortzDifference,
-                    kind,
-                    Request,
-                    existingAthlete);
-                builder.TextBody = emailBody;
-
-                message.Body = builder.ToMessageBody();
-
                 var requestedAmountUsd = paymentDecision.PaymentOffer?.AmountUsd ?? 0m;
                 var paymentRequired = paymentDecision.PaymentRequired;
                 paymentRequiredForStats = paymentRequired;
                 string? archivedSubmissionPath = null;
                 var auditEmailDelivered = false;
 
-                // Send the admin notification email. If email auth is misconfigured, keep the
-                // already-packaged submission on disk and let the applicant continue.
-                try
+                long zipSizeBytes = 0;
+                if (lab is not null)
                 {
-                    await SendEmailThroughSmtpAsync(config, message, ct);
-                    auditEmailDelivered = true;
+                    // Only the reviewed panel and redacted evidence may enter the reviewer ZIP.
+                    applicantData.ProfilePic = null;
+                    applicantData.PersonalLink = correctedPersonalLink;
+                    applicantData.DisplayName = trimmedDisplayName;
+                    var application = new LabApplication(folderKey, paymentDueText, applicantData, requestFingerprint);
+                    if (!labs!.Apply(lab.Id, application, profileImage!))
+                        return Conflict("This lab application has already been submitted.");
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
+                else
                 {
-                    try
+                    object? athleteJsonObject;
+                    if (kind == SubmissionKind.ResultUpload)
                     {
-                        archivedSubmissionPath = await PersistApplicationSubmissionArchiveAsync(zipPath, folderKey, submissionId, ct);
+                        athleteJsonObject = new { applicantData.Name, DisplayName = trimmedDisplayName, applicantData.Biomarkers };
                     }
-                    catch (Exception archiveEx) when (archiveEx is not OperationCanceledException)
+                    else if (kind == SubmissionKind.EditRequest)
                     {
-                        _logger.LogError(
-                            "Application submission email failed and archive could not be saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
-                            diagnosticId,
-                            submissionKind,
-                            archiveEx.GetType().Name);
-                        return await StatusCodeWithStatsAsync(500, "application_archive_failed", "Internal server error: application could not be saved.").ConfigureAwait(false);
+                        athleteJsonObject = new
+                        {
+                            applicantData.Name,
+                            DisplayName = trimmedDisplayName,
+                            applicantData.MediaContact,
+                            applicantData.Division,
+                            applicantData.Flag,
+                            applicantData.Why,
+                            PersonalLink = correctedPersonalLink
+                        };
+                    }
+                    else
+                    {
+                        athleteJsonObject = PublicApplication(applicantData, trimmedDisplayName, correctedPersonalLink);
                     }
 
-                    _logger.LogError(
-                        "Application submission email failed after archive was saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
-                        diagnosticId,
-                        submissionKind,
-                        ex.GetType().Name);
+                    var attachmentFilename = $"{folderKey}.zip";
+                    var zipPath = Path.Combine(submissionWorkspace.RootPath, attachmentFilename);
+                    var crpNotes = GetReportedCrpNotes(applicantData);
+                    await using (var archive = await ZipFile.OpenAsync(zipPath, ZipArchiveMode.Create, ct))
+                    {
+                        // Recovery can have just the ZIP. Keep private lab wording outside
+                        // the files the reviewer extracts for publication.
+                        archive.Comment = string.Join(Environment.NewLine, crpNotes);
+                        await using (var json = await archive.CreateEntry("athlete.json").OpenAsync(ct))
+                            await JsonSerializer.SerializeAsync(json, athleteJsonObject, CachedJsonSerializerOptions, ct);
+
+                        if (profileImage is not null) await profileImage.WriteAsync(archive, folderKey, ct);
+
+                        if (applicantData.ProofPics != null)
+                        {
+                            int idx = 1;
+                            foreach (var b64 in applicantData.ProofPics)
+                            {
+                                var parsedProof = ApplicationImages.Decode(b64);
+                                if (parsedProof is null)
+                                {
+                                    _logger.LogWarning(
+                                        "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
+                                        diagnosticId,
+                                        idx,
+                                        b64?.Length ?? 0);
+                                    return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+                                }
+
+                                var proofImage = _images.OptimizeProof(parsedProof, diagnosticId, idx);
+                                if (proofImage is null)
+                                    return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please try another image or PDF page.", idx).ConfigureAwait(false);
+
+                                await proofImage.WriteAsync(archive, $"proof_{idx}", ct);
+                                idx++;
+                            }
+
+                            await TrackApplicationProofEventAsync(
+                                outcome: "succeeded",
+                                submissionKind: submissionKind,
+                                proofCount: applicantData.ProofPics.Count,
+                                errorCode: null,
+                                proofIndex: null,
+                                durationMs: ElapsedMilliseconds(startedAt),
+                                ct: ct).ConfigureAwait(false);
+                        }
+                    }
+
+                    // Only a finalized ZIP is eligible for timeout recovery.
+                    recoverableZipPath = zipPath;
+                    recoverableFolderKey = folderKey;
+                    zipSizeBytes = new FileInfo(zipPath).Length;
+
+                    // Read the ZIP directly while MailKit sends it. The workspace outlives the message.
+                    await using var attachment = System.IO.File.OpenRead(zipPath);
+                    builder.Attachments.Add(new MimePart("application", "zip")
+                    {
+                        Content = new MimeContent(attachment),
+                        ContentDisposition = new ContentDisposition(ContentDisposition.Attachment),
+                        ContentTransferEncoding = ContentEncoding.Base64,
+                        FileName = attachmentFilename
+                    });
+
+                    var emailBody = BuildApplicationAuditEmailBody(
+                        applicantData,
+                        accountEmail,
+                        correctedPersonalLink,
+                        folderKey,
+                        attachmentFilename,
+                        crpNotes,
+                        paymentDueText,
+                        chronoPhenoDifference,
+                        chronoBortzDifference,
+                        kind,
+                        existingAthlete);
+                    builder.TextBody = emailBody;
+
+                    message.Body = builder.ToMessageBody();
+
+                    // Send the admin notification email. If email auth is misconfigured, keep the
+                    // already-packaged submission on disk and let the applicant continue.
+                    try
+                    {
+                        await SendEmailThroughSmtpAsync(config, message, ct);
+                        auditEmailDelivered = true;
+                    }
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            archivedSubmissionPath = await PersistApplicationSubmissionArchiveAsync(zipPath, folderKey, submissionId, ct);
+                        }
+                        catch (Exception archiveEx) when (archiveEx is not OperationCanceledException)
+                        {
+                            _logger.LogError(
+                                "Application submission email failed and archive could not be saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
+                                diagnosticId,
+                                submissionKind,
+                                archiveEx.GetType().Name);
+                            return await StatusCodeWithStatsAsync(500, "application_archive_failed", "Internal server error: application could not be saved.").ConfigureAwait(false);
+                        }
+
+                        _logger.LogError(
+                            "Application submission email failed after archive was saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
+                            diagnosticId,
+                            submissionKind,
+                            ex.GetType().Name);
+                    }
                 }
 
                 try
@@ -750,7 +792,7 @@ namespace LongevityWorldCup.Website.Controllers
                         requestedAmountUsd,
                         accountEmail,
                         kind,
-                        ct);
+                        ct, lab?.Id);
 
                     if (!invoiceResult.Success)
                     {
@@ -812,7 +854,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                     var paidSubmissionResponse = new ApplicationSubmissionResponse(
                         Success: true,
-                        PaymentRequired: true,
+                        PaymentRequired: invoiceResult.CheckoutLink is not null,
                         CheckoutLink: invoiceResult.CheckoutLink,
                         InvoiceId: invoiceResult.InvoiceId,
                         ProfileImageId: applicationProfileImageId);
@@ -952,6 +994,7 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("submission-status")]
+        [EnableRateLimiting(PublicWorkLimits.Status)]
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> SubmissionStatus(
             [FromBody] ApplicationSubmissionStatusRequest request,
@@ -1190,6 +1233,8 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("submission-report")]
+        [EnableRateLimiting(SubmissionLimits.ClientReport)]
+        [RequestSizeLimit(32768)]
         public IActionResult SubmissionReport([FromBody] SubmissionReportData report)
         {
             if (report is null)
@@ -1225,9 +1270,16 @@ namespace LongevityWorldCup.Website.Controllers
         [GeneratedRegex(@"\Asubmission-[a-z0-9]{6,12}-[a-z0-9]{1,8}\z")]
         private static partial Regex LegacySubmissionId();
 
+        // A valid receipt can resume a checkout. Correlate retries during this process
+        // without giving readers of application or error logs the receipt itself.
+        private static readonly RateLimitKeys SubmissionLogKeys = new();
+
         private static string? DiagnosticSubmissionId(string? value)
-            => Guid.TryParse(value, out var id) ? id.ToString("D")
+        {
+            var normalized = Guid.TryParse(value, out var id) ? id.ToString("D")
                 : value is not null && LegacySubmissionId().IsMatch(value) ? value : null;
+            return normalized is null ? null : "ref-" + SubmissionLogKeys.For(normalized)[..16];
+        }
 
         internal MimeMessage? BuildSubmissionConfirmationMessage(
             Config config,
@@ -1236,7 +1288,8 @@ namespace LongevityWorldCup.Website.Controllers
             SubmissionKind kind,
             bool isPro,
             string? checkoutLink = null,
-            bool paymentUnavailable = false)
+            bool paymentUnavailable = false,
+            string? labId = null)
         {
             if (string.IsNullOrWhiteSpace(accountEmail))
                 return null;
@@ -1253,7 +1306,7 @@ namespace LongevityWorldCup.Website.Controllers
                 var message = new MimeMessage();
                 message.From.Add(CreateConfiguredFromAddress(config, "Longevity World Cup"));
                 message.To.Add(CreateSubmissionConfirmationRecipient(trimmedEmail));
-                var content = SubmissionConfirmationEmail.Create(kind, applicantName, checkoutLink, paymentUnavailable, isPro);
+                var content = SubmissionConfirmationEmail.Create(kind, applicantName, checkoutLink, paymentUnavailable, isPro, labId: labId);
                 message.Subject = content.Subject;
                 message.Body = new BodyBuilder
                 {
@@ -1275,69 +1328,20 @@ namespace LongevityWorldCup.Website.Controllers
             return new MailboxAddress(string.Empty, email);
         }
 
-        [HttpPost("interview-request")]
-        public async Task<IActionResult> InterviewRequest([FromBody] InterviewRequestData requestData, CancellationToken ct)
-        {
-            if (!ModelState.IsValid)
-            {
-                return ValidationProblem(ModelState);
-            }
-
-            var email = requestData.Email?.Trim();
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                return BadRequest("Email is required.");
-            }
-
-            Config config;
-            try
-            {
-                config = await Config.LoadAsync() ?? throw new InvalidOperationException("Loaded configuration is null.");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Interview request failed because configuration could not be loaded. ExceptionType={ExceptionType}", ex.GetType().Name);
-                return StatusCode(500, "Failed to load configuration.");
-            }
-
-            using var message = BuildInterviewRequestEmail(config, email);
-
-            try
-            {
-                await SendEmailThroughSmtpAsync(config, message, ct);
-                return Ok(new { success = true });
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                _logger.LogError("Failed to send interview request email. ExceptionType={ExceptionType}", ex.GetType().Name);
-                return StatusCode(500, "Failed to send interview request.");
-            }
-        }
-
-        private static MimeMessage BuildInterviewRequestEmail(Config config, string email)
-        {
-            var trimmedEmail = email.Trim();
-            var message = new MimeMessage();
-            message.From.Add(CreateConfiguredFromAddress(config, "Longevity World Cup"));
-            message.To.Add(CreateConfiguredToAddress(config));
-            // codeql[cs/exposure-of-sensitive-information] The requester email is intentionally limited to Reply-To so admins can respond to interview requests.
-            AddReplyToIfValid(message, trimmedEmail, trimmedEmail);
-            message.Subject = "LWC Interview Request";
-            message.Body = new BodyBuilder
-            {
-                TextBody = "Interview request received."
-            }.ToMessageBody();
-
-            return message;
-        }
-
         [HttpPost("payment-status")]
+        [EnableRateLimiting(PublicWorkLimits.Status)]
         public async Task<IActionResult> PaymentStatus([FromBody] PaymentStatusRequest request, CancellationToken ct)
         {
+            Response.Headers.CacheControl = "no-store";
             if (request == null || string.IsNullOrWhiteSpace(request.InvoiceId))
             {
                 return BadRequest("invoiceId is required.");
             }
+
+            var invoiceId = request.InvoiceId.Trim();
+            if (invoiceId.Length > 128 || request.SubmissionId?.Length > 80 ||
+                !_applicationPayments.MatchesCheckout(invoiceId, request.SubmissionId?.Trim()))
+                return Unauthorized();
 
             Config config;
             try
@@ -1352,7 +1356,7 @@ namespace LongevityWorldCup.Website.Controllers
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
-            var invoiceResult = await _btcpayInvoices.GetInvoiceAsync(config, request.InvoiceId.Trim(), dependencyTimeout.Token);
+            var invoiceResult = await _btcpayInvoices.GetInvoiceAsync(config, invoiceId, dependencyTimeout.Token);
             if (!invoiceResult.Success)
             {
                 return Ok(new
@@ -1361,17 +1365,17 @@ namespace LongevityWorldCup.Website.Controllers
                     isPaid = false,
                     notificationSent = false,
                     alreadyNotified = false,
-                    error = invoiceResult.Error
+                    error = "Payment status unavailable."
                 });
             }
 
-            await TryUpdateDiscountSignupPaymentStatusAsync(request.InvoiceId.Trim(), invoiceResult, ct);
+            await TryUpdateDiscountSignupPaymentStatusAsync(invoiceId, invoiceResult, ct);
 
             // Browser callbacks only report status. The durable worker owns all notifications,
             // including when the applicant never comes back. Client-supplied names/emails cannot
             // enqueue historical invoices or alter the notification identity.
-            var alreadyNotified = _applicationPayments.HasSentNotification(request.InvoiceId.Trim())
-                || await ApplicationPaymentStore.WasLegacyNotificationSentAsync(_environment.ContentRootPath, request.InvoiceId.Trim(), ct);
+            var alreadyNotified = _applicationPayments.HasSentNotification(invoiceId)
+                || await ApplicationPaymentStore.WasLegacyNotificationSentAsync(_environment.ContentRootPath, invoiceId, ct);
 
             return Ok(new
             {
@@ -1409,7 +1413,8 @@ namespace LongevityWorldCup.Website.Controllers
             decimal requestedAmountUsd,
             string? accountEmail,
             SubmissionKind kind,
-            CancellationToken ct)
+            CancellationToken ct,
+            string? labId = null)
         {
             if (string.IsNullOrWhiteSpace(config.BTCPayBaseUrl))
                 return (false, null, null, "BTCPayBaseUrl is missing in config.");
@@ -1456,13 +1461,40 @@ namespace LongevityWorldCup.Website.Controllers
                 RedirectAutomatically: true,
                 ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
 
-            _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow);
+            var registered = _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow, labId);
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
 
             try
             {
+                if (!registered)
+                {
+                    // The provider may already have accepted an order when the server
+                    // stopped before saving its receipt. Never issue a second invoice.
+                    var existing = _applicationPayments.GetUniqueBySubmission(applicantData.SubmissionId!);
+                    if (existing is null || !existing.BelongsToStore(config) ||
+                        (existing.LabId is not null && existing.LabId != labId) ||
+                        !string.Equals(existing.AccountEmail, accountEmail, StringComparison.OrdinalIgnoreCase))
+                        return (false, null, null, "Could not identify the original lab order.");
+
+                    var id = existing.InvoiceId;
+                    if (id is null)
+                    {
+                        var found = await _btcpayInvoices.FindInvoiceByOrderIdAsync(config, existing.OrderId, dependencyTimeout.Token);
+                        if (!found.Success || found.InvoiceId is null)
+                            return (false, null, null, "Could not confirm the original lab invoice.");
+                        id = found.InvoiceId;
+                        _applicationPayments.AttachInvoice(existing.OrderId, id);
+                    }
+                    var original = existing.PaidInvoice ?? await _btcpayInvoices.GetInvoiceAsync(config, id, dependencyTimeout.Token);
+                    if (original.Success && original.IsPaid) return (true, null, id, null);
+                    if (!original.Success || original.Status != "New" || original.Amount != amount ||
+                        !string.Equals(original.Currency, currency, StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(original.CheckoutLink))
+                        return (false, null, null, "Original lab checkout unavailable.");
+                    return (true, BtcpayInvoiceClient.PreferDefaultPaymentMethod(original.CheckoutLink), id, null);
+                }
                 var invoiceResult = await _btcpayInvoices.CreateInvoiceAsync(config, invoiceRequest, dependencyTimeout.Token);
                 if (invoiceResult.Success)
                     _applicationPayments.AttachInvoice(orderId, invoiceResult.InvoiceId!);
@@ -1484,32 +1516,6 @@ namespace LongevityWorldCup.Website.Controllers
             if (kind == SubmissionKind.EditRequest)
                 return $"{origin}/review?from=edit-profile";
             return $"{origin}/review";
-        }
-
-        private static string? NormalizeOptionalAccountEmail(string? accountEmail)
-        {
-            var trimmed = accountEmail?.Trim();
-            if (!string.IsNullOrWhiteSpace(trimmed))
-            {
-                var start = trimmed.IndexOf('<', StringComparison.Ordinal);
-                var end = start >= 0
-                    ? trimmed.IndexOf('>', start + 1)
-                    : -1;
-
-                if (end > start)
-                {
-                    trimmed = trimmed[(start + 1)..end].Trim();
-                }
-            }
-
-            if (trimmed?.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) is true)
-            {
-                trimmed = trimmed["mailto:".Length..].Split('?', 2)[0].Trim();
-            }
-
-            return !string.IsNullOrWhiteSpace(trimmed) && new EmailAddressAttribute().IsValid(trimmed)
-                ? trimmed
-                : null;
         }
 
         private static string? NormalizeSubmittedPersonalLink(string? value)
@@ -1584,7 +1590,7 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static void AddReplyToIfValid(MimeMessage message, string? accountEmail, string? displayName)
         {
-            var normalizedEmail = NormalizeOptionalAccountEmail(accountEmail);
+            var normalizedEmail = SubmissionEmail.Normalize(accountEmail);
             if (normalizedEmail is null)
                 return;
 
@@ -1597,25 +1603,32 @@ namespace LongevityWorldCup.Website.Controllers
             return SmtpApplicationPaymentEmailSender.BuildSubject(applicantName);
         }
 
-        private static string BuildApplicationAuditEmailBody(
+        internal static object PublicApplication(ApplicantData data, string? displayName, string? link) => new
+        {
+            data.Name, DisplayName = displayName, data.MediaContact, data.DateOfBirth, data.Biomarkers,
+            data.Division, data.Flag, data.Why, PersonalLink = link
+        };
+
+        internal static string BuildApplicationAuditEmailBody(
             ApplicantData applicantData,
             string? accountEmail,
             string? correctedPersonalLink,
             string folderKey,
-            string attachmentFilename,
+            string? attachmentFilename,
             List<string> crpNotes,
             string paymentDueText,
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
             SubmissionKind kind,
-            HttpRequest request,
-            ExistingApplicationAthlete? existingAthlete)
+            ExistingApplicationAthlete? existingAthlete,
+            int? labPageCount = null,
+            DateTimeOffset? submittedAt = null)
         {
             // The reviewer publishes the ZIP's folder key. A second pass over
             // the name can collapse separators and point to a different athlete.
             var profileSlug = BuildExpectedAthleteSlug(folderKey).Replace('_', '-');
-            var profileUrl = BuildProfileUrl(request, profileSlug);
-            var submittedAtUtc = DateTimeOffset.UtcNow;
+            var profileUrl = $"{SitemapService.SiteBaseUrl}/athlete/{profileSlug}";
+            var submittedAtUtc = submittedAt ?? DateTimeOffset.UtcNow;
             var updateType = kind switch
             {
                 SubmissionKind.ResultUpload => "Results submission",
@@ -1633,26 +1646,30 @@ namespace LongevityWorldCup.Website.Controllers
                 existingAthlete?.Fields);
 
             var sb = new StringBuilder();
-            AppendLegacyApplicationEmailIntro(
-                sb,
-                accountEmail,
-                paymentDueText,
-                chronoPhenoDifference,
-                chronoBortzDifference,
-                kind);
+            // Assisted applications already include the contact above this audit.
+            if (labPageCount is null)
+                AppendLegacyApplicationEmailIntro(
+                    sb,
+                    accountEmail,
+                    paymentDueText,
+                    chronoPhenoDifference,
+                    chronoBortzDifference,
+                    kind);
 
             sb.AppendLine("Audit summary")
                 .AppendLine()
-                .AppendLine($"Athlete name: {FormatAuditValue(applicantData.Name)}")
-                .AppendLine($"Account email: {FormatAuditValue(accountEmail)}")
-                .AppendLine($"Profile URL: {profileUrl}")
+                .AppendLine($"Athlete name: {FormatAuditValue(applicantData.Name)}");
+            if (labPageCount is null)
+                sb.AppendLine($"Account email: {FormatAuditValue(accountEmail)}");
+            sb.AppendLine($"Profile URL: {profileUrl}")
                 .AppendLine($"Profile slug: {profileSlug}")
                 .AppendLine($"Archive folder key: {folderKey}")
                 .AppendLine($"Update type: {updateType}")
                 .AppendLine($"Submission kind: {submissionKind}")
-                .AppendLine($"Submitted at: {submittedAtUtc:yyyy-MM-dd HH:mm:ss 'UTC'}")
-                .AppendLine($"Attachment filename: {attachmentFilename}")
-                .AppendLine($"Payment due: {paymentDueText}")
+                .AppendLine($"Submitted at: {submittedAtUtc:yyyy-MM-dd HH:mm:ss 'UTC'}");
+            if (attachmentFilename is not null)
+                sb.AppendLine($"Attachment filename: {attachmentFilename}");
+            sb.AppendLine($"Payment due: {paymentDueText}")
                 .AppendLine($"Payment source: {FormatAuditValue(applicantData.PaymentOffer?.Source)}")
                 .AppendLine($"Payment offer type: {FormatAuditValue(applicantData.PaymentOffer?.OfferType)}")
                 .AppendLine($"Free pass: {FormatFreePassAuditValue(applicantData.FreePass)}")
@@ -1666,7 +1683,8 @@ namespace LongevityWorldCup.Website.Controllers
                 .AppendLine(BuildBiomarkerResultsSummary(
                     applicantData,
                     chronoPhenoDifference,
-                    chronoBortzDifference));
+                    chronoBortzDifference,
+                    labPageCount));
             foreach (var note in crpNotes)
                 sb.AppendLine(note);
 
@@ -1797,7 +1815,8 @@ namespace LongevityWorldCup.Website.Controllers
         private static string BuildBiomarkerResultsSummary(
             ApplicantData applicantData,
             string? chronoPhenoDifference,
-            string? chronoBortzDifference)
+            string? chronoBortzDifference,
+            int? labPageCount)
         {
             var lines = new List<string>();
 
@@ -1819,10 +1838,10 @@ namespace LongevityWorldCup.Website.Controllers
             }
             else
             {
-                lines.Add("- No biomarkers submitted");
+                lines.Add(labPageCount is null ? "- No biomarkers submitted" : "- Results pending");
             }
 
-            var proofCount = applicantData.ProofPics?.Count ?? 0;
+            var proofCount = labPageCount ?? applicantData.ProofPics?.Count ?? 0;
             lines.Add($"- Proof files submitted: {proofCount}");
 
             return string.Join(Environment.NewLine, lines);
@@ -2002,14 +2021,6 @@ namespace LongevityWorldCup.Website.Controllers
             return normalized.Length <= maxLength
                 ? normalized
                 : normalized[..maxLength] + "...";
-        }
-
-        private static string BuildProfileUrl(HttpRequest request, string profileSlug)
-        {
-            if (request.Host.HasValue)
-                return $"{request.Scheme}://{request.Host}/athlete/{profileSlug}";
-
-            return $"https://www.longevityworldcup.com/athlete/{profileSlug}";
         }
 
         private static string BuildExpectedAthleteSlug(string folderKey)
@@ -2226,6 +2237,7 @@ namespace LongevityWorldCup.Website.Controllers
     public sealed class PaymentStatusRequest
     {
         public string? InvoiceId { get; set; }
+        public string? SubmissionId { get; set; }
         public string? ApplicantName { get; set; }
         public string? AccountEmail { get; set; }
         public string? SubmissionType { get; set; }
@@ -2234,12 +2246,5 @@ namespace LongevityWorldCup.Website.Controllers
     public sealed class ApplicationSubmissionStatusRequest
     {
         public string? SubmissionId { get; set; }
-    }
-
-    public sealed class InterviewRequestData
-    {
-        [Required]
-        [EmailAddress]
-        public string? Email { get; set; }
     }
 }

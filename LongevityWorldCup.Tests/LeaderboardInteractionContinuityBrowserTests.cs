@@ -11,6 +11,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
 {
     [Theory]
     [InlineData("/", 2, false)]
+    [InlineData("/#newsletter", 2, false)]
     [InlineData("/", 3, true)]
     [InlineData("/leaderboard", 0, false)]
     public async Task BrowserBack_RestoresTheReadingPositionAndTheSameHomepageLayout(string path, int visits, bool search)
@@ -29,8 +30,14 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await page.Locator("#athleteSearch").FillAsync("michael");
             await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'michael'");
         }
-        var target = path == "/" ? page.Locator("#events-root-index") : page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").Nth(20);
-        if (path == "/") await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
+        var homepage = new Uri(page.Url).AbsolutePath == "/";
+        var target = homepage ? page.Locator("#events-root-index") : page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").Nth(20);
+        if (homepage) await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
+        if (path.Contains('#'))
+        {
+            await Assertions.Expect(page.Locator("#newsletter")).ToBeInViewportAsync();
+            await page.Keyboard.PressAsync("Home");
+        }
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await target.ScrollIntoViewIfNeededAsync();
         var position = await page.EvaluateAsync<double>("scrollY");
@@ -40,7 +47,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
-        if (search)
+        if (search || path.Contains('#'))
         {
             // Intentional wait: Check native restoration past the old one-second opening scroll.
             await page.WaitForTimeoutAsync(1300);
@@ -99,6 +106,12 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         {
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
+        var script = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/leaderboard-page.js*", async route =>
+        {
+            await script.Task;
+            await route.ContinueAsync();
+        });
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/data/athletes", async route =>
         {
@@ -106,19 +119,31 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await route.ContinueAsync();
         });
         var page = await context.NewPageAsync();
+        var search = page.Locator("#athleteSearch");
         var rows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
         try
         {
-            await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.Commit });
+            await search.FillAsync("mar");
+            script.TrySetResult();
+            await page.WaitForDocumentContentLoadedAsync();
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'mar'");
+            await Assertions.Expect(search).ToBeFocusedAsync();
             var standingCount = await rows.CountAsync();
             Assert.True(standingCount > 0);
-            await page.Locator("#athleteSearch").FillAsync("markus");
+            await search.PressSequentiallyAsync("kus ");
             await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'markus'");
             Assert.Equal("/flag/sweden", new Uri(page.Url).AbsolutePath);
             Assert.Equal(standingCount, await rows.CountAsync());
         }
-        finally { release.TrySetResult(); }
+        finally
+        {
+            script.TrySetResult();
+            release.TrySetResult();
+        }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(search).ToHaveValueAsync("markus ");
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("input[name='flag'][value='Sweden']")).ToBeCheckedAsync();
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Markus Mattiasson");

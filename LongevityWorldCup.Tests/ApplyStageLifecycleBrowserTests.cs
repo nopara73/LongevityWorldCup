@@ -587,9 +587,12 @@ public sealed class ApplyStageLifecycleBrowserTests(
             var cdp = await context.NewCDPSessionAsync(page);
             await cdp.SendAsync("Emulation.setDisabledImageTypes", new() { ["imageTypes"] = new[] { "webp" } });
         }
-        await page.GotoAsync("/apply?fake=1");
+        await page.GotoAsync("/apply?fake=1", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await ReadyAsync(page);
         await page.Locator("#illustrationImage").EvaluateAsync("image => image.decode()");
+        // Firefox can resolve decode() for the old picture while its replacement is still loading.
+        if (!jpegOnly)
+            await page.Locator("#illustrationImage").EvaluateAsync("image => { image.decode = async () => { delete image.decode; }; }");
         await page.Locator("#nextButton").ClickAsync();
         try
         {

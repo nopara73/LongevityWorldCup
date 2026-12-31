@@ -13,30 +13,24 @@ internal static class PlayProfile
     {
         var row = athlete.Row;
         var field = board.Athletes;
-        var ahead = field.Take(row.Rank - 1);
+        var profile = board.ProfileRanksFor(row.Slug);
         var ranks = new Dictionary<string, int>
         {
             ["ultimate"] = row.Rank,
-            ["division"] = 1 + ahead.Count(a => a.Row.Division == row.Division),
-            ["generation"] = 1 + ahead.Count(a => a.Row.Generation == row.Generation),
-            ["combination"] = 1 + ahead.Count(a => a.Row.Division == row.Division && a.Row.Generation == row.Generation),
-            ["exclusive"] = 1 + ahead.Count(a => a.Row.ExclusiveLeague == row.ExclusiveLeague)
+            ["division"] = profile.Division,
+            ["generation"] = profile.Generation,
+            ["combination"] = profile.Combination,
+            ["exclusive"] = profile.Exclusive
         };
-        if (FlagRouteCatalog.TryCreate(row.Flag, out var flag))
-            ranks["flag"] = 1 + ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug);
+        if (profile.Flag is { } flag) ranks["flag"] = flag.Rank;
         foreach (var view in PublicLeaderboardSnapshot.Views)
             if (board.Standing(row.Slug, view) is { } standing)
                 ranks[view == "improvement" ? "pheno-improvement" : view] = standing.Rank;
         if (!athlete.IsPro)
             ranks["amateur"] = 1 + board.Order("pheno").TakeWhile(a => a != athlete).Count(a => !a.IsPro);
-        if (athlete.Stats.PhenoPaceOfAging is double pheno)
-            ranks["pheno-pace"] = 1 + field.Count(a => Precedes(a, a.Stats.PhenoPaceOfAging, pheno));
-        if (athlete.Stats.BortzPaceOfAging is double bortz)
-            ranks["bortz-pace"] = 1 + field.Count(a => Precedes(a, a.Stats.BortzPaceOfAging, bortz));
+        if (profile.PhenoPace is { } pheno) ranks["pheno-pace"] = pheno;
+        if (profile.BortzPace is { } bortz) ranks["bortz-pace"] = bortz;
         return new { ranks, count = field.Count, peers = RadarSamples(field, athlete), media = Media(board, row.Slug, stories) };
-
-        bool Precedes(PublicAthlete other, double? pace, double target) =>
-            pace < target || (pace == target && other.Row.Rank < row.Rank);
     }
 
     // Shared stories need their other credits, never those athletes' results.

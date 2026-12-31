@@ -194,7 +194,7 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
     public async Task StandaloneInternalTools_KeepTheirIndependentVisualSystem()
     {
         var factory = sharedFactory;
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
 
         var html = await client.GetStringAsync("/internal/custom-event-designer.html");
 

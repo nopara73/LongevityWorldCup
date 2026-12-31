@@ -34,7 +34,11 @@ public sealed class PublicLeaderboardSnapshotTests
         var third = Athlete("third", 1990);
         third["Flag"] = "Hungary";
         var snapshot = new PublicLeaderboardSnapshot(new JsonArray(first, second, third, Athlete("unflagged", 1995)), Today);
-        Assert.Equal(2, snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows.Count);
+        var team = snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows;
+        Assert.Equal(2, team.Count);
+        foreach (var row in team)
+            Assert.Equal(row.Rank, snapshot.ProfileRanksFor(row.Slug).Flag?.Rank);
+        Assert.Null(snapshot.ProfileRanksFor("unflagged").Flag);
         var selected = snapshot.Select("/flag/united-states", QueryString.Create("filters", "hungary").ToQuery());
         Assert.Equal("third", Assert.Single(selected.Snapshot.Rows).Slug);
         Assert.Equal(1, selected.Snapshot.Rows[0].Rank);

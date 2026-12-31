@@ -36,6 +36,7 @@ namespace LongevityWorldCup.Website
         public static async Task Main(string[] args)
         {
             if (RecoveryBackupCommand.TryRun(args)) return;
+            if (await LabProcessorCommand.TryRunAsync(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
 
             var builder = WebApplication.CreateBuilder(args);
@@ -58,7 +59,10 @@ namespace LongevityWorldCup.Website
             });
 
             // Add services to the container.
-            builder.Services.AddControllersWithViews();
+            builder.Services.AddControllersWithViews(options => options.Filters.AddService<QuietSubmission>());
+            builder.Services.AddSingleton<SubmissionGuard>();
+            builder.Services.AddSingleton<QuietSubmission>();
+            builder.Services.AddInternalTools();
             builder.AddWorldCupPlugin();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen(options =>
@@ -130,27 +134,13 @@ namespace LongevityWorldCup.Website
             builder.Services
                 .AddHealthChecks()
                 .AddCheck<WebsiteHealthCheck>("website");
+            builder.Services.AddSingleton<PublicWorkLimits.McpQueries>();
+            builder.Services.AddSingleton<SecurityEvents>();
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
                 SubmissionLimits.Register(options);
-                options.AddPolicy(WebPushTransport.RateLimitPolicy, context =>
-                    !HttpMethods.IsPost(context.Request.Method) ? RateLimitPartition.GetNoLimiter("web-push-read") :
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
-                options.AddPolicy(YouTubePreviewService.RateLimitPolicy, context =>
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
-                // Result cards render from their link, so each client renders only a few a minute.
-                options.AddPolicy(BioageResultOgImageService.RateLimitPolicy, context =>
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
+                PublicWorkLimits.Register(options);
                 options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 {
                     if (!HttpMethods.IsPost(context.Request.Method))
@@ -188,6 +178,14 @@ namespace LongevityWorldCup.Website
                     {
                         context.HttpContext.Response.Headers.RetryAfter =
                             Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                    }
+                    else if (context.HttpContext.GetEndpoint()?.Metadata
+                        .GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName == PublicWorkLimits.Operator)
+                    {
+                        // The sliding limiter does not supply an estimate. After a full
+                        // quiet window all permits are available again.
+                        context.HttpContext.Response.Headers.RetryAfter =
+                            PublicWorkLimits.OperatorWindow.TotalSeconds.ToString(CultureInfo.InvariantCulture);
                     }
 
                     return ValueTask.CompletedTask;
@@ -230,6 +228,7 @@ namespace LongevityWorldCup.Website
                     Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath, "wwwroot"),
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
+            builder.Services.AddSingleton<CrowdAgeTickets>();
             builder.Services.AddSingleton<NewsletterRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
             builder.Services.AddSingleton(CompetitionRuling.MacLeod);
@@ -242,6 +241,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<BitcoinDataService>();
             builder.Services.AddSingleton<BadgeDataService>();
             builder.Services.AddSingleton<XImageService>();
+            builder.Services.AddSingleton<DailyPostMedia>();
             builder.Services.AddSingleton<AthleteCountMilestoneMemeService>();
             builder.Services.AddSingleton<CustomEventImageService>();
             builder.Services.AddSingleton<CustomEventLinkPreviewService>();
@@ -276,6 +276,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddHostedService(sp => sp.GetRequiredService<SiteStatisticsService>());
             builder.Services.AddSingleton<ApplicationSubmissionRetryStore>();
             builder.Services.AddSingleton<SubmissionConfirmationStore>();
+            builder.Services.AddSingleton<LabSubmissionStore>();
             builder.Services.AddSingleton<ISubmissionConfirmationSender, SmtpSubmissionConfirmationSender>();
             builder.Services.AddSingleton<SubmissionConfirmationDispatcher>();
             if (builder.Configuration.GetValue("EnableSubmissionConfirmations", builder.Environment.IsProduction()))
@@ -299,6 +300,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<SlackEventService>();
             builder.Services.AddSingleton<XDevPreviewService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient<XApiClient>());
+            builder.Services.AddSingleton<XPostHistory>();
             builder.Services.AddSingleton<XEventService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient<ThreadsApiClient>());
             ConfigurePrivateClient(builder.Services.AddHttpClient<FacebookApiClient>());
@@ -310,6 +312,7 @@ namespace LongevityWorldCup.Website
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BlueskyApiClient),
                 client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<BlueskyApiClient>();
+            builder.Services.AddSingleton<SocialLinkCard>();
             builder.Services.AddSingleton<BlueskyAnnouncementService>();
             builder.Services.AddSingleton<SocialDeliveryStore>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(WebPushTransport),
@@ -350,6 +353,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)));
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
+            builder.Services.AddSingleton<ChallengeSubmissionLimits>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
             builder.Services.AddSingleton(TimeProvider.System);
@@ -455,8 +459,11 @@ namespace LongevityWorldCup.Website
 
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
+            app.UseMiddleware<SecurityEvents>();
+            app.UseInternalTools();
             app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
+            app.UseMiddleware<SubmissionGuard>();
             app.UseWorldCupPlugin();
 
             app.UseStatusCodePagesWithReExecute("/error/{0}.html");
@@ -545,6 +552,9 @@ namespace LongevityWorldCup.Website
             app.UseWebsiteFiles();
 
             app.UseAuthorization();
+
+            app.MapPost(SubmissionGuard.IssuePath, (HttpContext http, SubmissionGuard guard) => guard.Issue(http))
+                .ExcludeFromDescription();
 
             app.MapControllerRoute(
                 name: "default",

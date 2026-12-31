@@ -78,6 +78,30 @@ public sealed class InstagramSpotlightTests
         Assert.Empty(InstagramSpotlight.Select([rank], [rank], board, Now.AddDays(8)));
     }
 
+    [Fact]
+    public void ReturningTopTen_NeedsTheSameAthletesCurrentImprovementPodium()
+    {
+        var data = new JsonArray(Enumerable.Range(1, 5).Select(i => Athlete($"player_{i}",
+            Panel("2026-12-10", 12 + i / 10d))).ToArray());
+        var last = data.Last()!.AsObject();
+        last["Biomarkers"]!.AsArray().Insert(0, Panel("2026-02-01", 18));
+        var board = new PublicLeaderboardSnapshot(data, Now.UtcDateTime);
+        var slug = last["AthleteSlug"]!.GetValue<string>();
+        var place = board.Standing(slug, "ultimate")!.Value.Rank;
+        var rank = Event(EventType.NewRank, $"rank[{place}] prevPlace[6]", slug);
+        var improvement = Event(EventType.AgeImprovementTop10Change,
+            "clock[pheno] place[1] prev[other] improvement[-6.36] ageReduction[-18]", slug);
+        var card = InstagramSpotlight.Select([rank], [rank, improvement], board, Now)[rank.Id];
+        Assert.Contains("#1 in Pheno Improvement", card.Caption("@player"));
+        Assert.DoesNotContain("first time", card.Caption("@player"));
+        Assert.NotNull(card.Card.Improvement);
+        Assert.Empty(InstagramSpotlight.Select([rank], [rank, improvement with { VisibleOnWebsite = false }], board, Now));
+        Assert.Empty(InstagramSpotlight.Select([rank], [rank, improvement with { OccurredAtUtc = Now.AddDays(-1).UtcDateTime }], board, Now));
+
+        var accepted = Event(EventType.TestResultAccepted, "date[2026-12-10]", slug);
+        Assert.Empty(InstagramSpotlight.Select([accepted], [accepted, rank with { VisibleOnWebsite = false }], board, Now));
+    }
+
     private static EventItem Event(EventType type, string fields, string slug = "alice", int daysAgo = 0) =>
         new(Guid.NewGuid().ToString("N"), type, $"slug[{slug}] {fields}", Now.AddDays(-daysAgo).UtcDateTime, 5, true);
 

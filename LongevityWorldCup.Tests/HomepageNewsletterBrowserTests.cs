@@ -306,6 +306,35 @@ public sealed class HomepageNewsletterBrowserTests(
         Assert.Single(requests);
     }
 
+    [Fact]
+    public async Task OnlyRepeatedRejectionsAskForACheckBeforeSubmittingAgain()
+    {
+        foreach (var width in new[] { 390, 1280 })
+        {
+            await using var context = await NewsletterContextAsync(width, dark: width == 390);
+            var page = await OpenNewsletterAsync(context);
+            var field = page.Locator("#emailInput");
+            var status = page.Locator("#newsletterStatus");
+            foreach (var email in new[] { "one@maildrop.cc", "two@maildrop.cc" })
+            {
+                await field.FillAsync(email);
+                await field.PressAsync("Enter");
+                await Assertions.Expect(status).ToHaveTextAsync("Enter a deliverable email address.");
+            }
+            await field.FillAsync("third@example.com");
+            await field.PressAsync("Enter");
+            var dialog = page.Locator(".lwc-form-check");
+            await Assertions.Expect(dialog.Locator("input")).ToBeFocusedAsync();
+            Assert.True(await dialog.EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth"));
+            var question = await dialog.Locator("strong").InnerTextAsync();
+            var answer = question.Replace(" =", "").Split(" + ").Sum(int.Parse);
+            await dialog.Locator("input").FillAsync(answer.ToString());
+            await dialog.Locator("input").PressAsync("Enter");
+            await Assertions.Expect(dialog).ToHaveCountAsync(0);
+            await Assertions.Expect(status).ToHaveTextAsync("Enter a deliverable email address.");
+        }
+    }
+
     private Task<IBrowserContext> NewsletterContextAsync(int width = 390, bool dark = false) =>
         NewContextAsync(Browser, App, new()
         {

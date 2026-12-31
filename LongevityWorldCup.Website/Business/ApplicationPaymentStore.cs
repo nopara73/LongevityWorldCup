@@ -38,21 +38,28 @@ public sealed class ApplicationPaymentStore
         });
     }
 
-    public void Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now)
+    public bool Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now, string? labId = null)
     {
         var payment = new ApplicationPayment(
             request.OrderId, null, config.BTCPayBaseUrl!.TrimEnd('/'), config.BTCPayStoreId!,
             request.BuyerName, request.BuyerEmail, request.Metadata["submissionType"]?.ToString(),
-            now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString());
-        _database.RunDurable(db =>
+            now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString(), LabId: labId);
+        // A lab has exactly one application. Reserve its order in the same
+        // write that checks for a previous attempt, including after a restart.
+        return _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
-            command.CommandText = """
+            command.CommandText = $"""
                 INSERT INTO ApplicationPayments (OrderId, State, NextAttemptUtc, Data)
-                VALUES ($order, $state, $next, $data);
+                SELECT $order, $state, $next, $data
+                WHERE $submission IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM ApplicationPayments WHERE {StoredSubmissionId} = $submission
+                );
                 """;
+            command.Parameters.AddWithValue("$submission", labId is null ? DBNull.Value :
+                payment.SubmissionId ?? throw new InvalidOperationException("Missing lab submission ID."));
             BindPayment(command, payment);
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() == 1;
         });
     }
 
@@ -76,6 +83,21 @@ public sealed class ApplicationPaymentStore
 
     public ApplicationPayment? GetByInvoice(string invoiceId) => Read("InvoiceId", invoiceId);
     internal ApplicationPayment? GetByOrder(string orderId) => Read("OrderId", orderId);
+
+    // Check the local order before contacting BTCPay. Existing purchases without
+    // a submission ID can still be checked with their original invoice reference.
+    internal bool MatchesCheckout(string invoiceId, string? submissionId) => _database.Run(db =>
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = $"""
+            SELECT 1 FROM ApplicationPayments
+            WHERE InvoiceId = $invoice AND State <> 'Cancelled'
+              AND (({StoredSubmissionId}) IS NULL OR ({StoredSubmissionId}) = $submission);
+            """;
+        command.Parameters.AddWithValue("$invoice", invoiceId);
+        command.Parameters.AddWithValue("$submission", (object?)submissionId ?? DBNull.Value);
+        return command.ExecuteScalar() is not null;
+    });
 
     // A lost checkout response can leave the signup without its invoice ID.
     // Never choose between multiple payment attempts with the same submission.
@@ -221,7 +243,8 @@ public sealed record ApplicationPayment(
     string? LastError = null,
     DateTimeOffset? SentAtUtc = null,
     string? SubmissionId = null,
-    DateTimeOffset? PaymentObservedAtUtc = null)
+    DateTimeOffset? PaymentObservedAtUtc = null,
+    string? LabId = null)
 {
     internal bool BelongsToStore(Config config) =>
         StoreId == config.BTCPayStoreId &&

@@ -185,7 +185,7 @@ public sealed class LeaderboardPodiumBrowserTests(
             () => {
                 document.documentElement.style.fontSize = '32px';
                 document.querySelectorAll('.podium-item-lower').forEach(panel => {
-                    panel.querySelector('.prize-money').textContent = '$27000.00';
+                    panel.querySelector('.prize-money').textContent = '$27,000.00';
                     panel.querySelector('.btc-amount').textContent = '(0.54000000 BTC)';
                 });
             }

@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Jobs;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,89 +10,29 @@ public sealed class NostrAnnouncementService(
     EventDataService events,
     SocialDeliveryStore deliveries,
     NostrRelayClient relays,
-    ThreadsEventService messageComposer,
+    DailyPostMedia media,
     AthleteDataService athletes,
     CustomEventImageService images,
-    AthleteCountMilestoneMemeService memes,
     TimeProvider time,
     ILogger<NostrAnnouncementService> log)
 {
-    private readonly SemaphoreSlim _dispatchGate = new(1, 1);
-    private const string Platform = SocialDeliveryStore.Nostr;
+    private readonly ShortPostQueue _queue = new(SocialPlatform.Nostr, events, deliveries, athletes, media, time, log);
 
-    public async Task DispatchAsync(bool customOnly, CancellationToken ct = default)
+    public Task DispatchAsync(bool customOnly, CancellationToken ct = default) =>
+        relays.IsConfigured ? _queue.DispatchAsync(customOnly, PrepareAsync, SendAsync, ct) : Task.CompletedTask;
+
+    private Task<SocialPostReceipt> SendAsync(string key, string json, CancellationToken ct)
     {
-        _ = events;
-        if (!relays.IsConfigured || !await _dispatchGate.WaitAsync(0, ct)) return;
-        try
-        {
-            var now = time.GetUtcNow();
-            var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(Platform, customOnly, now));
-            if (candidates.Count == 0) return;
-
-            var directory = athletes.GetSocialDirectory();
-
-            foreach (var pending in candidates)
-            {
-                ct.ThrowIfCancellationRequested();
-                var item = pending.Event;
-                if (pending.HiddenForMissingAthlete)
-                {
-                    deliveries.Skip(Platform, item.Id, "MissingAthlete", now);
-                    continue;
-                }
-                var subject = pending.Headline.Subject;
-                if (pending.RecordJson is null)
-                {
-                    if (SocialEventSkipPolicy.TryGetBroadcastSkipReason(item.Type, item.Text, item.OccurredAtUtc, pending.Headline,
-                        now.UtcDateTime.AddDays(-7), athletes.HasSingleGlobalPlaceOneBadgeHolder, out var reason))
-                    {
-                        deliveries.Skip(Platform, item.Id, reason.ToString(), now);
-                        continue;
-                    }
-                    if (subject is not null && deliveries.IsSubjectOnCooldown(Platform, subject, now)) continue;
-                }
-                try
-                {
-                    relays.VerifyAccount();
-                    var json = pending.RecordJson;
-                    if (json is null)
-                    {
-                        var prepared = await BuildEventAsync(item, directory, ct);
-                        if (prepared is null)
-                        {
-                            deliveries.Skip(Platform, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
-                            continue;
-                        }
-                        (_, json) = deliveries.Prepare(Platform, item.Id, JsonSerializer.Serialize(prepared), subject, time.GetUtcNow());
-                    }
-                    var saved = JsonSerializer.Deserialize<NostrEvent>(json)
-                        ?? throw new NostrRelayException("NostrInvalidPreparedEvent");
-                    if (deliveries.SuppressIfSuperseded(Platform, item.Id,
-                            athletes.SupersededAnnouncementReason(item.Type, item.Text), time.GetUtcNow())) continue;
-                    if (!deliveries.BeginAttempt(Platform, item.Id, time.GetUtcNow())) continue;
-                    var receipt = await relays.PublishAsync(saved, ct);
-                    deliveries.Complete(Platform, item.Id, receipt, time.GetUtcNow());
-                    log.LogInformation("Nostr delivered event {EventId}: {NostrEventId}", item.Id, receipt.Id);
-                    return;
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
-                {
-                    var code = (ex as NostrRelayException)?.Code ?? ex.GetType().Name;
-                    var delay = TimeSpan.FromMinutes(Math.Min(10, Math.Pow(2, Math.Min(pending.Attempts + 1, 4))));
-                    // Nostr IDs cover signed content. Resend the saved event indefinitely;
-                    // generating a fresh timestamp or signature here would create another note.
-                    deliveries.Fail(Platform, item.Id, code, delay, false, time.GetUtcNow());
-                    log.LogWarning("Nostr event {EventId} remains pending after {ErrorCode}; retry {Attempt}", item.Id, code, pending.Attempts + 1);
-                    return;
-                }
-            }
-        }
-        finally { _dispatchGate.Release(); }
+        // Reuse the exact signed event on retry, including its timestamp.
+        var saved = JsonSerializer.Deserialize<NostrEvent>(json) ?? throw new NostrRelayException("NostrInvalidPreparedEvent");
+        return relays.PublishAsync(saved, ct);
     }
 
-    private async Task<NostrEvent?> BuildEventAsync(EventItem item, SocialAthleteDirectory directory, CancellationToken ct)
+    private async Task<PreparedShortPost?> PrepareAsync(ShortPostDraft draft, CancellationToken ct)
     {
+        var item = draft.Item;
+        var directory = draft.Field.Standings.SocialDirectory;
+        relays.VerifyAccount();
         string text;
         string? imageUrl = null;
         string? alt = null;
@@ -116,13 +57,11 @@ public sealed class NostrAnnouncementService(
         }
         else
         {
-            text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, directory, directory.DisplayName) ?? "";
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            if (item.Type == EventType.AthleteCountMilestone && EventHelpers.TryExtractAthleteCount(item.Text, out var count)
-                && memes.TryGetMeme(count, out var meme))
+            text = draft.Post!.Message;
+            if (draft.Image is { } image)
             {
-                imageUrl = meme.PublicUrl;
-                alt = text;
+                imageUrl = await media.PublishAsync(image, ct);
+                alt = image.Alt;
             }
         }
         if (text.Length > NostrProtocol.MaxCharacters) throw new NostrRelayException("NostrContentTooLong");
@@ -131,6 +70,6 @@ public sealed class NostrAnnouncementService(
             text += "\n\n" + imageUrl;
             tags.Add(["imeta", "url " + imageUrl, "alt " + alt]);
         }
-        return relays.Prepare(text, time.GetUtcNow(), tags: tags.ToArray());
+        return new(JsonSerializer.Serialize(relays.Prepare(text, time.GetUtcNow(), tags: tags.ToArray())));
     }
 }

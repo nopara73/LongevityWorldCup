@@ -67,6 +67,36 @@
 .leaderboard-order-toggle:focus-visible, .leaderboard-order-reset:focus-visible,
 .leaderboard-order-swap:focus-visible, .leaderboard-column-order:focus-visible, .leaderboard-rules-link:focus-visible { outline:2px solid var(--lwc-accent); outline-offset:3px; }
 
+/* Leave room for the underline below a wrapped label or unit. */
+.leaderboard table th.leaderboard-order-column .leaderboard-column-order { padding-bottom:6px; }
+
+/* Mark the primary and secondary sort columns. */
+#athleteLeaderboard > table > thead th[data-order-key]::after{
+    content:""; position:absolute; left:var(--lwc-space-2); right:var(--lwc-space-2); bottom:0; height:3px;
+    border-radius:3px 3px 0 0; background:var(--lwc-accent);
+    transform:scaleX(0); transform-origin:center; pointer-events:none;
+}
+#athleteLeaderboard > table > thead th[data-order-level="1"]::after{ transform:none; }
+#athleteLeaderboard > table > thead th[data-order-level="2"]::after{ transform:none; opacity:.35; }
+#athleteLeaderboard > table > thead th[data-order-level]:not([data-order-level=""]) .order-heading-label{ color:var(--lwc-accent); }
+@media (max-width:480px){
+    /* The phone sticks the head group; keep its table cells static. */
+    #athleteLeaderboard > table > thead th[data-order-key]::after{ display:none; }
+    /* The score heading carries its help link beside the button; the mark spans both. */
+    #athleteLeaderboard > table > thead th[data-order-level="1"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px var(--lwc-accent); }
+    #athleteLeaderboard > table > thead th[data-order-level="2"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
+}
+
+@media (prefers-reduced-motion:no-preference){
+    html[data-lwc-motion="on"] #athleteLeaderboard > table > thead th[data-order-key]::after{
+        transition:transform var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), opacity var(--lwc-motion-fast, 140ms) linear;
+    }
+    /* The arrow turns over on the pop curve when the direction flips. */
+    html[data-lwc-motion="on"] #athleteLeaderboard .order-indicator svg{
+        transition:transform var(--lwc-motion-slow, 280ms) var(--lwc-ease-pop, ease);
+    }
+}
+
 /* Keep a heading and its unit together. The arrow has its own fixed place. */
 .leaderboard > table > thead th { word-break:normal; overflow-wrap:normal; }
 .leaderboard table th[data-order-key] { position:relative; vertical-align:middle; }
@@ -133,6 +163,47 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
 @media (max-width:768px), (max-width:932px) and (max-height:480px) and (orientation:landscape) {
     .leaderboard-order-panel { width:min(26rem,calc(100vw - 24px)); right:calc(-1 * (max(44px, 2.75rem) + .5rem)); }
 }
+
+/* Share column widths on wide boards so distant rows can wait without
+   shifting the headings when a long value comes into view. Keep automatic
+   table layout in the tighter space above the compact breakpoint. */
+@media screen {
+    @container leaderboard-results (min-width:65em) {
+        #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table { --extra-tracks:var(--first-extra, 10rem); }
+        #athleteLeaderboard.leaderboard--ordered[data-order-columns="2"] > table { --extra-tracks:var(--first-extra, 10rem) var(--second-extra, 10rem); }
+        main[data-leaderboard-page="full"] #athleteLeaderboard.leaderboard--ordered > table {
+            display:block; flex:1 1 0; min-width:0; overflow:clip;
+            --order-tracks:4.5rem minmax(0, 1fr) 8.5rem var(--extra-tracks,) 9rem;
+            /* A place name needs more room than a number, in either sort position. */
+            &:has(> thead [data-order-key="metric"] + [data-order-key="flag"]) { --first-extra:14.5rem; }
+            &:has(> thead .leaderboard-order-column + [data-order-key="flag"]) { --second-extra:14.5rem; }
+            & > thead:not([hidden]), & > tbody, & > tfoot,
+            & > tfoot > tr:not([hidden]), & > tfoot td, & .no-results, & .no-results td { display:block; }
+            /* Grid cells stay in their row, so pin the group at its natural height. */
+            & > thead {
+                position:sticky; top:calc(var(--board-sticky-top) + var(--lb-deck-height, 0px)); z-index:2;
+                height:auto !important; background:var(--lwc-surface-accent);
+            }
+            & > thead > tr, & > tbody > tr:is([data-athlete-name], .leaderboard-waiting-row):not([hidden]) {
+                display:grid; grid-template-columns:var(--order-tracks);
+            }
+            & > thead > tr > th:not(.sponsor-th) {
+                display:flex; position:relative; top:auto; align-items:center; justify-content:center;
+                width:auto; height:auto; min-height:var(--board-head-height); min-width:0; box-sizing:border-box;
+            }
+            & > thead > tr > th[data-order-key="name"] { justify-content:flex-start; }
+            & > thead > tr > th:is(.leaderboard-order-column, [data-order-key="metric"]) { justify-content:flex-end; }
+            /* The native table ignores row borders. Keep the ranks aligned. */
+            & > tbody > tr.tier-amateur { border-left:0; }
+            & > tbody > tr[data-athlete-name] > .leaderboard-order-value { white-space:normal; overflow-wrap:anywhere; }
+            & > tbody > tr[data-athlete-name] > td { min-width:0; width:auto; box-sizing:border-box; overflow-anchor:none; align-content:center; }
+            & > tbody > tr[data-athlete-name]:where(:not(.lb-own, [aria-hidden="true"], [aria-current], :has(+ tr[aria-current]))) {
+                content-visibility:auto; contain-intrinsic-block-size:auto 57px;
+            }
+        }
+    }
+}
+
 @container leaderboard-results (max-width:55em) {
     .leaderboard--ordered > table {
         --portrait-size:40px; display:block; flex:1 1 0; width:100%; min-width:0; container:ordered-board / inline-size;
@@ -228,7 +299,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > :is(th[data-order-key="rank"],th[data-order-key="name"]) { align-self:stretch; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] .leaderboard-column-order { min-width:max-content; }
 
-    /* Defer distant rows only in the compact layout. Reserve the usual
+    /* Defer distant rows in the compact layout. Reserve the usual
        44px of content, then remember each row's actual height as it wraps. */
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name]:where(:not([aria-hidden="true"])) {
         content-visibility:auto; contain-intrinsic-block-size:auto 44px;

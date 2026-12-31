@@ -4,6 +4,7 @@ using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using Xunit;
@@ -267,7 +268,7 @@ public sealed class SiteStatisticsServiceTests
         var fields = Enumerable.Range(0, 16).ToDictionary(i => $"section{i}", _ => value);
         await service.RecordClientEventAsync(new SiteStatisticsEventRequest
         {
-            EventName = "sections_viewed",
+            EventName = "site_page_viewed",
             Metadata = fields.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value))
         }, new DefaultHttpContext());
 
@@ -362,13 +363,13 @@ public sealed class SiteStatisticsServiceTests
 
         var request = new SiteStatisticsEventRequest
         {
-            EventName = "challenge_signup_succeeded",
+            EventName = "challenge_signup_submitted",
             SessionId = "raw-session-id",
             Flow = "challenge",
             Route = "/longevitymaxxing?token=secret-access-token&confirm=secret-confirm&campaign=abc",
             Component = "signup",
             Step = "submit",
-            Outcome = "succeeded",
+            Outcome = "submitted",
             ErrorCode = "private-token-error",
             DeviceClass = "desktop",
             BrowserFamily = "Chrome",
@@ -405,11 +406,170 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal("participant", ev.Metadata["identityMode"]);
     }
 
+    internal static SiteStatisticsEventRequest BrowserPageView(string sessionId) => new()
+    {
+        EventName = "site_page_viewed", SessionId = sessionId, Flow = "site", Route = "/",
+        Component = "site", Outcome = "viewed", DurationMs = 0, DeviceClass = "desktop",
+        BrowserFamily = "Firefox", Source = "direct", LandingRoute = "/", FirstSource = "direct"
+    };
+
+    [Fact]
+    public async Task EventEndpoint_ValidatesBrowserPayloadsBeforeRecordingEventsOrSessions()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
+        async Task Post(object payload)
+        {
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", payload);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        string?[] rejected =
+        [
+            null, "", " LeOp_probe", "invented", "calculator_invented", "site_page_viewed_extra",
+            "SITE_PAGE_VIEWED", " site_page_viewed", "site_page_viewed!", "site_page_viewed".PadRight(100, '!'),
+            "application_submit_accepted", "application_submit_succeeded", "application_submit_failed",
+            "proof_processing_succeeded", "proof_processing_failed", "payment_unavailable", "checkout_redirect_started",
+            "challenge_signup_succeeded", "challenge_signup_failed", "challenge_checkin_failed",
+            "challenge_practice_checkin_submitted", "challenge_scored_checkin_submitted",
+            "challenge_practice_checkin_failed", "challenge_scored_checkin_failed"
+        ];
+        var view = new
+        {
+            eventName = (string?)"site_page_viewed", sessionId = "browser", flow = "site", route = "/",
+            component = (string?)"site", outcome = (string?)"viewed", source = "direct", firstSource = "campaign",
+            durationMs = (long?)0, deviceClass = "mobile", browserFamily = "other",
+            landingRoute = (string?)"/pheno-age?update=1", firstUtmSource = "newsletter",
+            step = (string?)null, errorCode = (string?)null, metadata = (object?)null
+        };
+        foreach (var name in rejected)
+            await Post(view with { eventName = name });
+        foreach (var flow in new[] { "invented", "site!", " site", "SITE", "" })
+            await Post(new { eventName = "calculator_used", sessionId = "rejected", flow });
+        foreach (var invalid in new[]
+        {
+            view with { component = null, outcome = null }, view with { component = "custom" },
+            view with { outcome = "custom" }, view with { flow = "application" }, view with { route = "invented" },
+            view with { route = "/invented" }, view with { route = "/athlete/invented-profile-000" },
+            view with { route = "/league/unknown" }, view with { route = "/flag/unknown-000" },
+            view with { route = "/highlights/unknown-000" }, view with { route = "/?invented=1" },
+            view with { landingRoute = "/invented" }, view with { landingRoute = null },
+            view with { durationMs = null }, view with { durationMs = -1 }, view with { browserFamily = "invented" },
+            view with { eventName = "calculator_used", route = "/invented" },
+            view with { sessionId = "" }, view with { sessionId = "   " }, view with { sessionId = new string('a', 65) },
+            view with { step = "extra" }, view with { errorCode = "error" },
+            view with { metadata = new { extra = true } }, view with { source = "invented" },
+            view with { firstSource = "invented" }, view with { eventName = "calculator_used", source = "ai" }
+        })
+            await Post(invalid);
+
+        var error = new
+        {
+            eventName = "client_error_observed", sessionId = "browser", flow = "bortz", component = "client",
+            outcome = "failed", errorCode = "TypeError", step = (string?)null, metadata = (object?)null
+        };
+        foreach (var invalid in new[]
+        {
+            error with { component = "custom" }, error with { outcome = "custom" }, error with { step = "extra" },
+            error with { errorCode = "TypeError: private message" }, error with { metadata = new { extra = true } }
+        })
+            await Post(invalid);
+
+        // A dashboard read flushes the queue. Even a session without an event would affect attribution.
+        Assert.Empty((await statistics.GetDashboardAsync(new())).Events);
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "SELECT (SELECT COUNT(*) FROM SiteStatisticEvents) + (SELECT COUNT(*) FROM SiteStatisticSessions)";
+            Assert.Equal(0L, command.ExecuteScalar());
+        });
+
+        (string Name, string? Flow)[] accepted =
+        [
+            ("onboarding_entry_viewed", "onboarding"),
+            ("calculator_result_generated", "pheno"), ("rank_preview_failed", "bortz"),
+            ("proof_file_rejected", "application"), ("payment_status_failed", "application"),
+            ("challenge_signup_submitted", "challenge"), ("challenge_practice_checkin_started", "challenge"),
+            ("challenge_scored_checkin_started", "challenge"), ("challenge_participant_state_failed", "challenge"),
+            ("api_request_failed", null)
+        ];
+        await Post(view);
+        foreach (var (name, flow) in accepted)
+            await Post(new { eventName = name, sessionId = "browser", flow });
+        foreach (var code in new[] { "TypeError", "error" })
+            await Post(error with { errorCode = code });
+        var context = new DefaultHttpContext();
+        context.Request.Headers["X-LWC-Stats-First-Touch"] = """{"firstSource":"invented","landingRoute":"/forged"}""";
+        await statistics.RecordServerEventAsync("challenge_signup_succeeded", context, sessionId: "server");
+
+        var dashboard = await statistics.GetDashboardAsync(new());
+        var signup = Assert.Single(dashboard.Events, e => e.EventName == "challenge_signup_succeeded");
+        Assert.NotEqual("invented", signup.FirstSource);
+        Assert.NotEqual("/forged", signup.LandingRoute);
+        Assert.Equal(new[] { "TypeError", "error" }.Order(),
+            dashboard.Events.Where(e => e.EventName == "client_error_observed").Select(e => e.ErrorCode).Order());
+        Assert.Equal("newsletter", Assert.Single(dashboard.Events, e => e.EventName == "site_page_viewed").FirstUtmSource);
+        Assert.Equal(accepted.Select(e => e.Name).Append("site_page_viewed").Append("challenge_signup_succeeded").Order(),
+            dashboard.Events.Where(e => e.EventName != "client_error_observed").Select(e => e.EventName).Order());
+        Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
+
+        var board = factory.Services.GetRequiredService<AthleteDataService>().GetPublicLeaderboard();
+        string[] paths = [board.Athletes.First().Row.AthletePath, board.FlagRoutes.Values.First().Path,
+            "/league/crowd", "/event-board/event-board.html", ""];
+        foreach (var path in paths)
+            await Post(view with { route = path, landingRoute = path });
+        Assert.Equal(paths.Length + 1, (await statistics.GetDashboardAsync(new())).Events.Count(e => e.EventName == "site_page_viewed"));
+    }
+
+    [Fact]
+    public async Task OnlyOperatorsCanReadIndividualEventsOrUseDesignerPreviews()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient(new()
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        var config = factory.Services.GetRequiredService<Website.Config>();
+        config.CustomEventDesignerSecretHash = Website.Tools.SecretHashVerifier.CreateHash("test-operator");
+        const string dashboard = "/api/site-statistics/dashboard";
+        const string session = "/api/internal-tools/session";
+        using var recorded = await client.PostAsJsonAsync("/api/site-statistics/event", BrowserPageView("sample"));
+        Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
+        using var summary = await client.GetAsync(dashboard + "?includeEvents=true&limit=5000");
+        Assert.True(summary.Headers.CacheControl?.NoStore);
+        var data = await summary.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(data.GetProperty("canViewEvents").GetBoolean());
+        Assert.Equal(1, data.GetProperty("trafficSummary").GetProperty("totals").GetProperty("events").GetInt32());
+        foreach (var name in new[] { "events", "previousEvents", "eventsPage", "previousEventsPage" })
+            Assert.False(data.TryGetProperty(name, out _));
+        Assert.DoesNotContain("sessionHash", data.GetRawText());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(dashboard + "/events")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/custom-event-preview/link")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/custom-event-preview/image", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/internal/custom-event-designer.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(session, new { secret = "wrong" })).StatusCode);
+        using var login = await client.PostAsJsonAsync(session, new { secret = "test-operator" });
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
+        Assert.Contains("secure", cookie);
+        Assert.Contains("httponly", cookie);
+        Assert.Contains("samesite=strict", cookie);
+        using var full = await client.GetAsync(dashboard);
+        Assert.True(full.Headers.CacheControl?.NoStore);
+        var details = await full.Content.ReadFromJsonAsync<SiteStatisticsDashboardResponse>();
+        Assert.Single(details!.Events);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(dashboard + "/events")).StatusCode);
+        using var logout = await client.DeleteAsync(session);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(dashboard + "/events")).StatusCode);
+    }
+
     [Fact]
     public async Task DashboardEndpoint_ReturnsOnlyRedactedEvents()
     {
         await using var factory = new TestWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
 
         var response = await client.PostAsync(
             "/api/site-statistics/event",
@@ -575,20 +735,10 @@ public sealed class SiteStatisticsServiceTests
     public async Task DashboardEventsEndpoint_PagesStableWindowsAndRejectsInvalidRequests()
     {
         await using var factory = new TestWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         foreach (var sessionId in new[] { "endpoint-page-a", "endpoint-page-b" })
         {
-            using var response = await client.PostAsync(
-                "/api/site-statistics/event",
-                JsonContent.Create(new SiteStatisticsEventRequest
-                {
-                    EventName = "site_page_viewed",
-                    SessionId = sessionId,
-                    Flow = "site",
-                    Route = "/",
-                    DeviceClass = "desktop",
-                    Source = "direct"
-                }));
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", BrowserPageView(sessionId));
             response.EnsureSuccessStatusCode();
         }
 

@@ -9,11 +9,13 @@ public class XEventService
     private readonly ILogger<XEventService> _log;
     private readonly IServiceProvider _services;
     private readonly CustomEventImageService _customEventImages;
+    internal XPostHistory? History { get; }
     private volatile SocialAthleteDirectory _directory = SocialAthleteDirectory.Empty;
 
-    public XEventService(XApiClient x, ILogger<XEventService> log, IServiceProvider services, CustomEventImageService customEventImages)
+    public XEventService(XApiClient x, ILogger<XEventService> log, IServiceProvider services, CustomEventImageService customEventImages, XPostHistory? history = null)
     {
         _x = x;
+        History = history;
         _log = log;
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _customEventImages = customEventImages ?? throw new ArgumentNullException(nameof(customEventImages));
@@ -43,13 +45,26 @@ public class XEventService
     }
 
     public Task<bool> TrySendAsync(string text, IReadOnlyList<string>? mediaIds)
+        => TrySendPostAsync(text, mediaIds, "Direct");
+
+    internal async Task<bool> TrySendPostAsync(string text, IReadOnlyList<string>? mediaIds,
+        string kind, string? eventId = null, string? variant = null)
     {
-        return SocialPostRetry.TrySendAsync(
-            () => _x.SendTweetAsync(text, mediaIds, null, true),
-            _log,
-            "X send",
-            text,
-            retryMissingPostId: true);
+        string? code = null;
+        if (kind != "Direct")
+            (text, code) = XPostHistory.TagLink(text, kind, variant);
+
+        string? id = null;
+        var sent = await SocialPostRetry.TrySendAsync(
+            async () => id = await _x.SendTweetAsync(text, mediaIds, null, true),
+            _log, "X send", text, retryMissingPostId: true);
+        // Recording a receipt must never cause a second tweet.
+        if (sent && id is not null && !_x.IsPreview)
+        {
+            try { History?.Record(id, kind, variant, eventId, code); }
+            catch (Exception ex) { _log.LogError(ex, "Could not save X post {Id} ({Kind})", id, kind); }
+        }
+        return sent;
     }
 
     public async Task SendEventAsync(EventType type, string rawText)
@@ -69,19 +84,19 @@ public class XEventService
 
         if (type == EventType.DonationReceived)
         {
-            var donationMessage = DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
-            return !string.IsNullOrWhiteSpace(donationMessage) && await TrySendAsync(donationMessage);
+            var donationMessage = TryBuildMessage(type, rawText, eventId, visibleOnWebsite);
+            return !string.IsNullOrWhiteSpace(donationMessage) && await TrySendPostAsync(donationMessage, null, type.ToString(), eventId);
         }
 
         var msg = BuildMessage(type, rawText, _directory, useSampleSize: false);
         if (string.IsNullOrWhiteSpace(msg)) return false;
-        return await TrySendAsync(msg);
+        return await TrySendPostAsync(msg, null, type.ToString(), eventId);
     }
 
     public string? TryBuildMessage(EventType type, string rawText, string? eventId = null, bool visibleOnWebsite = true)
     {
         if (type == EventType.DonationReceived)
-            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
+            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null, forX: true);
 
         var directory = _directory;
         if (type == EventType.CustomEvent)
@@ -89,7 +104,7 @@ public class XEventService
             if (string.IsNullOrWhiteSpace(eventId))
                 return null;
 
-            return XCustomEventPost.BuildPlan(eventId, rawText, directory.NameForX, includeEventUrl: visibleOnWebsite).PostText;
+            return CustomPlan(eventId, rawText, directory, visibleOnWebsite).Plan.PostText;
         }
 
         var message = BuildMessage(type, rawText, directory, useSampleSize: true);
@@ -136,6 +151,26 @@ public class XEventService
             getBortzDiffForSlug: directory.BortzDiff);
     }
 
+    private (CustomEventSocialPlan Plan, string Kind) CustomPlan(string eventId, string rawText,
+        SocialAthleteDirectory directory, bool visibleOnWebsite)
+    {
+        var plan = XCustomEventPost.BuildPlan(eventId, rawText, directory.NameForX, includeEventUrl: visibleOnWebsite);
+        // Only rewrite our own automatically generated guest announcements.
+        // An episode question must come from the actual title.
+        const string suffix = " · Immortal Combat";
+        if (plan.Mode == CustomEventPostMode.Text && plan.BodyText.EndsWith(suffix, StringComparison.Ordinal) &&
+            History?.IsMediaStory(eventId) == true)
+        {
+            var title = plan.BodyText[..^suffix.Length];
+            var credits = plan.TitleText
+                .Replace(EventFeedText.PodcastFeature(""), " on Immortal Combat", StringComparison.Ordinal)
+                .Replace(EventFeedText.PodcastFeature("", plural: true), " on Immortal Combat", StringComparison.Ordinal);
+            var post = XRacePosts.WithLink($"{title}\n\n{credits}", plan.EventUrl);
+            return (post is null ? plan : plan with { PostText = post }, "ImmortalCombat");
+        }
+        return (plan, nameof(EventType.CustomEvent));
+    }
+
     private async Task<bool> TrySendCustomEventAsync(string rawText, string? eventId, bool visibleOnWebsite)
     {
         if (string.IsNullOrWhiteSpace(eventId))
@@ -145,7 +180,7 @@ public class XEventService
         }
 
         var directory = _directory;
-        var plan = XCustomEventPost.BuildPlan(eventId, rawText, directory.NameForX, includeEventUrl: visibleOnWebsite);
+        var (plan, kind) = CustomPlan(eventId, rawText, directory, visibleOnWebsite);
         _log.LogInformation(
             "X custom event plan for event {EventId}: mode {Mode}, visibleOnWebsite {VisibleOnWebsite}, postLength {PostLength}, titleLength {TitleLength}, bodyLength {BodyLength}",
             eventId,
@@ -156,7 +191,7 @@ public class XEventService
             plan.BodyText.Length);
 
         if (plan.Mode == CustomEventPostMode.Text)
-            return await TrySendAsync(plan.PostText);
+            return await TrySendPostAsync(plan.PostText, null, kind, eventId);
 
         if (!_customEventImages.IsConfigured)
         {
@@ -191,7 +226,7 @@ public class XEventService
             upload.MediaId,
             plan.PostText.Length);
 
-        return await TrySendAsync(plan.PostText, new[] { upload.MediaId });
+        return await TrySendPostAsync(plan.PostText, [upload.MediaId], kind, eventId);
     }
 
     private AthleteDataService GetAthletes()

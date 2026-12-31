@@ -47,6 +47,20 @@ internal sealed class ApplicationImages(ILogger logger)
         return Convert.TryFromBase64Chars(encoded, bytes, out var written) && written == length ? bytes : null;
     }
 
+    internal List<ApplicationImage>? ReadLabPages(List<string> data, CancellationToken ct)
+    {
+        if (data.Count is < 1 or > 37) return null;
+        var pages = new List<ApplicationImage>();
+        foreach (var source in data.Distinct(StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ApplicationImages.Decode(source) is not { } bytes ||
+                OptimizeProof(bytes, null, pages.Count + 1) is not { } image) return null;
+            pages.Add(image);
+        }
+        return pages;
+    }
+
     internal ApplicationImage? OptimizeProfile(byte[] bytes, string? submissionId)
         => Optimize(bytes, submissionId, proofIndex: null, MaxProfileDimension);
 

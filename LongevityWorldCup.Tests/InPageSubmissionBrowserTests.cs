@@ -13,7 +13,8 @@ public sealed class InPageSubmissionBrowserTests(
     public async Task UnchangedMissingPortrait_DoesNotBlockOtherProfileChanges()
     {
         await using var context = await NewContextAsync(Browser, App, new());
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ||
+            route.Request.Url.EndsWith("/api/submission-ticket") ? route.FallbackAsync()
             : route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" }));
         await context.AddInitScriptAsync("""
             sessionStorage.setItem('selectedAthlete',JSON.stringify({Name:'Recovery Athlete',DisplayName:'Recovery Athlete',
@@ -55,7 +56,8 @@ public sealed class InPageSubmissionBrowserTests(
         {
             ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ||
+            route.Request.Url.EndsWith("/api/submission-ticket") ? route.FallbackAsync()
             : route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" }));
         await context.AddInitScriptAsync("""
             sessionStorage.setItem('selectedAthlete',JSON.stringify({Name:'Recovery Athlete',DisplayName:'Recovery Athlete',
@@ -165,7 +167,8 @@ public sealed class InPageSubmissionBrowserTests(
     public async Task StalledReceipt_ReleasesTheFormAndKeepsTheRetryKey(bool guess)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ||
+            route.Request.Url.EndsWith("/api/submission-ticket") ? route.FallbackAsync()
             : route.FulfillAsync(new() { Status = 503 }));
         var page = await context.NewPageAsync();
         await page.GotoAsync(guess ? "/athlete/patrick-ruff?guessmyage=1" : "/internal/custom-event-designer.html");
@@ -216,7 +219,8 @@ public sealed class InPageSubmissionBrowserTests(
     public async Task SubmissionDeadline_CoversResponseBodiesAndPreservesRecovery(string stalled)
     {
         await using var context = await NewContextAsync(Browser, App, new());
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ||
+            route.Request.Url.EndsWith("/api/submission-ticket") ? route.FallbackAsync()
             : route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" }));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -287,7 +291,8 @@ public sealed class InPageSubmissionBrowserTests(
             ColorScheme = width <= 390 ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.NoPreference
         });
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ||
+            route.Request.Url.EndsWith("/api/submission-ticket") ? route.FallbackAsync()
             : route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" }));
         await context.AddInitScriptAsync("""
             sessionStorage.setItem('selectedAthlete', JSON.stringify({Name:'Wait Test Athlete',DisplayName:'Wait Test Athlete',

@@ -924,8 +924,9 @@ button:hover {
         white-space: nowrap;
     }
 
-    #events-root-index .events-board td.event-message .event-message-cell .event-measurement {
-        white-space: nowrap;
+    #events-root-index .event-measurement {
+        display: inline-block;
+        max-width: 100%;
     }
 
 /* modifier so we don't mess with the table board */
@@ -1949,16 +1950,20 @@ html body main.homepage-main .lwc-merch-copy {
     text-align: left;
 }
 
+/* Highlights and Swag share a row on desktop. Keep both card sizes
+   here so they can appear before the shelf decorations load. */
+.lwc-merch-mobile-dots[inert] { visibility: hidden; }
+
 html body main.homepage-main .lwc-merch-grid {
-    gap: var(--lwc-space-3);
+    gap: var(--lwc-space-4, 1rem);
 }
 
 html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) {
     gap: var(--lwc-space-2);
-    padding: 0 0 var(--lwc-space-3);
+    padding: 0 0 var(--lwc-space-3, .75rem);
     overflow: hidden;
     border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md);
+    border-radius: var(--lwc-radius-lg, 12px);
     background: var(--lwc-surface);
     box-shadow: none;
 }
@@ -1975,8 +1980,8 @@ html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) .lwc-
 }
 
 html body main.homepage-main .lwc-merch-item-copy {
-    gap: 0.15rem;
-    padding: 0 var(--lwc-space-2);
+    gap: .4rem;
+    padding: 0 var(--lwc-space-3, .75rem);
 }
 
 html body main.homepage-main .lwc-merch-item-title {
@@ -1988,6 +1993,19 @@ html body main.homepage-main .lwc-merch-item-price {
     color: var(--lwc-muted);
     font-size: var(--lwc-type-xs);
     font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    padding: .1rem .5rem;
+    max-width: 100%;
+    white-space: normal;
+}
+
+/* Line up the price tags beneath names of different lengths. Enlarged
+   digits can use part of the padding on either side of a name. */
+.lwc-merch-grid .lwc-merch-item-copy { flex-grow: 1; }
+html body main.homepage-main .lwc-merch-item .lwc-merch-item-price {
+    margin-top: auto;
+    max-width: calc(100% + 1rem);
+    padding-inline: min(.5rem, 8%);
 }
 
 @media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {

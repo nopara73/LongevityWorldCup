@@ -26,7 +26,9 @@ public sealed class PublicLeaderboardSnapshot
     private readonly Lazy<FilterChoices> _choices;
     internal IReadOnlyDictionary<string, FlagRouteInfo> FlagRoutes => _choices.Value.FlagRoutes;
     private readonly Lazy<IReadOnlyList<LeaderboardSnapshotRow>> _ultimateRows;
+    private readonly Lazy<IReadOnlyDictionary<string, ProfileRanks>> _profileRanks;
     internal IReadOnlyList<LeaderboardSnapshotRow> UltimateRows => _ultimateRows.Value;
+    internal ProfileRanks ProfileRanksFor(string slug) => _profileRanks.Value[slug];
     internal JsonArray ArchivedSource { get; }
     internal ScoredRoster Standings { get; }
     internal IEnumerable<PhenoStatsCalculator.Result> Scores => Standings.Scores.Values;
@@ -69,6 +71,7 @@ public sealed class PublicLeaderboardSnapshot
         // Precision depends on both neighbors, including the athlete immediately
         // outside a preview or podium. Compute it on the complete field once.
         _ultimateRows = new(() => RankedRows(Athletes, "ultimate").AsReadOnly());
+        _profileRanks = new(() => ProfileRanks.Build(Athletes));
 
         // Keep just the catalog's fixed fields. User filters, search and column
         // sorting belong to each selection and never become cache keys.

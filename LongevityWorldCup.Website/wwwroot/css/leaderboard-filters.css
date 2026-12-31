@@ -394,13 +394,33 @@
 
     #athleteLeaderboard .sidebar-rail {
         appearance: none;
-        width: 50px;
+        width: 100%;
         padding: 0;
         border: 0;
         color: inherit;
         font: inherit;
         cursor: pointer;
     }
+
+    #athleteLeaderboard .collapsed-title {
+        padding: 5px 2px;
+        color: var(--lwc-accent);
+        font-size: var(--lwc-type-xs);
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: .055em;
+    }
+
+    #athleteLeaderboard .collapsed-title:has(> span) {
+        white-space: normal;
+        overflow-wrap: normal;
+        word-break: normal;
+        min-inline-size: min-content;
+        max-inline-size: max(0px, var(--leaderboard-table-height) - var(--leaderboard-head-height));
+    }
+
+    /* Isolate each line so WebKit remeasures vertical text when the font grows. */
+    #athleteLeaderboard .collapsed-title > span { display: inline-block; white-space: nowrap; }
 
     #athleteLeaderboard .sidebar-rail:focus-visible {
         outline: 3px solid var(--lwc-accent);

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json.Nodes;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Data.Sqlite;
@@ -290,7 +289,7 @@ public sealed class DiscountSignupReportService : IDisposable
         await RefreshPaymentStatusesAsync(normalizedDiscount, periodStart, periodEnd, ct).ConfigureAwait(false);
 
         var records = GetApplications(normalizedDiscount, periodStart, periodEnd);
-        var report = BuildReport(normalizedDiscount, periodStart, periodEnd, generatedAtUtc, records, _athletes.GetAthletesSnapshot());
+        var report = BuildReport(normalizedDiscount, periodStart, periodEnd, generatedAtUtc, records, _athletes.GetActiveIdentities());
         var recipients = GetReportRecipientEmails(_config.DiscountSignupReportEmailTo);
         ct.ThrowIfCancellationRequested();
 
@@ -346,9 +345,9 @@ public sealed class DiscountSignupReportService : IDisposable
         DateTimeOffset periodEndUtc,
         DateTimeOffset generatedAtUtc,
         IReadOnlyList<DiscountSignupStoredApplication> records,
-        JsonArray athleteSnapshot)
+        IReadOnlyList<ActiveAthleteIdentity> athletes)
     {
-        var acceptedIndex = BuildAcceptedAthleteIndex(athleteSnapshot);
+        var acceptedIndex = BuildAcceptedAthleteIndex(athletes);
         var rows = records
             .OrderBy(r => r.SubmittedAtUtc)
             .ThenBy(r => r.ApplicantName, StringComparer.OrdinalIgnoreCase)
@@ -747,16 +746,16 @@ public sealed class DiscountSignupReportService : IDisposable
         return string.Join(", ", totals.Select(t => $"{t.Currency} {FormatDecimal(t.Amount)}"));
     }
 
-    private static IReadOnlyDictionary<string, string?> BuildAcceptedAthleteIndex(JsonArray athleteSnapshot)
+    private static IReadOnlyDictionary<string, string?> BuildAcceptedAthleteIndex(IReadOnlyList<ActiveAthleteIdentity> athletes)
     {
         var accepted = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var athlete in athleteSnapshot.OfType<JsonObject>())
+        foreach (var athlete in athletes)
         {
-            var slug = TrimToNull(GetString(athlete, "AthleteSlug"));
+            var slug = TrimToNull(athlete.Slug);
             if (slug is null) continue;
             Add("slug:", slug.Replace('-', '_'), slug);
-            Add("name:", GetString(athlete, "Name"), slug);
-            Add("name:", GetString(athlete, "DisplayName"), slug);
+            Add("name:", athlete.Name, slug);
+            Add("name:", athlete.DisplayName, slug);
         }
         return accepted;
 
@@ -778,13 +777,6 @@ public sealed class DiscountSignupReportService : IDisposable
         var display = accepted.GetValueOrDefault("name:" + record.DisplayName?.Trim());
         if (name is not null && display is not null && name != display) return null;
         return name ?? display;
-    }
-
-    private static string? GetString(JsonObject obj, string propertyName)
-    {
-        if (!obj.TryGetPropertyValue(propertyName, out var node))
-            return null;
-        return node is null ? null : node.GetValue<string?>();
     }
 
     private static string NormalizeCurrency(string? value)

@@ -458,7 +458,8 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
         var (context, page) = await OpenAsync(width, height, dark, "/leaderboard?group=flags&search=zzzzqq");
         await using var _ = context;
         var empty = page.Locator(".flag-empty");
-        await Assertions.Expect(empty).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(empty.Locator(":scope > span")).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(empty.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear search");
         var art = empty.Locator(":scope > svg.lwc-empty__art");
         await Assertions.Expect(art).ToHaveCountAsync(1);
         await Assertions.Expect(art).ToHaveAttributeAsync("aria-hidden", "true");
@@ -478,6 +479,11 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
         Assert.Equal("700", result[2]);
         Assert.True(Number(result[3]) <= 2, "The empty card is centred in the board.");
         await ExpectNoHorizontalOverflowAsync(page);
+        await empty.Locator(".show-all-athletes-btn").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#group-flags")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator(".flag-team").First).ToBeVisibleAsync();
     }
 
     [Theory]

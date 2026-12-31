@@ -42,26 +42,41 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await page.WaitForFunctionAsync("selector => document.querySelector(selector)?.classList.contains('show')", resultSelector);
         await page.WaitForFunctionAsync("() => /\\d/.test(document.getElementById('yearsText').textContent)");
 
+        await AssertCenteredResultAsync(page);
         var layout = await page.EvaluateAsync<double[]>(
             """
             selector => {
                 const result = document.querySelector(selector).getBoundingClientRect();
-                const form = document.querySelector('.bioageform').getBoundingClientRect();
                 const label = document.querySelector('#validAgeInput > div:first-child').getBoundingClientRect();
                 const age = document.getElementById('animatedAge').getBoundingClientRect();
                 const years = document.getElementById('yearsText');
                 const yearsBox = years.getBoundingClientRect();
-                return [result.width, form.width, age.top - label.bottom, yearsBox.top - age.bottom,
+                return [age.top - label.bottom, yearsBox.top - age.bottom,
                     yearsBox.width, result.width, parseFloat(getComputedStyle(years).fontWeight)];
             }
             """, resultSelector);
         var scenario = $"{path} {width}x{height}";
-        Assert.True(Math.Abs(layout[0] - layout[1]) <= 2, $"{scenario}: the result card ({layout[0]}px) should match the form card ({layout[1]}px).");
-        Assert.True(layout[2] <= 24, $"{scenario}: the label floats {layout[2]}px above the age.");
-        Assert.True(layout[3] <= 24, $"{scenario}: the reduction floats {layout[3]}px below the age.");
-        Assert.True(layout[4] < layout[5] * 0.8, $"{scenario}: the reduction should be a compact badge, not a full-width line.");
-        Assert.True(layout[6] >= 600, $"{scenario}: the reduction should read as part of the result (weight {layout[6]}).");
+        Assert.True(layout[0] <= 24, $"{scenario}: the label floats {layout[0]}px above the age.");
+        Assert.True(layout[1] <= 24, $"{scenario}: the reduction floats {layout[1]}px below the age.");
+        Assert.True(layout[2] < layout[3] * 0.8, $"{scenario}: the reduction should be a compact badge, not a full-width line.");
+        Assert.True(layout[4] >= 600, $"{scenario}: the reduction should read as part of the result (weight {layout[4]}).");
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    private static async Task AssertCenteredResultAsync(IPage page)
+    {
+        var bounds = await page.EvaluateAsync<double[]>("""
+            () => {
+                const calculator = document.querySelector('form.bioageform');
+                const form = calculator.getBoundingClientRect();
+                const result = document.querySelector('.bioageform.show').getBoundingClientRect();
+                const cap = getComputedStyle(calculator).getPropertyValue('--bioage-card-width').trim();
+                const width = cap.endsWith('px') ? Math.min(form.width, parseFloat(cap)) : form.width;
+                return [result.width - width, (result.left + result.right - form.left - form.right) / 2];
+            }
+            """);
+        Assert.InRange(Math.Abs(bounds[0]), 0, 2);
+        Assert.InRange(Math.Abs(bounds[1]), 0, 1);
     }
 
     [Theory]
@@ -130,11 +145,23 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await context.AddInitScriptAsync("""
             window.__rankGate = new Promise(resolve => window.__releaseRank = resolve);
             window.getSharedAthletes = () => window.__rankGate.then(() => fetch('/api/data/athletes').then(response => response.json()));
+            // Chromium can ignore an opposing wheel gesture until the smooth scroll ends,
+            // even when two consecutive frames report the same rounded position.
+            document.addEventListener('scrollend', () => {
+                if (document.querySelector('[data-bioage-result-rank][aria-busy="true"]')
+                    && scrollY + innerHeight >= document.scrollingElement.scrollHeight - 1)
+                    window.__rankScrollComplete = true;
+            });
             """);
         var page = await context.NewPageAsync();
         await CalculateAsync(page, "/pheno-age");
         await WaitForManagedActionStacksSettledAsync(page);
-        await page.WaitForFunctionAsync("() => { const age = document.querySelector('#animatedAge').getBoundingClientRect(); return age.top >= 0 && age.bottom <= innerHeight; }");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const age = document.querySelector('#animatedAge').getBoundingClientRect();
+                return window.__rankScrollComplete && age.top >= 0 && age.bottom <= innerHeight;
+            }
+            """);
         var initialY = await page.EvaluateAsync<double>("scrollY");
         await page.Mouse.WheelAsync(0, -120);
         await page.WaitForFunctionAsync("y => scrollY < y - 20", initialY);
@@ -178,8 +205,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await FillAndCalculateAsync(page, path);
         await page.WaitForFunctionAsync("() => document.querySelector('[data-bioage-result-rank]')?.getAttribute('aria-busy') === 'false'");
         await page.EvaluateAsync("() => document.fonts.ready");
-        var widths = await page.EvaluateAsync<double[]>("() => [document.querySelector('.bioageform.show').getBoundingClientRect().width, document.querySelector('form.bioageform').getBoundingClientRect().width]");
-        Assert.InRange(Math.Abs(widths[0] - widths[1]), 0, 2);
+        await AssertCenteredResultAsync(page);
         var clipped = await page.EvaluateAsync<string[]>(
             """
             () => {

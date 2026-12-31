@@ -91,6 +91,9 @@ public sealed class HomepageMerchBrowserTests(PlaywrightBrowserFixture browserFi
         if (!mobile && textPercent == 100)
         {
             Assert.True(positions.Max() - positions.Min() <= 1, "The three products should share one row at normal text size.");
+            var prices = await cards.Locator(".lwc-merch-item-price").EvaluateAllAsync<float[]>(
+                "labels => labels.map(label => label.getBoundingClientRect().bottom)");
+            Assert.True(prices.Max() - prices.Min() <= 1, "Prices should line up even when a product name wraps.");
         }
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
     }
@@ -101,11 +104,13 @@ public sealed class HomepageMerchBrowserTests(PlaywrightBrowserFixture browserFi
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
         await context.AddInitScriptAsync("localStorage.setItem('lwcHomepageVisitCount:v1', '3')");
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/js/homepage.js*", async route =>
+        async Task HoldAsync(IRoute route)
         {
             await release.Task;
             await route.ContinueAsync();
-        });
+        }
+        await context.RouteAsync("**/js/homepage.js*", HoldAsync);
+        await context.RouteAsync("**/css/merch-shelf.css*", HoldAsync);
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(390, 850);
         var navigation = page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });

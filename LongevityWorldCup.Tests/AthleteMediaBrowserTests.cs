@@ -533,12 +533,23 @@ public sealed class AthleteMediaBrowserTests(
     {
         await using var context = await ContextAsync(320);
         var page = await context.NewPageAsync();
-        await page.RouteAsync("**/assets/athlete-media.json*", r => r.FulfillAsync(new() { Status = 503 }));
+        const string catalog = "**/assets/athlete-media.json*";
+        await page.RouteAsync(catalog, r => r.FulfillAsync(new() { Status = 503 }));
         await page.GotoAsync("/stories");
         var retry = page.Locator("#am-status button");
         await Assertions.Expect(retry).ToBeVisibleAsync();
-        await page.UnrouteAsync("**/assets/athlete-media.json*");
+        await page.UnrouteAsync(catalog);
+        // A successful response can still be missing the title needed to render a card.
+        await page.RouteAsync(catalog, r => r.FulfillAsync(new()
+        {
+            Json = new[] { new { id = "incomplete", source = "Test", format = "article", kind = "read",
+                credits = new { martin_helstab = "by" }, url = "https://example.org/report" } }
+        }), new() { Times = 1 });
         await retry.ClickAsync();
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        await retry.ClickAsync();
+        await Assertions.Expect(page.Locator(".am-card").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-dialog")).ToHaveCountAsync(1);
         await page.Locator("#am-filters [data-refine]").ClickAsync();
         await page.Locator("#am-refine [data-filter=by]").ClickAsync();
         await page.Locator("#athlete-media input").FillAsync("Klaus Townsend");

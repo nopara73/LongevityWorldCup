@@ -117,6 +117,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         await page.GotoAsync("/events?BADGES=first");
         await Assertions.Expect(page.Locator("tr.main-row.is-linked")).ToHaveAttributeAsync("data-event-id", "first");
         await Assertions.Expect(page.Locator("tr[data-event-id=one] .event-permalink")).ToHaveAttributeAsync("href", "/events?event=one");
+        // The linked row takes focus on the next frame, which can otherwise steal Enter from Share.
+        await Assertions.Expect(first).ToBeFocusedAsync();
 
         // A correction can leave the first award in place after its group is gone.
         await first.Locator("[data-lwc-share]").PressAsync("Enter");
