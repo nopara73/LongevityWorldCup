@@ -54,9 +54,15 @@ public sealed class BestResultRankingBrowserTests(
                 """, new { name, clock });
             Assert.Equal(result.BiologicalAge, values[0], precision: 8);
             Assert.Equal(result.ChronologicalAge, values[1], precision: 8);
+            // The phone dock only keeps search and filters in view.
+            await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
             await page.Locator($"label[for='view-{clock}']").ClickAsync();
             var row = page.Locator($"#athleteLeaderboard tbody tr[data-athlete-name='{name}']");
-            var score = await row.Locator(".age-reduction").InnerTextAsync();
+            // A distant phone row renders its score as it approaches the viewport.
+            await row.ScrollIntoViewIfNeededAsync();
+            var metric = row.Locator(".age-reduction");
+            await Assertions.Expect(metric).ToBeInViewportAsync();
+            var score = await metric.InnerTextAsync();
             var displayed = double.Parse(System.Text.RegularExpressions.Regex.Match(score, @"-?\d+(?:\.\d+)?").Value,
                 System.Globalization.CultureInfo.InvariantCulture);
             Assert.InRange(displayed, result.AgeReduction - 0.051, result.AgeReduction + 0.051);
