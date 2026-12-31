@@ -84,12 +84,13 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
     const restored = window.lwcReadingState?.restored;
     const returnHref = restored?.lwcHomepageFaq?.focus;
-    const position = restored?.lwcHomepagePosition;
+    const standings = restored?.lwcHomeStandings;
+    const position = standings || restored?.lwcHomepagePosition;
     const main = document.querySelector('main');
     if (!main) return;
 
     let target;
-    if (!returnHref) {
+    if (!returnHref && !standings) {
         if (!requestedHash || requestedHash === '#') return;
         // WebKit can revisit the original fragment even after restoring the scroll position.
         if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && position?.hash !== requestedHash) return;
@@ -114,10 +115,17 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
         if (stopped || window.location.hash !== requestedHash) return;
         if (position) window.scrollTo({ top: position.top, behavior: 'instant' });
         else target?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
-        // Rotation can put the restored FAQ or Hall of fame link outside the old viewport.
+        // Follow the original standings link as the results fill in.
+        if (standings && document.activeElement === document.body) {
+            const action = standings.id ? document.getElementById(standings.id)
+                : document.querySelector('header:not([aria-hidden="true"]) .home-standings-link, .site-sticky-header.visible .home-standings-link');
+            action?.focus({ preventScroll: true });
+        }
+        // Rotation can put the restored link outside the old viewport.
         const link = document.activeElement;
-        if (returnHref && link?.getAttribute('href') === returnHref) {
-            link.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        if ((returnHref && link?.getAttribute('href') === returnHref) || (standings?.id && link?.id === standings.id)) {
+            const focusTarget = link.closest('.full-rankings-action') || link;
+            focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         }
     };
 

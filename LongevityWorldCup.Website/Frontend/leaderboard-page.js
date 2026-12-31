@@ -4135,6 +4135,30 @@ function buildLeaderboardNavigationUrl(state, searchQuery = getRuntimeElementByI
     return `${url.pathname}${url.search}${url.hash}`;
 }
 
+// The homepage can display a canonical league or flag address while
+// showing only ten rows. An ordinary click on that same address would
+// replace the history entry, so Back would skip the homepage entirely.
+if (getViewAllAthletesButton()) {
+    const standingsLinks = '#viewAllAthletesBtn, #homeStandings, .home-standings-link';
+    let pressedLink;
+    window.addEventListener('click', event => {
+        pressedLink = null;
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        pressedLink = event.target.closest?.(standingsLinks);
+        if (pressedLink && /^\/(?:league|flag)\//.test(location.pathname)) {
+            writeLeaderboardUrl(getSelectedLeaderboardState(), '', { keepHomepage: true });
+        }
+    });
+    window.lwcReadingState?.capture('lwcHomeStandings', active => {
+        // Taps may leave focus elsewhere. Forward may keep it on the link.
+        const link = pressedLink || active?.closest(standingsLinks);
+        pressedLink = null;
+        if (!link) return null;
+        const box = link.getBoundingClientRect();
+        return box.bottom > 0 && box.top < innerHeight ? { id: link.id, top: window.scrollY } : null;
+    });
+}
+
 function updateFullLeaderboardLink() {
     const viewAll = getViewAllAthletesButton();
     if (!viewAll) return;
@@ -5393,7 +5417,7 @@ function finishLeaderboardFilter(state, { updateUrl, orderingOnly, restoredField
     updateFullLeaderboardLink();
 }
 
-function writeLeaderboardUrl(selectedState, query) {
+function writeLeaderboardUrl(selectedState, query, { keepHomepage = false } = {}) {
     const currentLeaderboardView = selectedState.view;
     const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
     const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
@@ -5421,7 +5445,8 @@ function writeLeaderboardUrl(selectedState, query) {
         ? getCanonicalLeagueSlugForFilter(filters[0])
         : null;
     const routeParams = [...url.searchParams.keys()].filter(key => !['group', 'sort', 'dir', 'then', 'thenDir'].includes(key));
-    const cleanSearch = routeParams.length === 0 || (routeParams.length === 1 && (url.searchParams.has('filters') || url.searchParams.has('view')));
+    const cleanSearch = !keepHomepage && (routeParams.length === 0
+        || (routeParams.length === 1 && (url.searchParams.has('filters') || url.searchParams.has('view'))));
     if (filters.length === 1 && selectedFlagKeys.length === 1 && cleanSearch && currentLeaderboardView === 'ultimate') {
         url.searchParams.delete('filters');
         url.pathname = `/flag/${getFlagRouteSlug(selectedState.flags[0])}`;

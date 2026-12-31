@@ -232,6 +232,13 @@ public sealed class InternalNavigationBrowserTests(
         await Assertions.Expect(page.Locator("input[name='flag'][value='Hungary']")).ToBeCheckedAsync();
         Assert.Equal("/flag/hungary", new Uri(page.Url).AbsolutePath);
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+
+        // The homepage preview and the full board shared the same flag address.
+        await page.GoBackAsync();
+        await WaitForLeaderboardAsync(page);
+        await Assertions.Expect(flag).ToBeFocusedAsync();
+        await Assertions.Expect(flag).ToBeInViewportAsync();
+        await Assertions.Expect(page.Locator("input[name='flag'][value='Hungary']")).ToBeCheckedAsync();
     }
 
     private async Task<IBrowserContext> CreateContextAsync(int width)
