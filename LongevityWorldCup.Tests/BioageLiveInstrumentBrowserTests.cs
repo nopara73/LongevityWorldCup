@@ -552,9 +552,10 @@ public sealed class BioageLiveInstrumentBrowserTests(
         await using var context = await NewContextAsync(reduce, 390, 844);
         var page = await context.NewPageAsync();
         await OpenPanelAsync(page, clock);
-        // Start from a visible field so focus scrolling is finished before the edit.
         await page.Locator("#glucose").ClickAsync();
         await Assertions.Expect(page.Locator(".bioage-live-readout--shown")).ToBeVisibleAsync();
+        // The readout can appear while the focus scroll is still settling.
+        await WaitForFiniteAnimationsAsync(page);
         var old = await page.Locator("#animatedAge").InnerTextAsync();
         var scroll = await page.EvaluateAsync<double>("scrollY");
         await page.Locator("#glucose").FillAsync("8");
