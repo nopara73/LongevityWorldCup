@@ -433,8 +433,12 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(read).ToHaveAttributeAsync("aria-pressed", "true");
         await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync($"1 of {total} viewed · 2 new");
         await Assertions.Expect(page.Locator(".am-ring .am-unread")).ToHaveCountAsync(2);
+        // A reload rebuilds both the filtered collection and the button it returns to.
+        await page.ReloadAsync();
+        await Assertions.Expect(read).ToHaveAttributeAsync("aria-pressed", "true");
         await page.Locator(".am-shelf [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-ring")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
     }
 

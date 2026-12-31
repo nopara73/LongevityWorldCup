@@ -2584,14 +2584,27 @@ function ensureAthleteModalDeferredSections() {
     modalContent.appendChild(template.content.cloneNode(true));
 }
 
-// Fetch the catalog only after a visitor opens a profile. A slow response
-// must never decorate a different athlete after paging or closing.
+// Only an open profile needs the catalog. Back or reload can already name
+// the collection, so its assets can arrive alongside the athlete directory.
+let restoringStories;
+if (initialServerDialog?.hasAttribute('data-server-rendered-profile') &&
+    normalizeAthleteSlugForLookup(history.state?.mediaView?.owner) === initialServerDialog.dataset.athleteSlug) {
+    restoringStories = import(leaderboardPageAssets.media).then(async media => {
+        // An older cached module can still load its catalog with the roster.
+        await media.loadProfileCatalog?.(leaderboardPageAssets);
+        return media;
+    });
+    restoringStories.catch(() => {}); // Report the error when the ring is requested.
+}
+
 let removeStoryRing;
 async function attachStoryRing(athletes, slug, requestId) {
     const profile = athletes[0]?.playComparison;
     if (profile && !profile.media) return;
     try {
-        const media = await import(leaderboardPageAssets.media);
+        const pending = restoringStories ?? import(leaderboardPageAssets.media);
+        restoringStories = null;
+        const media = await pending;
         const stories = await media.loadStories(leaderboardPageAssets, athletes, profile?.media);
         if (requestId !== currentAthleteModalRequestId) return;
         removeStoryRing = media.mountProfile(modal, stories, slug);
@@ -2604,7 +2617,10 @@ function clearStoryRing() {
     removeStoryRing?.();
     removeStoryRing = null;
 }
-modal.addEventListener('athlete-dialog-closing', clearStoryRing);
+modal.addEventListener('athlete-dialog-closing', () => {
+    restoringStories = null;
+    clearStoryRing();
+});
 
 function resetModalForLoading(athleteSlug, allowPaging = false) {
     clearStoryRing();

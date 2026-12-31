@@ -80,7 +80,11 @@ function loadStyle(url: string) {
             stylesheet = undefined;
             reject(new Error('Media stylesheet unavailable'));
         };
-        document.head.append(link);
+        // A stylesheet discovered while parsing can hold up later profile
+        // scripts. Keep the page usable even if the reader's CSS stalls.
+        const attach = () => document.head.append(link);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
+        else attach();
     });
 }
 
@@ -107,14 +111,19 @@ async function readCatalog(url: string, force = false): Promise<RecordEntry[]> {
     return records;
 }
 
-export async function loadStories(assets: DOMStringMap, roster: Athlete[],
-    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
+export async function loadProfileCatalog(assets: DOMStringMap, embedded?: RecordEntry[]) {
     if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    const source = profile?.stories ?? (catalog ??= readCatalog(assets.catalog!).catch(error => {
+    const source = embedded ?? (catalog ??= readCatalog(assets.catalog!).catch(error => {
         catalog = undefined;
         throw error;
     }));
     const [records] = await Promise.all([source, stylesheet]);
+    return records;
+}
+
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
+    const records = await loadProfileCatalog(assets, profile?.stories);
     return creditStories(records, profile ? roster.concat(profile.contributors) : roster);
 }
 
@@ -465,7 +474,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         dialog.replaceChildren();
         state = undefined;
     }
-    // Back from a guest can rebuild the page. Give the dialog its original opener again.
+    // A history traversal or reload can rebuild the page without its original focus.
     function restoreOpener(view: View) {
         const opener = list.findIndex(story => story.id === view.openerId);
         const selector = profile ? '.am-ring'
@@ -527,7 +536,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         title.id = item ? 'am-story-title' : 'am-dialog-title';
         dialog.setAttribute('aria-labelledby',title.id);
         if (!wasOpen) {
-            if (next.credit && !next.direct) restoreOpener(next);
+            if (!next.direct && (profile || next.credit)) restoreOpener(next);
             dialog.showModal();
         }
         let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
