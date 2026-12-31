@@ -51,7 +51,11 @@ public sealed class HomepageHighlightsBrowserTests(
                     if (row.classList.contains('day-repeat') !== repeated) problems.push('incorrect day group');
                     const time = row.querySelector('time[datetime]');
                     if (!time?.textContent.trim() || !time.getAttribute('aria-label')) problems.push('missing accessible date');
-                    if (time && !repeated && !time.getClientRects().length) problems.push('first date is hidden');
+                    if (time && !repeated) {
+                        const date = time.getBoundingClientRect();
+                        const message = row.querySelector('.event-message-cell').getBoundingClientRect();
+                        if (!date.width || date.bottom > message.top + 1) problems.push('date missing above the first headline');
+                    }
                     if (time && getComputedStyle(time).opacity !== (repeated ? '0' : '1')) problems.push('incorrect day visibility');
                     previousDay = row.dataset.day;
                 }

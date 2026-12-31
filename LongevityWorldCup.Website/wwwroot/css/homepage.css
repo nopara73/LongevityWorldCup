@@ -1438,8 +1438,8 @@ main > .main-container .leaderboard {
     }
 }
 
-@media (max-width: 420px) {
-    /* On phones the date shares the headline column. A portrait spans
+@media screen {
+    /* Give the first headline of the day its local date. A portrait spans
        both lines, so the timeline still lines up across days. */
     #events-root-index .events-board table:has(.main-row) {
         &, & > thead, & > thead > tr, & > thead th, & > tbody {
@@ -1451,6 +1451,7 @@ main > .main-container .leaderboard {
         }
 
         & tr.main-row {
+            position: relative;
             display: grid;
             grid-template-columns: var(--event-avatar-column) minmax(0, 1fr);
             align-items: center;
@@ -1464,10 +1465,20 @@ main > .main-container .leaderboard {
             grid-area: 2 / 2;
         }
 
-        & tr.day-start td.col-date:not(:empty) {
-            display: block;
+        & td.col-date {
             grid-area: 1 / 2;
             width: auto;
+        }
+
+        /* Repeated stamps belong to their rows but need no extra line. */
+        & tr:not(.day-start) td.col-date {
+            height: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        & tr.day-start td.col-date:not(:empty) {
+            display: block;
             padding: 0.5rem var(--feed-pad-x) 0.1rem 0;
             line-height: normal;
             text-align: left;
@@ -1475,12 +1486,24 @@ main > .main-container .leaderboard {
             font-weight: 500;
         }
 
+        /* Center the disclosure on the whole row, including its date. */
         & tr.day-start .event-message-cell {
+            position: static;
             padding-top: 0;
             min-height: 0;
         }
-    }
 
+        & tr.day-start .custom-event-expander {
+            right: var(--event-avatar-inset);
+        }
+
+        & tr.day-start:has(.custom-event-expander) td.col-date {
+            padding-right: calc(var(--event-avatar-inset) + 44px);
+        }
+    }
+}
+
+@media (max-width: 420px) {
     /* WebKit splits the space after the portrait between automatic columns.
        A zero-width date column still takes half the row there. */
     #events-root-index .events-board col.events-col-date {

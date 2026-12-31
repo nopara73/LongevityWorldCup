@@ -266,6 +266,8 @@ public sealed class HomepageLandingBrowserTests(
     public async Task Highlights_RefitWhenTheirLayoutInputsChangeWithoutAWindowResize(string change, bool repeat)
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        // A changing mix of short and long headlines can fit the same row count at both text sizes.
+        await RouteAnnouncementsAsync(context);
         if (repeat)
             await context.AddInitScriptAsync("localStorage.setItem('lwcHomepageVisitCount:v1', '4')");
         var page = await context.NewPageAsync();
@@ -317,16 +319,7 @@ public sealed class HomepageLandingBrowserTests(
     public async Task Highlights_RefittingRetainsAnExpandedAnnouncementAndItsKeyboardFocus()
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var events = Enumerable.Range(0, 12).Select(index => new
-        {
-            Id = $"announcement-{index}", Type = 6, Relevance = 10,
-            OccurredAt = new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc).AddDays(-index),
-            Text = $"Season announcement {index}\n\nThe complete announcement. [Read the rules](https://longevityworldcup.com/ruleset)"
-        });
-        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
-        }));
+        await RouteAnnouncementsAsync(context);
         await context.AddInitScriptAsync("""
             document.addEventListener('DOMContentLoaded', () => {
                 const board = document.querySelector('#events-root-index #events-root');
@@ -434,6 +427,20 @@ public sealed class HomepageLandingBrowserTests(
             """);
         await page.WaitForFunctionAsync("() => window.highlightRefitComplete");
         Assert.True(await page.EvaluateAsync<bool>("window.highlightRefitStable"), "A layout refit must not detach decoded icons or replay feed animations.");
+    }
+
+    private static Task RouteAnnouncementsAsync(IBrowserContext context)
+    {
+        var events = Enumerable.Range(0, 12).Select(index => new
+        {
+            Id = $"announcement-{index}", Type = 6, Relevance = 10,
+            OccurredAt = new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc).AddDays(-index),
+            Text = $"Season announcement {index}\n\nThe complete announcement. [Read the rules](https://longevityworldcup.com/ruleset)"
+        });
+        return context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
+        }));
     }
 
     private static Task FitInitialHighlightsAsync(IPage page) =>
