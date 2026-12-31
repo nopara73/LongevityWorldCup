@@ -26,8 +26,8 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
         {
             SubmissionKind.Application => (
                 "Your Longevity World Cup application was received",
-                "We'll review your Longevity World Cup application, which usually takes a day or two.",
-                "We'll email you after the review."),
+                "Application received",
+                "We'll review it and email you in 1–2 days."),
             SubmissionKind.ResultUpload => (
                 "Your Longevity World Cup result upload was received",
                 "We received your Longevity World Cup result upload and proof.",
@@ -55,8 +55,18 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
             else if (!string.IsNullOrWhiteSpace(checkoutLink))
             {
                 var url = checkoutLink.Trim();
-                text.AppendLine().AppendLine("If you haven't paid yet, complete your payment here:").AppendLine(url);
-                html.Action("complete your payment here", url, before: "If you haven't paid yet,");
+                if (kind == SubmissionKind.Application)
+                {
+                    const string action = "Complete payment";
+                    const string note = "Already paid? You're all set.";
+                    text.AppendLine().AppendLine(action).AppendLine(url).AppendLine(note);
+                    html.Action(action, url, caption: note);
+                }
+                else
+                {
+                    text.AppendLine().AppendLine("If you haven't paid yet, complete your payment here:").AppendLine(url);
+                    html.Action("complete your payment here", url, before: "If you haven't paid yet,");
+                }
             }
         }
 
@@ -68,12 +78,6 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
                     $"Use {TransactionalEmail.Code(ProMerchCouponCode)} at checkout in the " +
                     $"{TransactionalEmail.Link(ProMerchStoreUrl, "Longevity World Cup merch store")}. The code doesn’t expire.") +
                 TransactionalEmail.PanelParagraph("Thanks to Klaus Townsend for making this possible!", muted: true));
-        }
-
-        if (labId is not null)
-        {
-            text.AppendLine().AppendLine($"Lab ID: {labId}");
-            html.Meta($"Lab ID: {labId}");
         }
 
         const string closing = "Questions, concerns, or signs of aging? Reply to this email.";
@@ -89,6 +93,14 @@ internal sealed record SubmissionConfirmationEmail(string Subject, string Text, 
             $"Want to hang out with other longevity athletes? Join the {TransactionalEmail.Whole("#longevity-world-cup")} room on the " +
             $"{TransactionalEmail.Link(slack, "TumbleBit Slack")}!";
 
-        return new(subject, text.ToString(), html.Closing(closing, linkedSlackInvitation).Render());
+        html.Closing(closing, linkedSlackInvitation);
+        if (labId is not null)
+        {
+            var reference = $"Lab ID: {labId}";
+            text.AppendLine(reference);
+            html.FooterText(reference);
+        }
+
+        return new(subject, text.ToString(), html.Render());
     }
 }

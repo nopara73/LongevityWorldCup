@@ -955,7 +955,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.Contains("If you haven't paid yet, complete your payment here:", body);
         Assert.DoesNotContain("Your payment link is unavailable.", body);
-        Assert.DoesNotContain("application, which usually takes a day or two", body);
+        Assert.DoesNotContain("Application received", body);
     }
 
     [Fact]
@@ -984,7 +984,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("Questions, concerns, or signs of aging? Reply to this email.", body);
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.DoesNotContain("result upload and proof", body);
-        Assert.DoesNotContain("application, which usually takes a day or two", body);
+        Assert.DoesNotContain("Application received", body);
         Assert.DoesNotContain("Your payment link is unavailable.", body);
     }
 
@@ -996,7 +996,9 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
 
         Assert.NotNull(body);
         Assert.Contains("Hey Applicant Ada,", body);
-        Assert.Contains("application, which usually takes a day or two", body);
+        Assert.Contains("Application received", body);
+        Assert.Contains("We'll review it and email you in 1–2 days.", body);
+        Assert.DoesNotContain("Already paid?", body);
         Assert.Contains("Questions, concerns, or signs of aging? Reply to this email.", body);
         Assert.Contains("https://slack.example.test/invite", body);
         Assert.DoesNotContain("result upload and proof", body);
@@ -1009,9 +1011,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             "Applicant Ada", SubmissionKind.Application, paymentUnavailable: true).Text;
 
         Assert.NotNull(body);
-        Assert.Contains("application, which usually takes a day or two", body);
+        Assert.Contains("Application received", body);
         Assert.Contains("Your payment link is unavailable. We'll email you the next step.", body);
-        Assert.DoesNotContain("complete your payment here", body);
+        Assert.DoesNotContain("Complete payment", body);
+        Assert.DoesNotContain("Already paid?", body);
     }
 
     [Fact]
