@@ -1,9 +1,11 @@
 /* Full leaderboard only. The condensed headings also work with reduced motion. */
 main[data-leaderboard-page="full"] #athleteLeaderboard{
     position:relative;
-    /* The floating preview lives outside the board. Keep the site's header
-       height change from restyling every result when it comes into view. */
+    /* Only the page, header and floating preview use these dimensions.
+       Keep their changes from restyling every row. */
     --site-visible-sticky-height:initial;
+    --sidebar-body-width:initial;
+    --locked-body-width:initial;
 }
 
 /* The board has just one return action. */
