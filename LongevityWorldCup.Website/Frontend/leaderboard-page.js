@@ -5970,25 +5970,34 @@ function installRankingIndicator() {
     ink.hidden = true;
     tabs.append(ink);
     let previous = null;
+    let frame = 0;
     function place() {
+        frame = 0;
         const label = tabs.querySelector('input:checked + .view-badge');
         // Improvement rankings have no tab. A docked toolbar can also hide the entire strip.
-        if (!label?.offsetWidth) {
+        const width = label?.offsetWidth;
+        if (!width) {
             ink.hidden = true;
             previous = null;
             return;
         }
+        const left = label.offsetLeft;
+        const top = label.offsetTop + label.offsetHeight - 3;
         ink.classList.toggle('is-gliding', !!previous && previous !== label);
-        ink.style.width = label.offsetWidth + 'px';
-        ink.style.transform = `translate(${label.offsetLeft}px, ${label.offsetTop + label.offsetHeight - 3}px)`;
+        ink.style.width = width + 'px';
+        ink.style.transform = `translate(${left}px, ${top}px)`;
         ink.hidden = false;
         previous = label;
     }
 
-    const resize = new ResizeObserver(place);
+    // Measuring tabs inside ResizeObserver can trigger a second layout as
+    // distant rows enter the viewport. Share the next frame with tab changes.
+    const refresh = () => {
+        if (!frame) frame = requestAnimationFrame(place);
+    };
+    const resize = new ResizeObserver(refresh);
     resize.observe(tabs);
     tabs.querySelectorAll('.view-badge').forEach(label => resize.observe(label));
-    const refresh = () => requestAnimationFrame(place);
     window.addEventListener('pageshow', refresh);
     return refresh;
 }
