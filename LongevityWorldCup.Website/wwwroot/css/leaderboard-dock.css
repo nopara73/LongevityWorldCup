@@ -66,7 +66,7 @@ main[data-leaderboard-page="full"] #athleteLeaderboard :where(.flag-section-head
    Let the label scroll with the rows and release its reserved space. */
 @media screen and (max-height: 560px) {
     .flag-leaderboard:has(.flag-team :focus-visible) .flag-section-heading { position: static; }
-    main[data-leaderboard-page="full"] #athleteLeaderboard .flag-section-heading ~ .flag-team :is(a, summary) {
+    main[data-leaderboard-page="full"] #athleteLeaderboard .flag-leaderboard:has(.flag-team :focus-visible) .flag-section-heading ~ .flag-team :is(a, summary) {
         scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + 8px);
     }
 }

@@ -86,12 +86,16 @@ public sealed class TabsAndAccordionsBrowserTests(PlaywrightBrowserFixture brows
 
         var team = page.Locator(".flag-team:visible").Nth(6);
         var summary = team.Locator("summary");
+        var first = team.Locator(".flag-athlete-link").First;
+        // Open from the bottom edge, with the whole roster below the fold.
+        await summary.EvaluateAsync("s => s.scrollIntoView({ block: 'end', behavior: 'instant' })");
         await summary.PressAsync("Enter");
+        await Assertions.Expect(first).ToBeInViewportAsync(new() { Ratio = 0.99f });
         await ResizeAndCheckFocusAsync(page, summary, newWidth, width == newWidth ? 370 : 530);
         if (width == 390)
             await ResizeAndCheckFocusAsync(page, summary, 1240, 515);
         await page.Keyboard.PressAsync("Tab");
-        await ResizeAndCheckFocusAsync(page, team.Locator(".flag-athlete-link").First, newWidth, 340);
+        await ResizeAndCheckFocusAsync(page, first, newWidth, 340);
     }
 
     [Fact]
