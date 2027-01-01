@@ -151,6 +151,71 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     }
 }
 
+/* Starting over for the next person: a quiet control at the end of the band
+   while there is something to empty, then the way back. Its glyph ends on the
+   sheet's content edge, a track gap after the segments. */
+.bioageform:has(.bioage-start-over) {
+    --bioage-start-over-glyph: 22.5px;
+    --bioage-start-over-reach: calc(var(--bioage-start-over-glyph) + var(--lwc-space-2, 0.5rem));
+}
+
+.bioageform .lwc-wizard-nav:has(> .bioage-start-over) {
+    position: relative;
+}
+
+.bioageform .lwc-wizard-nav:has(> .bioage-start-over:not([hidden])) {
+    padding-right: calc(var(--bioage-pad-x) + var(--bioage-start-over-reach));
+}
+
+.bioageform .bioage-start-over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: calc(var(--bioage-pad-x) - (44px - var(--bioage-start-over-glyph)) / 2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lwc-radius-sm, 4px);
+    background: transparent;
+    box-shadow: none;
+    color: var(--lwc-muted, #526373);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    animation: bioage-start-over-in var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease) both;
+}
+
+.bioageform .bioage-start-over[hidden] {
+    display: none;
+}
+
+@keyframes bioage-start-over-in {
+    from { opacity: 0; transform: scale(0.8); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .bioageform .bioage-start-over:hover {
+        color: var(--lwc-ink, #17212b);
+    }
+}
+
+.bioageform .bioage-start-over:focus-visible {
+    outline: 3px solid var(--lwc-accent-bright, #19c3d1);
+    outline-offset: -4px;
+    box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bioageform .bioage-start-over {
+        animation: none;
+    }
+}
+
     .bioageform label {
         display: block;
         margin-top: 1rem;

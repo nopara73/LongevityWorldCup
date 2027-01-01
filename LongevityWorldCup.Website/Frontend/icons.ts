@@ -99,6 +99,7 @@ interface Window {
         rss: [p("M5 5a14 14 0 0 1 14 14"), p("M5 11a8 8 0 0 1 8 8"), dot(5.5, 18.5)],
         hashtag: [p("M9.5 4l-2 16"), p("M16.5 4l-2 16"), p("M4.5 9h15"), p("M4 15h15")],
         trash: [p("M4 7h16"), p("M9.5 7V5h5v2"), p("M6 7l1 12.5h10L18 7")],
+        eraser: [p("M10.8 20.4 4.2 13.8 11.8 6.2l6.6 6.6z"), p("M8 10l6.6 6.6"), p("M10.8 20.4h8.7")],
         store: [p("M4 9.5L5.5 4.5h13L20 9.5"), p("M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"), p("M5.5 12.5V20h13v-7.5"), p("M10 20v-4.5h4V20")],
         "book-open": [p("M12 6.5C10 5 7.5 4.5 3.5 4.8v13.5c4-.3 6.5.2 8.5 1.7 2-1.5 4.5-2 8.5-1.7V4.8c-4-.3-6.5.2-8.5 1.7z"), p("M12 6.5V20")],
         scale: [p("M12 4v16"), p("M8 20h8"), p("M5 7h14"), p("M5 7l-2.5 6h5z"), p("M19 7l-2.5 6h5z"), p("M2.5 13a2.5 2.5 0 0 0 5 0"), p("M16.5 13a2.5 2.5 0 0 0 5 0")],
@@ -137,7 +138,7 @@ interface Window {
         "right-to-bracket": "sign-in", "sign-in-alt": "sign-in",
         "file-lines": "file-lines", "file-alt": "file-lines", "file-pdf": "file-lines",
         "chart-line": "chart-line", clock: "clock", bolt: "bolt", rss: "rss", hashtag: "hashtag",
-        trash: "trash", "trash-can": "trash",
+        trash: "trash", "trash-can": "trash", eraser: "eraser",
         store: "store", "book-open": "book-open", "balance-scale": "scale", "scale-balanced": "scale",
         podcast: "podcast", microphone: "podcast", flag: "flag", trophy: "trophy",
     };

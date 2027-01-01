@@ -228,6 +228,11 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
         }
         & .lwc-wizard-nav > div { min-height: 32px; height: 100%; }
         &:has(#lwc-step-2.lwc-step--active) .lwc-wizard-nav { padding-right: 240px; }
+        /* The start-over control takes the band's end; the count steps in beside it. */
+        & .lwc-wizard-nav:has(> .bioage-start-over:not([hidden])) { padding-right: calc(var(--sheet-gap) + var(--bioage-start-over-reach)); }
+        &:has(#lwc-step-2.lwc-step--active) .lwc-wizard-nav:has(> .bioage-start-over:not([hidden])) { padding-right: calc(240px + var(--bioage-start-over-reach)); }
+        & .bioage-start-over { right: calc(var(--sheet-gap) - (44px - var(--bioage-start-over-glyph)) / 2); }
+        &:has(.bioage-start-over:not([hidden])) #lwc-step-2 .bioage-biomarker-progress { right: var(--bioage-start-over-reach); }
 
         &:has(#lwc-step-1.lwc-step--active) { max-width: 840px; }
         & #lwc-step-1.lwc-step--active {
