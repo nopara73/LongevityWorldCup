@@ -835,6 +835,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.Locator("#lmxNotes .is-active [data-discussion-reply][data-advice-root-id]").ClickAsync();
         await page.Locator("#lmxNotes [data-discussion-draft] textarea").FillAsync("One more detail for the conversation.");
         await page.Locator("#lmxNotes [data-reply-submit]").ClickAsync();
+        // The story text is unchanged during the refresh. The reply editor closes once the new version is applied.
+        await Assertions.Expect(page.Locator("#lmxNotes [data-discussion-draft]")).ToHaveCountAsync(0);
         await Assertions.Expect(storyEditor.Locator("textarea")).ToHaveValueAsync("An unfinished clarification that must survive the handoff.");
         await storyEditor.Locator("[type=submit]").ClickAsync();
         await saveStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
