@@ -6,6 +6,7 @@ interface InitialViewApi {
     reload(): void;
     cameFrom(path: string | null): boolean;
     run(initialize: () => void | Promise<void>): Promise<void>;
+    keepsPlace(): boolean;
 }
 
 interface Window {
@@ -16,6 +17,81 @@ interface Window {
     const documentRoot = document.documentElement;
     let deadline = 0;
     let recoveryObserver: MutationObserver | null = null;
+
+    // A phone reloads a page it put away, and a return from another page can
+    // reload it too. The task is still hidden while its draft comes back, so
+    // the browser finds no room to restore the place. Put the visitor back at
+    // the field they left, when the restored task shows it again, unless they
+    // have already moved on. A different step opens at its top, as before.
+    interface Place { readonly id: string; readonly offset: number }
+    const placeKey = 'lwc-initial-view-place:' + location.pathname + location.search;
+    const arrival = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+    let returnTo: Place | null = arrival === 'reload' || arrival === 'back_forward' ? readPlace() : null;
+    let keptPlace = false;
+    function readPlace(): Place | null {
+        try {
+            const place = JSON.parse(sessionStorage.getItem(placeKey) || 'null') as Partial<Place> | null;
+            return typeof place?.id === 'string' && Number.isFinite(place.offset) ? place as Place : null;
+        } catch { return null; }
+    }
+    function placeAnchor(): HTMLElement | null {
+        const active = document.activeElement;
+        const onScreen = (element: Element): boolean => {
+            const rect = element.getBoundingClientRect();
+            return rect.bottom > 0 && rect.top < window.innerHeight;
+        };
+        if (active instanceof HTMLElement && active.id && active.closest('.initial-view-main') && onScreen(active)) return active;
+        // Otherwise the named element nearest mid-screen, not a whole section.
+        let nearest: HTMLElement | null = null;
+        let distance = Infinity;
+        for (const element of document.querySelectorAll<HTMLElement>('.initial-view-main [id]')) {
+            const rect = element.getBoundingClientRect();
+            if (!rect.height || rect.height > window.innerHeight || !onScreen(element)) continue;
+            const offCentre = Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
+            if (offCentre < distance) [nearest, distance] = [element, offCentre];
+        }
+        return nearest;
+    }
+    function savePlace(): void {
+        const anchor = window.scrollY > 0 ? placeAnchor() : null;
+        try {
+            if (anchor) sessionStorage.setItem(placeKey, JSON.stringify({ id: anchor.id, offset: Math.round(anchor.getBoundingClientRect().top) }));
+            else sessionStorage.removeItem(placeKey);
+        } catch { /* Storage is optional. */ }
+    }
+    window.addEventListener('pagehide', savePlace);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') savePlace();
+    });
+    let placeFrame = 0;
+    function releasePlace(): void {
+        returnTo = null;
+        window.cancelAnimationFrame(placeFrame);
+        placeFrame = 0;
+    }
+    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+        window.addEventListener(type, releasePlace, { capture: true, once: true, passive: true });
+    }
+    function restorePlace(): void {
+        const place = returnTo;
+        returnTo = null;
+        const anchor = place ? document.getElementById(place.id) : null;
+        if (!place || !anchor?.getClientRects().length) return;
+        keptPlace = true;
+        // The docked bar's room and late icon glyphs still move the field after
+        // the reveal. Hold it at its height until they settle, or until the
+        // visitor takes over.
+        const start = performance.now();
+        let fontsReady = false;
+        document.fonts?.ready.then(() => { fontsReady = true; }, () => { fontsReady = true; });
+        const keep = (): void => {
+            const drift = anchor.getBoundingClientRect().top - place.offset;
+            if (Math.abs(drift) >= 1) window.scrollBy({ top: drift, left: 0, behavior: 'instant' });
+            const elapsed = performance.now() - start;
+            placeFrame = elapsed < 1000 || (!fontsReady && elapsed < 4000) ? window.requestAnimationFrame(keep) : 0;
+        };
+        keep();
+    }
 
     function hold(): void {
         window.clearTimeout(deadline);
@@ -46,6 +122,8 @@ interface Window {
             view.querySelector('.initial-view-recovery')?.remove();
         });
         window.LwcFlowActionDock?.refreshNow?.();
+        // After the dock has taken its place, before anything is painted.
+        restorePlace();
     }
 
     function reload(): void {
@@ -123,5 +201,8 @@ interface Window {
         return url === location.origin + path;
     }
 
-    window.LwcInitialView = { prepare, complete, hold, fail, reload, cameFrom, run };
+    // Shared flow scripts discard a restored position; not one put back here.
+    const keepsPlace = (): boolean => keptPlace || returnTo !== null;
+
+    window.LwcInitialView = { prepare, complete, hold, fail, reload, cameFrom, run, keepsPlace };
 })();
