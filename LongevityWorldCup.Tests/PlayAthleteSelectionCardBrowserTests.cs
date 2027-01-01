@@ -125,12 +125,16 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
         Assert.Equal(1, await status.CountAsync());
         if (doubleStatusText)
             await status.EvaluateAsync("el => el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 2 + 'px'");
-        var empty = await page.EvaluateAsync<int[]>(actions);
+        // A miss keeps the layout of the search it interrupts.
+        await input.FillAsync("a");
+        await Assertions.Expect(page.Locator(".autocomplete-items [role=option]").First).ToBeVisibleAsync();
+        await WaitForFiniteAnimationsAsync(page);
+        var searching = await page.EvaluateAsync<int[]>(actions);
         await input.FillAsync("zzzz no matching athlete zzzz");
         await Assertions.Expect(page.Locator("#playAthleteError")).ToHaveTextAsync("No matching athlete.");
         await WaitForFiniteAnimationsAsync(page);
         var noMatch = await page.EvaluateAsync<int[]>(actions);
-        Assert.Equal(empty[..^1], noMatch[..^1]);
+        Assert.Equal(searching[..^1], noMatch[..^1]);
         Assert.True(noMatch[^1] == 1, $"{width}x{height}: the status should sit above the actions.");
         await input.FillAsync("");
         Assert.Equal(1, await status.CountAsync());
