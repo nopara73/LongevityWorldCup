@@ -138,6 +138,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             cell(biological ? "lb-peek-age is-bio" : "lb-peek-age", value));
     }
 
+    // Wait for the row to choose a size or recover a failed thumbnail.
+    // The visitor may have moved to another athlete by then.
+    function showLoadedPortrait(event: Event): void {
+        const source = event.currentTarget;
+        if (!(source instanceof HTMLImageElement) || !peekRow?.contains(source)) return;
+        const picture = peek.querySelector<HTMLImageElement>(".lb-peek-top > img");
+        if (picture) picture.src = source.currentSrc || source.src;
+    }
+
     function fillPeek(row: HTMLTableRowElement): boolean {
         const name = row.dataset["athleteName"] || "";
         const rowLink = row.querySelector<HTMLAnchorElement>("a.athlete-name[href]");
@@ -184,9 +193,12 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             hidePeek();
             row.querySelector<HTMLAnchorElement>("a.athlete-name")?.click();
         });
-        if (photo) {
+        if (portrait && photo) {
             const picture = document.createElement("img");
-            picture.src = photo;
+            picture.dataset["lwcImageRole"] = "athlete";
+            picture.dataset["displayName"] = displayName;
+            if (portrait.complete) picture.src = photo;
+            else portrait.addEventListener("load", showLoadedPortrait, { once: true });
             picture.alt = "";
             top.append(picture);
         }
