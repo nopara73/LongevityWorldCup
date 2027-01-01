@@ -9229,6 +9229,251 @@ paperMedia.addEventListener?.('change', event => {
     else if (!paperTables.length) startPaper();
 });
 
+// Copied results land as a table, in both halves of the clipboard. Result rows
+// copy as paper prints them: a row for each result with its unit, and a column
+// for each test any of them has, oldest first. Board rows copy as rank, name
+// and score under the board's own column names. A selection inside one cell,
+// or one that leaves the table, copies as the browser copies it.
+const copiedDecimalMark = (() => {
+    try {
+        return new Intl.NumberFormat(navigator.language).formatToParts(1.5).find(part => part.type === 'decimal')?.value === ',' ? ',' : '.';
+    } catch {
+        return '.';
+    }
+})();
+
+// Digits exactly as the screen writes them, with the decimal mark a spreadsheet
+// in the visitor's language reads; a limit such as "<1" stays as it is. Names
+// come from people: a spreadsheet reads a cell that starts with "=", "+", "-"
+// or "@" as a formula.
+function copiedCell(text, kind = 'text') {
+    const shown = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (kind === 'number') {
+        const plain = shown.replace('−', '-').replace(/^\+/, '');
+        return { text: plain.replace('.', copiedDecimalMark), exact: /^-?\d+(?:\.\d+)?$/.test(plain) ? plain : null };
+    }
+    if (kind === 'date') return { text: shown, day: shown };
+    return { text: /^[=+\-@]/.test(shown) ? "'" + shown : shown };
+}
+
+// The HTML half also carries each figure's exact value, so a spreadsheet set to
+// another decimal mark than the visitor's language still reads the number and
+// the date: LibreOffice from sdval, Excel from x:num.
+function copiedHtmlCell(cell, tag) {
+    const exact = cell.exact != null ? ` sdval="${cell.exact}" sdnum="1033;" x:num="${cell.exact}"`
+        : cell.day ? ` sdval="${(Date.parse(cell.day) - Date.UTC(1899, 11, 30)) / 864e5}" sdnum="1033;1033;YYYY-MM-DD"` : '';
+    return `<${tag}${exact}>${escapeHtml(cell.text)}</${tag}>`;
+}
+
+function writeCopiedTable(event, rows) {
+    const plain = rows.map(row => row.map(({ text }) => text.startsWith('"') ? `"${text.replace(/"/g, '""')}"` : text).join('\t'));
+    const html = rows.map((row, index) => `<tr>${row.map(cell => copiedHtmlCell(cell, index ? 'td' : 'th')).join('')}</tr>`);
+    event.clipboardData.setData('text/plain', plain.join('\n') + '\n');
+    event.clipboardData.setData('text/html', `<table>${html.join('')}</table>`);
+    event.preventDefault();
+}
+
+// The cell of this table a node is in, past any table nested in that cell.
+function copiedTableCell(node, table) {
+    let cell = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('td, th');
+    while (cell && cell.closest('table') !== table) cell = cell.parentElement?.closest('td, th');
+    return cell ?? null;
+}
+
+// A row counts when the selection takes in some of its text, not only its edge.
+function selectionTakesRow(range, row) {
+    if (!range.intersectsNode(row)) return false;
+    const starts = row.contains(range.startContainer);
+    const ends = row.contains(range.endContainer);
+    if (!starts && !ends) return true;
+    const part = document.createRange();
+    part.selectNodeContents(row);
+    if (starts) part.setStart(range.startContainer, range.startOffset);
+    if (ends) part.setEnd(range.endContainer, range.endOffset);
+    return part.toString().trim() !== '';
+}
+
+function copiedTableRows(table, rowSelector) {
+    const selection = window.getSelection();
+    if (!table || !selection?.rangeCount || selection.isCollapsed) return null;
+    const ranges = [];
+    const cells = new Set();
+    for (let index = 0; index < selection.rangeCount; index++) {
+        const range = selection.getRangeAt(index);
+        if (range.collapsed) continue;
+        for (const node of [range.startContainer, range.endContainer]) {
+            if (!table.contains(node)) return null;
+            cells.add(copiedTableCell(node, table));
+        }
+        ranges.push(range);
+    }
+    if (!ranges.length || (cells.size === 1 && !cells.has(null))) return null;
+    const rows = [...table.querySelectorAll(rowSelector)]
+        .filter(row => ranges.some(range => selectionTakesRow(range, row)) && row.getClientRects().length);
+    return rows.length ? rows : null;
+}
+
+function copiedResult(history, summary) {
+    return {
+        measure: getResultSeries(history, summary.dataset.measure),
+        name: summary.querySelector('th button')?.firstChild?.textContent || summary.dataset.measure,
+        unit: summary.querySelector('th .biomarker-history-unit')?.textContent
+    };
+}
+
+function copyResultTable(event) {
+    const section = getRuntimeElementById('athlete-biomarkers');
+    const history = section?._biomarkerHistory;
+    const table = section?.querySelector('.biomarker-overview-table');
+    if (!history?.labels.length || !table || section.closest('.guess-mode, .is-loading, .has-load-error, [inert]')) return false;
+    let results;
+    let tests = history.labels.map((date, index) => index);
+    // Dated rows of one open result copy as its row, for the tests selected.
+    const start = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).startContainer : null;
+    const ledger = (start?.nodeType === Node.ELEMENT_NODE ? start : start?.parentElement)?.closest('.biomarker-history-table');
+    const dated = ledger && table.contains(ledger) ? copiedTableRows(ledger, ':scope > tbody > tr') : null;
+    if (dated) {
+        const summary = ledger.closest('tr.result-detail-row')?.previousElementSibling;
+        if (!summary?.matches('tr.result-summary[data-measure]')) return false;
+        results = [copiedResult(history, summary)];
+        // The history starts at the first measurement and keeps every later test.
+        const first = results[0].measure.values.findIndex(isBiomarkerHistoryValue);
+        tests = dated.map(row => first + row.sectionRowIndex);
+    } else {
+        const rows = copiedTableRows(table, 'tr.result-summary[data-measure], tr.result-detail-row');
+        if (!rows) return false;
+        // An open result's dated readings belong to its own row.
+        const summaries = [...new Set(rows.map(row => row.matches('.result-detail-row') ? row.previousElementSibling : row))]
+            .filter(row => row?.matches('tr.result-summary[data-measure]'));
+        if (!summaries.length) return false;
+        results = summaries.map(summary => copiedResult(history, summary));
+    }
+    tests = tests.filter(index => results.some(({ measure }) => isBiomarkerHistoryValue(measure.values[index])));
+    if (!tests.length) return false;
+    const head = [copiedCell(table.tHead?.rows[0]?.cells[0]?.textContent), copiedCell(''), ...tests.map(index => copiedCell(history.labels[index], 'date'))];
+    const body = results.map(({ measure, name, unit }) => [copiedCell(name), copiedCell(unit), ...tests.map(index =>
+        copiedCell(isBiomarkerHistoryValue(measure.values[index]) ? formatResultValue(measure, index, history.labels[index]) : '', 'number'))]);
+    writeCopiedTable(event, [head, ...body]);
+    return true;
+}
+
+function copyStandingsTable(event) {
+    const table = runtimeRoot.querySelector('#athleteLeaderboard > table');
+    const rows = copiedTableRows(table, ':scope > tbody > tr[data-athlete-name]');
+    if (!rows) return false;
+    const heading = header => {
+        const label = header?.querySelector('.order-heading-label')?.textContent.trim() || '';
+        const unit = header?.querySelector('.order-heading small')?.textContent.trim();
+        return unit ? `${label} (${unit})` : label;
+    };
+    const chosen = [...table.tHead.querySelectorAll('th.leaderboard-order-column[data-order-key]')];
+    const scores = rows.map(row => /^([+\-−]?\d+(?:\.\d+)?)\s*(.*)$/.exec(row.querySelector('.age-reduction')?.textContent.trim() || ''));
+    const unit = scores.find(score => score?.[2])?.[2];
+    const metric = heading(table.tHead.querySelector('th[data-order-key="metric"]'));
+    const head = [heading(table.tHead.querySelector('th[data-order-key="rank"]')), heading(table.tHead.querySelector('th[data-order-key="name"]')),
+        unit ? `${metric} (${unit})` : metric, ...chosen.map(heading)].map(text => copiedCell(text));
+    const body = rows.map((row, index) => [
+        copiedCell(row.querySelector('.rank')?.textContent, 'number'),
+        copiedCell(row.querySelector('.athlete-name-content')?.textContent || row.dataset.athleteName),
+        copiedCell(scores[index]?.[1], 'number'),
+        ...chosen.map(header => {
+            const cell = row.querySelector(`td.leaderboard-order-value[data-order-key="${CSS.escape(header.dataset.orderKey)}"]`);
+            const text = cell?.querySelector('.order-missing') ? '' : cell?.textContent.trim() || '';
+            return copiedCell(text, /^[+\-−]?\d+(?:\.\d+)?$/.test(text) ? 'number' : 'text');
+        })
+    ]);
+    writeCopiedTable(event, [head, ...body]);
+    return true;
+}
+
+document.addEventListener('copy', event => {
+    if (event.defaultPrevented || !event.clipboardData) return;
+    if (!copyResultTable(event)) copyStandingsTable(event);
+});
+
+// Each board row is its name's link, so a press anywhere opens the profile and
+// a drag carries the link away. A mouse drag across the rows selects their text
+// instead, as in any table, and the page scrolls on near an edge as it would.
+(function selectStandingsByDragging() {
+    const table = runtimeRoot.querySelector('#athleteLeaderboard > table');
+    if (!table) return;
+    const rowLink = target => target instanceof Element && table.tBodies[0]?.contains(target)
+        ? target.closest('a.athlete-name, a.athlete-profile-link') : null;
+    let press = null;
+    let frame = 0;
+    let dragged = false;
+    function caretAt(x, y) {
+        // Under the stretched link: the rank, name or score the pointer is on.
+        table.classList.add('is-selecting-rows');
+        const caret = document.caretPositionFromPoint?.(x, y);
+        const range = caret ? null : document.caretRangeFromPoint?.(x, y);
+        table.classList.remove('is-selecting-rows');
+        if (caret?.offsetNode) return { node: caret.offsetNode, offset: caret.offset };
+        return range ? { node: range.startContainer, offset: range.startOffset } : null;
+    }
+    function extend() {
+        frame = 0;
+        if (!press?.anchor) return;
+        const focus = caretAt(press.x, press.y);
+        if (focus) window.getSelection().setBaseAndExtent(press.anchor.node, press.anchor.offset, focus.node, focus.offset);
+        const edge = 48;
+        const top = Math.max(0, table.tHead?.getBoundingClientRect().bottom ?? 0);
+        const step = press.y < top + edge ? Math.max(-24, (press.y - top - edge) / 2)
+            : press.y > innerHeight - edge ? Math.min(24, (press.y - innerHeight + edge) / 2) : 0;
+        if (step) {
+            window.scrollBy({ top: step, behavior: 'instant' });
+            frame = requestAnimationFrame(extend);
+        }
+    }
+    function release() {
+        if (press?.anchor) {
+            dragged = true;
+            setTimeout(() => { dragged = false; });
+        }
+        press = null;
+        cancelAnimationFrame(frame);
+        frame = 0;
+    }
+    table.addEventListener('pointerdown', event => {
+        press = null;
+        dragged = false;
+        if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+            || !rowLink(event.target)) return;
+        press = { startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, anchor: null };
+    });
+    document.addEventListener('pointermove', event => {
+        if (!press || event.pointerType !== 'mouse') return;
+        if (!(event.buttons & 1)) {
+            release();
+            return;
+        }
+        press.x = event.clientX;
+        press.y = event.clientY;
+        if (!press.anchor) {
+            if (Math.hypot(press.x - press.startX, press.y - press.startY) < 5) return;
+            press.anchor = caretAt(press.startX, press.startY);
+            if (!press.anchor) {
+                press = null;
+                return;
+            }
+        }
+        if (!frame) frame = requestAnimationFrame(extend);
+    });
+    document.addEventListener('pointerup', release);
+    document.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    table.addEventListener('dragstart', event => {
+        if (press && rowLink(event.target)) event.preventDefault();
+    });
+    // The release after a drag is not a press on the row it ends on.
+    table.addEventListener('click', event => {
+        if (!dragged || !event.detail) return;
+        dragged = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }, true);
+})();
+
 function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);
     const points = [];
