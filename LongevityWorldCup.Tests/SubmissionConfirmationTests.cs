@@ -865,6 +865,62 @@ public sealed class SubmissionConfirmationTests
         Assert.Null(f.Store.Get($"labs:{entry.Id}:application")!.Message);
     }
 
+    [Theory]
+    [InlineData("2026-12-31", false, false, 100)]
+    [InlineData("2026-12-31", true, false, 100)]
+    [InlineData("2027-01-01", false, false, 10)]
+    [InlineData("2027-01-01", true, false, 10)]
+    [InlineData("2027-01-01", false, true, 0)]
+    public async Task BortzFeesFollowTheDrawOnTheInvoice(string date, bool upload, bool update, int amount)
+    {
+        using var f = new Fixture();
+        f.Clock.Advance(SeasonFinalizerService.ClosesAtUtc.AddDays(-8) - f.Clock.GetUtcNow());
+        var applicant = Applicant(update ? "result" : "application", "paid");
+        var panel = ApplicationPaymentPolicyTests.CompleteBortzBiomarkers();
+        panel.Date = date;
+        applicant.PaymentOffer = new() { OfferType = "pro", AmountUsd = 100, Source = "join-game" };
+        var store = new LabSubmissionStore(f.Database, f.Clock, f.Config, f.Store);
+        var labs = new LabsController(store, f.Clock, new ApplicationPaymentStore(f.Database), f.Provider, f.Config,
+            new MutableAthleteSnapshot([]), Microsoft.Extensions.Logging.Abstractions.NullLogger<LabsController>.Instance);
+        if (upload)
+        {
+            applicant.LabToken = new string('b', 64);
+            Assert.IsType<OkObjectResult>(labs.Submit(new(applicant.LabToken, "bortz", applicant.DateOfBirth!,
+                date, applicant.AccountEmail!, applicant.ProofPics!, applicant.PaymentOffer), default));
+            applicant.SubmissionId = Assert.Single(store.Pending()).ApplicationId;
+            applicant.Biomarkers = null;
+            applicant.ProofPics = null;
+            applicant.DateOfBirth = null;
+        }
+        else
+        {
+            applicant.Biomarkers = [panel];
+            applicant.ChronoBortzDifference = "-2";
+        }
+
+        var response = Assert.IsType<ApplicationSubmissionResponse>(Assert.IsType<OkObjectResult>(
+            await f.Controller(labs: store).Application(applicant, default)).Value);
+        Assert.Equal(amount > 0, response.PaymentRequired);
+        Assert.Equal(amount == 0 ? 0 : 1, f.Provider.CreateCalls);
+        Assert.Equal((decimal)amount, f.Provider.Amount);
+        Assert.Equal(amount == 0 ? null : amount == 10 ? "amateur" : "pro", applicant.PaymentOffer?.OfferType);
+        if (upload)
+        {
+            var entry = Assert.Single(store.Pending());
+            var review = new LabProcessorCommand.Review(panel, Applicant("application", "paid").ProofPics!, true);
+            var preview = JsonSerializer.SerializeToElement(LabProcessorCommand.Run(new("preview-result", entry.Id, review), store));
+            Assert.Equal(JsonValueKind.Number, preview.GetProperty("preview").GetProperty("bortzAge").ValueKind);
+            LabProcessorCommand.Run(new("send-approved", entry.Id, review, preview.GetProperty("approval").GetString()), store);
+            using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(f.Store.Get($"labs:{entry.Id}:result")!.Message!));
+            using var message = MimeMessage.Load(bytes);
+            var key = message.TextBody!.Split("/lab-result#")[1][..64];
+            var result = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await labs.Result(new(key), default)).Value);
+            Assert.Equal(amount == 100 ? "bortz" : "pheno", result.GetProperty("rankClock").GetString());
+            Assert.Equal(JsonValueKind.Number, result.GetProperty("bortzAge").ValueKind);
+            Assert.Equal(amount, result.GetProperty("amount").GetDecimal());
+        }
+    }
+
     private static ApplicantData Applicant(string kind, string payment)
     {
         using var image = new Image<Rgb24>(32, 32);
@@ -944,7 +1000,7 @@ public sealed class SubmissionConfirmationTests
     }
 
     private sealed class FixtureController(Fixture f, bool archive, LabSubmissionStore? labs) : ApplicationController(f.Environment,
-        f.Log, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider, labs: labs)
+        f.Log, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider, labs: labs, clock: f.Clock)
     {
         public string? AuditBody;
         public string? AttachmentName;
@@ -994,10 +1050,12 @@ public sealed class SubmissionConfirmationTests
     private sealed class FakeProvider : IBtcpayInvoiceClient
     {
         public int CreateCalls;
+        public decimal Amount;
         public bool Unavailable;
         public Task<BtcpayInvoiceCreateResult> CreateInvoiceAsync(Config config, BtcpayInvoiceCreateRequest request, CancellationToken ct = default)
         {
             CreateCalls++;
+            Amount = request.Amount;
             return Task.FromResult(Unavailable ? new BtcpayInvoiceCreateResult(false, null, null, "offline")
                 : new BtcpayInvoiceCreateResult(true, "https://pay.example.test/i/fixture", "fixture-invoice", null));
         }

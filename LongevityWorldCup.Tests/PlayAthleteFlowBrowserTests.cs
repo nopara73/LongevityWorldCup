@@ -417,6 +417,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             Assert.Equal(80, paymentOffer.RootElement.GetProperty("amountUsd").GetDouble());
         }
 
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
         await page.GotoAsync("/bortz-age?update=1", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#lwc-step-2')?.classList.contains('lwc-step--visible')");
 
@@ -425,7 +426,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         await page.GotoAsync("/bortz-age?update=1&upgrade=1", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#lwc-step-2')?.classList.contains('lwc-step--visible')");
         Assert.True(await page.EvaluateAsync<bool>(
-            "() => storeBortzResultForNextStep({ Biomarkers: [] }, -4.2, -3.1)"));
+            "() => storeBortzResultForNextStep({ Biomarkers: [{Date: '2026-12-31'}] }, -4.2, -3.1)"));
 
         var rebuiltOffer = await page.EvaluateAsync<string?>("() => sessionStorage.getItem('pendingPaymentOffer')");
         Assert.NotNull(rebuiltOffer);
@@ -435,6 +436,9 @@ public sealed class PlayAthleteFlowBrowserTests(
             Assert.Equal(80, paymentOffer.RootElement.GetProperty("amountUsd").GetDouble());
         }
 
+        Assert.True(await page.EvaluateAsync<bool>(
+            "() => storeBortzResultForNextStep({ Biomarkers: [{Date: '2027-01-01'}] }, -4.2, -3.1)"));
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('pendingPaymentOffer')"));
         Assert.Empty(errors);
     }
 
@@ -484,7 +488,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         await ExpectActionStackDockedInViewportAsync(page, ".play-join-actions");
         Assert.Equal("/join", new Uri(page.Url).AbsolutePath);
         Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = "Start amateur" }).IsVisibleAsync());
-        Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = "Go pro" }).IsVisibleAsync());
+        Assert.True(await page.Locator("#joinMobileGoProButton").IsVisibleAsync());
         Assert.True(await page.GetByRole(AriaRole.Link, new() { Name = "Try our longevitymaxxing lifestyle challenge instead" }).IsVisibleAsync());
 
         await page.GoBackAsync();

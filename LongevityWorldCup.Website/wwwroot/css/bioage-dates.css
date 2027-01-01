@@ -378,7 +378,7 @@ html:not([data-pending-season-stamp]) .season-stamp[data-state="pending"] { disp
 .season-stamp[data-state="counts"] { border-color: var(--lwc-accent, #00bcd4); }
 .season-stamp[data-state="misses"] { color: var(--lwc-muted, #526373); }
 .season-stamp[data-state="misses"] .season-stamp-badge { filter: grayscale(1); opacity: 0.55; }
-.season-stamp[data-state="misses"]::after {
+.season-stamp--rank[data-state="misses"]::after {
     content: "";
     position: absolute;
     left: 0.25rem;
@@ -395,6 +395,21 @@ html:not([data-pending-season-stamp]) .season-stamp[data-state="pending"] { disp
     grid-area: 2 / 1;
     justify-self: center;
     align-self: center;
+    padding-inline: 0.6rem;
+    min-height: calc(1.95rem + 2px);
+    gap: 0.45rem;
+    border-radius: 0.6rem;
+    letter-spacing: normal;
+    font-size: 0.8rem;
+}
+.season-stamp--field .season-stamp-badge {
+    display: none;
+}
+.season-price {
+    color: var(--lwc-accent);
+    font-size: 1rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
 }
 .bioage-update .season-stamp--field {
     grid-area: 1 / 1;

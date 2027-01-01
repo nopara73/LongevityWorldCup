@@ -1170,6 +1170,10 @@ window.biomarkerTestDay = function (value) {
     return day;
 };
 
+// Ranking uses the report's calendar year. The submission deadline only affects new entries.
+const bortzSeasonYear = document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]')?.content;
+window.isBortzSeasonDay = day => !bortzSeasonYear || !!day?.startsWith(bortzSeasonYear + '-');
+
 // Helper function to calculate age from date of birth at a specific date
 window.calculateAgeAtDate = function (birthDate, atDate) {
     if (!(birthDate instanceof Date)) throw new Error("Invalid input: birthDate must be a Date object");

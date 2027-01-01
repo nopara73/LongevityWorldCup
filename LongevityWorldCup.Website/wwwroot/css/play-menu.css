@@ -2912,6 +2912,38 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     color: var(--lwc-success, #1f7a38);
 }
 
+.join-testing-closed {
+    color: var(--lwc-muted);
+}
+
+.join-testing-closed i {
+    font-size: 0.82em;
+}
+
+.join-results-open {
+    display: block;
+    font-size: 0.92em;
+    color: var(--lwc-accent);
+    text-wrap: pretty;
+}
+
+.join-results-open span {
+    white-space: nowrap;
+}
+
+.play-dashboard-panel .pro-season-notice {
+    max-width: calc(100% - 2 * var(--play-card-pad, 1rem));
+    margin-bottom: var(--play-card-pad, 1rem);
+}
+
+.play-dashboard-panel .pro-season-notice strong {
+    display: block;
+}
+
+.play-hub-main [data-pro-phase="closed"] :is(.play-join-ribbon-slot, .pro-perk, .play-join-tagline) {
+    display: none;
+}
+
 .play-hub-main .play-join-card #joinProEntryPrice .pro-new-price {
     font-weight: inherit;
 }

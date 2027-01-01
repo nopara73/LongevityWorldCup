@@ -159,7 +159,8 @@ declare global {
     }
 
     function isCompleteBortzBiomarkerSet(set: unknown): set is BortzBiomarkerSet {
-        return isCompletePhenoBiomarkerSet(set) && hasFiniteProperties(set, extraKeys);
+        return isCompletePhenoBiomarkerSet(set) && hasFiniteProperties(set, extraKeys) &&
+            window.isBortzSeasonDay(window.biomarkerTestDay(set.Date));
     }
 
     function ageAtLabDate(dob: Date, day: string): number {

@@ -63,7 +63,7 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
         if (originals is not null && (originals.Count != lab.PageCount || lab.Panel is not null))
             throw new InvalidOperationException("Invalid private lab attachment.");
         var application = lab.Application;
-        var track = lab.Pro ? "Pro" : "Amateur";
+        var track = lab.IsProEntry(now) ? "Pro" : lab.IsBortz ? "All-time · bortz" : "Amateur";
         var subject = application is null ? $"[LWC26] Labs received · {track} · {lab.Id[..8]}"
             : SmtpApplicationPaymentEmailSender.BuildSubject(application.Data.Name);
         var notice = application is null ? "received" : archive is null ? "pending" : "application";
@@ -125,7 +125,7 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
     private static string Audit(LabSubmission lab, LabApplication application, string? filename)
     {
         var data = application.Data;
-        var differences = lab.Panel is null ? default : SubmittedAgeDifferenceCalculator.Calculate(lab.Birth, [lab.Panel], true, lab.Pro);
+        var differences = lab.Panel is null ? default : SubmittedAgeDifferenceCalculator.Calculate(lab.Birth, [lab.Panel], true, lab.IsBortz);
         return ApplicationController.BuildApplicationAuditEmailBody(data, lab.Email, data.PersonalLink,
             application.FolderKey, filename, [], application.PaymentDue,
             differences.PhenoDifference?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),

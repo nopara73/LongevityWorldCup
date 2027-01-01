@@ -32,7 +32,8 @@ namespace LongevityWorldCup.Website.Controllers
         DiscountSignupReportService? discountSignupReports = null,
         SiteStatisticsService? statistics = null,
         IAthleteSnapshotProvider? athleteSnapshots = null,
-        LabSubmissionStore? labs = null) : ControllerBase
+        LabSubmissionStore? labs = null,
+        TimeProvider? clock = null) : ControllerBase
     {
         private readonly IWebHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         private readonly ILogger<ApplicationController> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -446,7 +447,8 @@ namespace LongevityWorldCup.Website.Controllers
                     kind,
                     existingAthleteFields,
                     existingAthlete?.Snapshot,
-                    lab?.Pro);
+                    (clock ?? TimeProvider.System).GetUtcNow(),
+                    lab);
                 if (!paymentDecision.Success)
                 {
                     return await BadRequestWithStatsAsync(
@@ -605,7 +607,7 @@ namespace LongevityWorldCup.Website.Controllers
                     applicantData.PersonalLink = correctedPersonalLink;
                     applicantData.DisplayName = trimmedDisplayName;
                     var application = new LabApplication(folderKey, paymentDueText, applicantData, requestFingerprint);
-                    if (!labs!.Apply(lab.Id, application, profileImage!))
+                    if (!labs!.Apply(lab, application, profileImage!))
                         return Conflict("This lab application has already been submitted.");
                 }
                 else

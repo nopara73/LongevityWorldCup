@@ -13,10 +13,11 @@ export function isProofObject(value: unknown): value is object {
 window.isAthletePro = function (athlete: unknown): boolean {
     if (!isProofObject(athlete)) return false;
     const biomarkers = Reflect.get(athlete, 'Biomarkers');
-    return (Array.isArray(biomarkers) && biomarkers.some((entry: unknown) =>
-        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))))
-        || ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
-            .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
+    const panels = Array.isArray(biomarkers) ? biomarkers.filter((entry: unknown) =>
+        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))) : [];
+    if (panels.length) return panels.some(panel => window.isBortzSeasonDay(window.biomarkerTestDay(panel.Date)));
+    return ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
+        .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
 };
 
 export function hasFiniteBiomarkerValue(value: unknown): boolean {

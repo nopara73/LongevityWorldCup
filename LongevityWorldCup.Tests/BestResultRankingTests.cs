@@ -54,6 +54,26 @@ public sealed class BestResultRankingTests
     }
 
     [Fact]
+    public void JanuaryDrawKeepsBothAgesButOnlyRanksInAllTimeCompetition()
+    {
+        var january = RedemptionArcTests.Panel("2027-01-01T00:00:00+13:00", 0);
+        var roster = new JsonArray(
+            RedemptionArcTests.Athlete("new", january),
+            RedemptionArcTests.Athlete("existing", RedemptionArcTests.Panel("2026-12-31", 1),
+                january.DeepClone().AsObject()));
+        var snapshot = new PublicLeaderboardSnapshot(roster, new DateTime(2027, 1, 2));
+        var standings = snapshot.Standings;
+        var entrant = standings.Scores["new"];
+        Assert.NotNull(entrant.LowestBortzAge);
+        Assert.Null(entrant.BortzRankResult);
+        Assert.Equal(2027, entrant.PhenoRankResult!.DateUtc.Year);
+        Assert.Equal(2026, standings.Scores["existing"].BortzRankResult!.DateUtc.Year);
+        Assert.Equal(2027, standings.Scores["existing"].PhenoRankResult!.DateUtc.Year);
+        Assert.Equal("Amateur", snapshot.UltimateRows.Single(r => r.Slug == "new").Track);
+        Assert.Equal("existing", Assert.Single(snapshot.Select("/league/bortz", QueryCollection.Empty).Snapshot.Rows).Slug);
+    }
+
+    [Fact]
     public void IncompleteAndInvalidPanelsDoNotReplaceRankingResults()
     {
         var valid = RedemptionArcTests.Panel("2026-01-01", 0);

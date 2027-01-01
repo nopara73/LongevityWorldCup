@@ -82,7 +82,7 @@ internal sealed class ScoredRoster
                 ["LowestPhenoAge"] = scores.LowestPhenoAge,
                 ["AgeDifference"] = scores.AgeDifference
             };
-            if (scores.LowestBortzAge.HasValue)
+            if (candidate.HasBortz && scores.LowestBortzAge.HasValue)
                 row["LowestBortzAge"] = scores.LowestBortzAge;
             if (stats.PhenoAgeDiffFromBaseline.HasValue)
                 row["PhenoAgeDiffFromBaseline"] = Rounded(stats.PhenoAgeDiffFromBaseline);

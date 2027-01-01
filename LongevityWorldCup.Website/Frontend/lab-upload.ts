@@ -182,11 +182,14 @@
         error.textContent = '';
         const field = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         try {
-            const offer = JSON.parse(LabEntry.read('pendingPaymentOffer') || 'null');
+            const drawDate = field('blood-draw-date');
+            const offer = document.body.dataset.clock === 'bortz'
+                ? window.LwcBioageFlow.bortzPaymentOffer(drawDate)
+                : JSON.parse(LabEntry.read('pendingPaymentOffer') || 'null');
             await LabEntry.submit({
                 clock: document.body.dataset.clock,
                 dateOfBirth: { year: Number(field('dob-year')), month: Number(field('dob-month')) || 12, day: Number(field('dob-day')) || 31 },
-                drawDate: field('blood-draw-date'), accountEmail: email.value.trim(), proofPics: pages(),
+                drawDate, accountEmail: email.value.trim(), proofPics: pages(),
                 paymentOffer: offer && window.applyPaymentAdjustmentsToPaymentOffer ? window.applyPaymentAdjustmentsToPaymentOffer(offer) : offer,
                 freePass: window.getFreePassValue?.(), discount: window.getDiscountValue?.()
             });

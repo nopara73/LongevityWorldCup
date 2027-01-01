@@ -1,3 +1,36 @@
+.pro-season-notice {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: fit-content;
+    max-width: calc(100% - 2rem);
+    margin: 0 auto 1rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 0.75rem;
+    background: color-mix(in srgb, var(--lwc-accent) 9%, var(--lwc-surface));
+    color: var(--lwc-ink);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.pro-season-notice > i {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    color: var(--lwc-accent);
+    background: var(--lwc-surface);
+}
+
+.pro-season-notice strong {
+    display: inline-block;
+    margin-right: 0.35rem;
+}
+
 .flow-action-stack {
     width: min(100%, 408px);
     max-width: 408px;

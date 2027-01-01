@@ -61,8 +61,10 @@ public sealed class ApplyJourneyBrowserTests(
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("fake.athlete@longevityworldcup.com");
     }
 
-    [Fact]
-    public async Task LabUpload_ContinuesToApplyWithoutRepeatingProofOrEmail()
+    [Theory]
+    [InlineData("pheno", "2026-09-01")]
+    [InlineData("bortz", "2027-01-01")]
+    public async Task LabUpload_ContinuesToApplyWithoutRepeatingProofOrEmail(string clock, string drawDate)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -78,7 +80,7 @@ public sealed class ApplyJourneyBrowserTests(
         }));
         await page.RouteAsync("**/api/labs/resume", route => route.FulfillAsync(new()
         {
-            Json = new { applicationId = id, email, clock = "pheno", draft = new { stage = 1 }, version = 0 }
+            Json = new { applicationId = id, email, clock, draft = new { stage = 1 }, version = 0 }
         }));
         await page.RouteAsync("**/api/labs/progress", route => route.FulfillAsync(new() { Json = new { version = 1 } }));
         await page.RouteAsync("**/api/application/submission-report", route => route.FulfillAsync(new() { Status = 204 }));
@@ -87,8 +89,11 @@ public sealed class ApplyJourneyBrowserTests(
             Json = new { success = true, paymentRequired = false }
         }));
 
-        await page.GotoAsync("/pheno-age");
-        await FillBioageStepOneAsync(page, "2026-09-01");
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
+        await page.GotoAsync($"/{clock}-age");
+        if (clock == "bortz")
+            await page.EvaluateAsync("sessionStorage.setItem('pendingPaymentOffer', JSON.stringify({ source:'join-game', offerType:'pro', amountUsd:100, currency:'USD' }))");
+        await FillBioageStepOneAsync(page, drawDate);
         await page.Locator("#wbc").FillAsync("6.5");
         await page.Locator("#uploadLabs").ClickAsync();
         var files = ProofReviewWorkspaceBrowserTests.CreatePages(3);
@@ -106,7 +111,14 @@ public sealed class ApplyJourneyBrowserTests(
         var intake = await page.RunAndWaitForRequestAsync(() => page.Locator(".lab-submit").ClickAsync(), "**/api/labs/submit");
         using var upload = JsonDocument.Parse(intake.PostData!);
         Assert.Equal(3, upload.RootElement.GetProperty("proofPics").GetArrayLength());
-        Assert.Equal("2026-09-01", upload.RootElement.GetProperty("drawDate").GetString());
+        Assert.Equal(drawDate, upload.RootElement.GetProperty("drawDate").GetString());
+        Assert.Equal(clock, upload.RootElement.GetProperty("clock").GetString());
+        if (clock == "bortz")
+        {
+            var offer = upload.RootElement.GetProperty("paymentOffer");
+            Assert.Equal("amateur", offer.GetProperty("offerType").GetString());
+            Assert.Equal(10, offer.GetProperty("amountUsd").GetDecimal());
+        }
         Assert.Equal(email, upload.RootElement.GetProperty("accountEmail").GetString());
 
         await page.WaitForSelectorAsync("#name:visible");

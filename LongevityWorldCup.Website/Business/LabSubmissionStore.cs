@@ -21,7 +21,10 @@ internal sealed record LabSubmission(
     int PageCount, DateTimeOffset ReceivedAt, LabDraft Draft, LabOffer Offer, int Version = 0,
     LabApplication? Application = null, BiomarkerData? Panel = null, bool ResultInWelcome = false)
 {
-    [JsonIgnore] public bool Pro => Clock == "bortz";
+    [JsonIgnore] public bool IsBortz => Clock == "bortz";
+    internal bool IsProEntry(DateTimeOffset now) => IsBortz && (Application?.Data.PaymentOffer is { } offer
+        ? offer.OfferType == "pro"
+        : SeasonFinalizerService.CanEnterPro(DrawDate, now));
     [JsonIgnore] public DateTime BirthDate => new(Birth.Year, Birth.Month, Birth.Day, 0, 0, 0, DateTimeKind.Utc);
     [JsonIgnore] public double AgeAtDraw => AthleteBirthDate.AgeAt(BirthDate, DateTime.ParseExact(DrawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture));
 
@@ -252,11 +255,13 @@ public sealed class LabSubmissionStore
             return entry with { Draft = draft, Version = version + 1 };
         });
 
-    internal bool Apply(string id, LabApplication application, ApplicationImage portrait) =>
-        Change(id, (entry, tx) =>
+    internal bool Apply(LabSubmission expected, LabApplication application, ApplicationImage portrait) =>
+        Change(expected.Id, (entry, tx) =>
         {
             if (entry.Application is not null)
                 return entry.Application.Fingerprint == application.Fingerprint ? entry : null;
+            // A concurrent review may have corrected the day used for pricing.
+            if (entry.DrawDate != expected.DrawDate) return null;
             PutImage(tx, entry.Id, 0, portrait);
             return entry with
             {

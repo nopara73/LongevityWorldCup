@@ -1437,13 +1437,14 @@ function renderDashboardActions(
     return ready.then(() => {
         const isDemoPro = Boolean(options.demoPro);
         const isPro = isDemoPro || (window.isAthletePro ? window.isAthletePro(athlete) : false);
+        const canUpdateBoth = isPro || !!document.querySelector('[data-pro-phase="closed"]');
         const goProDiscountResult = !isPro && typeof window.proDiscounts?.buildDiscountBreakdown === "function"
             ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
             : null;
         const freePass = !isPro && window.hasFreePass?.();
         // Back and reopen usually keep the same commands. Recheck the offer,
         // excluding the full athlete record repeated in each badge component.
-        const key = JSON.stringify([athlete?.Name, isPro, freePass, goProDiscountResult?.finalPriceUsd,
+        const key = JSON.stringify([athlete?.Name, canUpdateBoth, freePass, goProDiscountResult?.finalPriceUsd,
             goProDiscountResult?.components?.map(({ athlete: _, ...component }) => component)]);
         if (dynamicActions.childElementCount && dashboardCommandKeys.get(dynamicActions) === key) return;
 
@@ -1454,7 +1455,7 @@ function renderDashboardActions(
             () => clearPendingPaymentOffer()
         );
 
-        if (isPro) {
+        if (canUpdateBoth) {
             const phenoButton = createDashboardButton(
                 "<span class=\"dashboard-action-label flow-action__label\">Update Pheno&nbsp;Age</span><i class=\"fas fa-rocket\" aria-hidden=\"true\"></i>",
                 "option-button grey flow-action flow-action--secondary",

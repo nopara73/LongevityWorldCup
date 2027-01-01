@@ -101,16 +101,19 @@ internal static class LabProcessorCommand
         pages = null;
         result = default;
         var panel = request.Panel;
-        var markers = entry.Pro ? BiomarkerPanelRequirements.Bortz : BiomarkerPanelRequirements.Pheno;
+        var markers = entry.IsBortz ? BiomarkerPanelRequirements.Bortz : BiomarkerPanelRequirements.Pheno;
         if (!request.ProofChecked || (request.SubmittedDrawDate ?? panel.Date) != entry.DrawDate ||
-            !LabSubmission.TryDrawDate(entry.Birth, panel.Date, entry.ReceivedAt, out var draw) ||
-            (entry.Pro && draw.Year != SeasonFinalizerService.SeasonYear) ||
+            !LabSubmission.TryDrawDate(entry.Birth, panel.Date, entry.ReceivedAt, out _) ||
             markers.Any(m => m.Read(panel) is not double n || !double.IsFinite(n) || n < 0) ||
-            (!entry.Pro && BiomarkerPanelRequirements.Bortz.Except(markers).Any(m => m.Read(panel) is not null)) ||
+            (!entry.IsBortz && BiomarkerPanelRequirements.Bortz.Except(markers).Any(m => m.Read(panel) is not null)) ||
             BiomarkerDraws.HasExcessDifferentials(panel))
             return "Check the proof, collection date and all required biomarkers.";
-        result = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [panel], true, entry.Pro);
-        if (result.PhenoDifference is null || (entry.Pro && result.BortzDifference is null))
+        if (entry.IsBortz && panel.Date != entry.DrawDate && entry.Application is { } application &&
+            SeasonFinalizerService.CanEnterPro(panel.Date, application.SubmittedAtUtc ?? entry.ReceivedAt) !=
+                (application.Data.PaymentOffer?.OfferType == "pro"))
+            return "The corrected date changes the entry fee. Reconcile the existing application before approval.";
+        result = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [panel], true, entry.IsBortz);
+        if (result.PhenoDifference is null || (entry.IsBortz && result.BortzDifference is null))
             return "Check the biomarker values and units.";
         pages = images.ReadLabPages(request.ProofPics, ct);
         return pages is null ? "Check the reviewed proof images." : null;

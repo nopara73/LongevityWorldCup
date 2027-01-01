@@ -60,7 +60,7 @@ public static class PhenoStatsCalculator
         {
             var slug = node["AthleteSlug"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(slug)) continue;
-            dict[slug] = Compute(node, asOf);
+            dict[slug] = Compute(node, asOf, SeasonFinalizerService.SeasonYear);
         }
         return dict;
     }
@@ -106,14 +106,15 @@ public static class PhenoStatsCalculator
 
                 var ageAtEntry = AthleteBirthDate.AgeAt(birthDate, entryDate);
 
-                if ((!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear) &&
-                    TryBuildBortzInput(entry, ageAtEntry, out var bortzInput, out var cells))
+                if (TryBuildBortzInput(entry, ageAtEntry, out var bortzInput, out var cells))
                 {
                     var bortzAge = BortzAgeHelper.CalculateBortzAgeFromRaw(ageAtEntry, bortzInput);
                     if (!double.IsNaN(bortzAge) && !double.IsInfinity(bortzAge))
                     {
                         bortzHistory.Add(entryDate, bortzAge);
-                        bortzRankResult = BestForRanking(bortzRankResult, new(entryDate, bortzAge, ageAtEntry));
+                        // A draw outside the competition still belongs in the athlete's history.
+                        if (!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear)
+                            bortzRankResult = BestForRanking(bortzRankResult, new(entryDate, bortzAge, ageAtEntry));
                         if (bortzAge < lowestBortz)
                         {
                             lowestBortz = bortzAge;

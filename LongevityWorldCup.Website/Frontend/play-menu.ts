@@ -1074,7 +1074,7 @@
         document.getElementById('joinTrackPanel')?.removeAttribute('data-join-choice');
     }
 
-    function startAmateurApplication(retryButton: HTMLButtonElement): void {
+    function startAmateurApplication(retryButton: HTMLButtonElement, clock: BioageClock = 'pheno'): void {
         const flow = requirePlayFlow();
         const stored = flow.setPendingPaymentOffer({
             source: 'join-game',
@@ -1084,11 +1084,12 @@
         }, retryButton);
         if (!stored) return;
         clearCompletedBioageHandoff(flow);
-        markJoinChoice('amateur');
-        window.location.href = `/pheno-age${getCheckoutQuerySuffix()}`;
+        markJoinChoice(clock === 'bortz' ? 'pro' : 'amateur');
+        window.location.href = `/${clock}-age${getCheckoutQuerySuffix()}`;
     }
 
     function startProApplication(retryButton: HTMLButtonElement): void {
+        if (document.querySelector('[data-pro-phase="closed"]')) return startAmateurApplication(retryButton, 'bortz');
         const flow = requirePlayFlow();
         const result = window.proDiscounts && typeof window.proDiscounts.buildDiscountBreakdown === 'function'
             ? window.proDiscounts.buildDiscountBreakdown(null, { isOnLeaderboard: false })
@@ -1125,6 +1126,7 @@
     function renderJoinPricing(): void {
         const flow = requirePlayFlow();
         if (renderJoinFreePassPricing()) return;
+        if (document.querySelector('[data-pro-phase="closed"]')) return;
         if (!window.proDiscounts || typeof window.proDiscounts.buildDiscountBreakdown !== 'function') return;
 
         const result = window.proDiscounts.buildDiscountBreakdown(null, { isOnLeaderboard: false });

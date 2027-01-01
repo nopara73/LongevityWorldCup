@@ -10,6 +10,7 @@ interface PrivateLabResult {
     stage: 1 | 2 | 3 | 4 | 6;
     free: boolean;
     amount: number | null;
+    rankClock: 'pheno' | 'bortz';
     name: string | null;
     profile: string | null;
 }
@@ -46,12 +47,14 @@ interface PrivateLabResult {
         }
 
         const projected = result.state !== 'approved';
-        put('.lab-rank h2', (projected ? 'Projected ' + clock : clock === 'bortz' ? 'Bortz' : 'Pheno') + ' age rank');
+        const rankClock = result.rankClock ?? clock;
+        const rankedDifference = rankClock === 'pheno' ? phenoAge - chronologicalAge : difference;
+        put('.lab-rank h2', (projected ? 'Projected ' + rankClock : rankClock === 'bortz' ? 'Bortz' : 'Pheno') + ' age rank');
         put('.lab-rank strong', '#' + rank.toLocaleString());
         put('.lab-rank span', 'of ' + count.toLocaleString() + (count === 1 ? ' athlete' : ' athletes'));
-        if (projected) distribution.push(difference);
-        const lo = Math.min(...distribution, difference);
-        const range = Math.max(...distribution, difference) - lo;
+        if (projected) distribution.push(rankedDifference);
+        const lo = Math.min(...distribution, rankedDifference);
+        const range = Math.max(...distribution, rankedDifference) - lo;
         const bins = Array<number>(36).fill(0);
         const bucket = (n: number) => range ? Math.min(35, Math.floor((n - lo) / range * 36)) : 18;
         for (const value of distribution) {
@@ -62,10 +65,10 @@ interface PrivateLabResult {
         bins.forEach((n, index) => {
             const bar = document.createElement('i');
             bar.style.height = 100 * n / peak + '%';
-            if (index === bucket(difference)) {
+            if (index === bucket(rankedDifference)) {
                 bar.className = 'you';
                 bar.textContent = 'You';
-            } else if (index > bucket(difference)) bar.className = 'after';
+            } else if (index > bucket(rankedDifference)) bar.className = 'after';
             find('.lab-distribution').append(bar);
         });
     }
@@ -112,7 +115,7 @@ interface PrivateLabResult {
         if (state === 'draft') renderProgress(stage);
         if (state === 'payment' && result.amount !== null) {
             find('#lab-payment').hidden = false;
-            put('#lab-payment b', result.clock === 'bortz' ? 'Pro entry' : 'Amateur entry');
+            put('#lab-payment b', (result.rankClock ?? result.clock) === 'bortz' ? 'Pro entry' : result.clock === 'bortz' ? 'All-time entry' : 'Amateur entry');
             put('#lab-payment strong', '$' + result.amount);
         }
         if (state === 'review') find('#lab-paid').hidden = false;

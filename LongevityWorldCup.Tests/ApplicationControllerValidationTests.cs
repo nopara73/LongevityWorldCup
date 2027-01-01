@@ -876,7 +876,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             Assert.Equal("anna_maria_lane", athlete.Slug);
             Assert.Equal(athlete.Slug, athlete.Snapshot!["AthleteSlug"]!.GetValue<string>());
             var decision = ApplicationPaymentPolicy.Evaluate(new ApplicantData { Name = submittedName },
-                SubmissionKind.EditRequest, athlete.Fields, athlete.Snapshot);
+                SubmissionKind.EditRequest, athlete.Fields, athlete.Snapshot, DateTimeOffset.UtcNow);
             Assert.True(decision.Success);
             Assert.False(decision.IsPro);
 

@@ -1285,6 +1285,7 @@ function summarizeClock(draws, clock) {
         const result = draw[clock];
         if (!result) continue;
         if (!lowest || result.bio < lowest.bio) lowest = result;
+        if (clock === 'bortz' && !window.isBortzSeasonDay(result.date)) continue;
         const delta = result.bio - result.chrono;
         if (!ranked || delta < reduction || (delta === reduction && result.chrono < ranked.chrono)) {
             ranked = { date: result.date, bio: result.bio, chrono: result.chrono };

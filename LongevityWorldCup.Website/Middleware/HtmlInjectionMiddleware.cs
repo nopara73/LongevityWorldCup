@@ -381,8 +381,28 @@ namespace LongevityWorldCup.Website.Middleware
                     if (championPortrait is not null)
                         head = CompactStaticMarkup(head);
 
+                    var season = SeasonFinalizerService.SeasonYear;
+                    var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+                    var seasonClosed = now >= SeasonFinalizerService.ClosesAtUtc;
+                    var acceptingResults = now.Year > season && !seasonClosed;
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
                     {
+                        "<!--PRO-SEASON-NOTICE-->" => acceptingResults ? $"""
+                            <aside class="pro-season-notice">
+                                <i class="fas fa-lock" aria-hidden="true"></i>
+                                <div><strong>{season} Pro testing has ended</strong> <span>Submit {season} results until mid-January.</span></div>
+                            </aside>
+                            """ : string.Empty,
+                        "{{PRO_PHASE}}" => seasonClosed ? "closed" : acceptingResults ? "results" : "testing",
+                        "{{PRO_NAME}}" => seasonClosed ? "All-time" : "Professional",
+                        "{{PRO_PRICE}}" => seasonClosed ? "$10" : "$100",
+                        "{{PRO_ENTRY}}" => seasonClosed ? "All-time entry" : acceptingResults ? $"{season} Pro entry" : "Entry",
+                        "{{PRO_TESTING}}" => acceptingResults ? $"{season} testing" : seasonClosed ? $"{season} Pro" : "Testing window",
+                        "<!--PRO-WINDOW-->" => acceptingResults ? $"""
+                            <span class="join-testing-closed"><i class="fas fa-lock" aria-hidden="true"></i> Closed</span>
+                            <span class="join-results-open">Submit {season} results until <span>mid-January</span></span>
+                            """ : seasonClosed ? "Closed" : season.ToString(CultureInfo.InvariantCulture),
+                        "{{PRO_ACTION}}" => acceptingResults ? $"Submit {season} results" : seasonClosed ? "Calculate both ages" : "Go pro",
                         "{{SEO_PAGE_TITLE}}" => EncodeMeta(seo.PageTitle),
                         "{{BIOAGE_RESULT_VERSION}}" => resultVersion ?? slot.Value,
                         "{{APPLICATION_REVIEW_SCRIPT}}" => reviewScript,
@@ -504,8 +524,7 @@ namespace LongevityWorldCup.Website.Middleware
             var earlyAthleteArrival = IsAthleteRoute(path)
                 ? "addEventListener('pagereveal',e=>e.viewTransition?.types?.add('lwc-athlete-arrival'),{once:true});"
                 : string.Empty;
-            if (path is "/bortz-age" or "/onboarding/bortz-age.html")
-                html += FormattableString.Invariant($"<meta name=\"lwc-season\" content=\"{SeasonFinalizerService.SeasonYear}\" data-closes-at=\"{SeasonFinalizerService.ClosesAtUtc:yyyy-MM-ddTHH:mm:ss.fffK}\" />");
+            html += FormattableString.Invariant($"<meta name=\"lwc-season\" content=\"{SeasonFinalizerService.SeasonYear}\" data-closes-at=\"{SeasonFinalizerService.ClosesAtUtc:yyyy-MM-ddTHH:mm:ss.fffK}\" />");
             var title = EncodeMeta(BuildPreviewTitle(seo.OgTitle));
             var description = EncodeMeta(seo.OgDescription);
             var image = EncodeMeta(seo.OgImageUrl);
@@ -1241,6 +1260,7 @@ namespace LongevityWorldCup.Website.Middleware
                     IncludeValidator: false,
                     ModulePaths:
                     [
+                        "/js/athlete-status.js",
                         "/js/misc.js",
                         "/js/flags.js",
                         "/js/pheno-age.js",

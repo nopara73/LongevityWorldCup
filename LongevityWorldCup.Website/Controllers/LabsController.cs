@@ -40,10 +40,8 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
             parsed.Address != email || SubmissionEmail.IsBlocked(email))
             return BadRequest("Enter a valid private email address.");
         var birth = request.DateOfBirth;
-        if (!LabSubmission.TryDrawDate(birth, request.DrawDate, now, out var draw))
+        if (!LabSubmission.TryDrawDate(birth, request.DrawDate, now, out _))
             return BadRequest("Check your birth date and blood draw date.");
-        if (request.Clock == "bortz" && draw.Year != SeasonFinalizerService.SeasonYear)
-            return BadRequest($"Pro entries need a blood draw from {SeasonFinalizerService.SeasonYear}.");
         if (request.FreePass?.Length > 256 || request.Discount?.Length > 128 || request.PaymentOffer?.Source?.Length > 64 ||
             request.PaymentOffer?.DiscountCode?.Length > 128)
             return BadRequest("Please choose your track again.");
@@ -144,27 +142,28 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
     public async Task<IActionResult> Result(Access request, CancellationToken ct)
     {
         if (labs.ForResult(request.Token) is not { Panel: not null } entry) return NotFound();
-        var amounts = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [entry.Panel], true, entry.Pro);
-        if ((entry.Pro ? amounts.BortzDifference : amounts.PhenoDifference) is not double difference)
+        var amounts = SubmittedAgeDifferenceCalculator.Calculate(entry.Birth, [entry.Panel], true, entry.IsBortz);
+        var rankClock = entry.IsProEntry(time.GetUtcNow()) ? "bortz" : "pheno";
+        if ((rankClock == "bortz" ? amounts.BortzDifference : amounts.PhenoDifference) is not double difference)
             return Problem("The reviewed result is unavailable.");
         var birth = entry.BirthDate;
         var age = entry.AgeAtDraw;
         var receipt = labs.Receipt(entry);
-        var field = athletes.GetPublicLeaderboard().Order(entry.Clock);
+        var field = athletes.GetPublicLeaderboard().Order(rankClock);
         var own = receipt?.Response.ProfileImageId is { Length: > 0 } imageId
             ? field.FirstOrDefault(a => a.Source["ProfileImageId"]?.GetValue<string>() == imageId &&
                 string.Equals(a.Stats.Name, entry.Application?.Data.Name, StringComparison.OrdinalIgnoreCase)) : null;
-        var scores = field.Where(a => a.Metric(entry.Clock) is double d && double.IsFinite(d)).ToList();
+        var scores = field.Where(a => a.Metric(rankClock) is double d && double.IsFinite(d)).ToList();
         var rank = own is null
-            ? 1 + scores.Count(a => a.Metric(entry.Clock) < difference ||
-                (a.Metric(entry.Clock) == difference && a.Stats.DobUtc <= birth))
+            ? 1 + scores.Count(a => a.Metric(rankClock) < difference ||
+                (a.Metric(rankClock) == difference && a.Stats.DobUtc <= birth))
             : scores.IndexOf(own) + 1;
         var state = own is not null ? "approved" : await CheckPaymentAsync(entry, receipt, ct);
         return Ok(new
         {
             entry.Clock, chronologicalAge = age, phenoAge = age + amounts.PhenoDifference,
             bortzAge = age + amounts.BortzDifference, rank, count = scores.Count + (own is null ? 1 : 0),
-            distribution = scores.Select(a => a.Metric(entry.Clock)),
+            rankClock, distribution = scores.Select(a => a.Metric(rankClock)),
             state,
             free = receipt?.Response is { PaymentRequired: false, InvoiceId: null }, profile = own?.Row.AthletePath, entry.Draft.Stage,
             name = entry.Draft.Name ?? entry.Application?.Data.Name,

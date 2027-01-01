@@ -41,8 +41,10 @@ public sealed class BioageBloodDrawDateBrowserTests(
         await Assertions.Expect(date).ToHaveAttributeAsync("max", $"{year + 1}-01-01");
         await Assertions.Expect(page.Locator(".blood-draw-relative-label")).ToHaveTextAsync("Yesterday");
         await Assertions.Expect(stamp).ToHaveAttributeAsync("data-state", "counts");
+        await Assertions.Expect(stamp.Locator(".season-price")).ToHaveTextAsync("$100");
         await date.FillAsync($"{year + 1}-01-01");
         await Assertions.Expect(stamp).ToHaveAttributeAsync("data-state", "misses");
+        await Assertions.Expect(stamp.Locator(".season-price")).ToHaveTextAsync("$10");
         await date.FillAsync($"{year}-12-30");
         await Assertions.Expect(stamp).ToHaveAttributeAsync("data-state", "counts");
         Assert.True(await stamp.EvaluateAsync<bool>("""

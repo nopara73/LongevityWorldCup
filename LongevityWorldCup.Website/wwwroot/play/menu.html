@@ -120,13 +120,13 @@
                     </div>
                 </article>
 
-                <article class="play-join-card play-join-card--pro">
+                <article class="play-join-card play-join-card--pro" data-pro-phase="{{PRO_PHASE}}">
                     <div class="play-join-card-head">
                         <div class="play-join-ribbon-slot" aria-hidden="true">
                             <span class="play-join-ribbon"><span><i class="fas fa-trophy" aria-hidden="true"></i> Prize money</span></span>
                         </div>
                         <h2>
-                            <span class="track-name">Professional</span>
+                            <span class="track-name">{{PRO_NAME}}</span>
                             <span class="track-label">athlete</span>
                         </h2>
                         <p class="play-join-tagline">
@@ -136,15 +136,15 @@
                     </div>
                     <div class="play-join-details">
                         <dl class="play-join-meta">
-                            <dt>Entry</dt>
+                            <dt>{{PRO_ENTRY}}</dt>
                             <dd class="join-pro-entry-cell">
-                                <span id="joinProEntryPrice">$100</span>
+                                <span id="joinProEntryPrice">{{PRO_PRICE}}</span>
                                 <div id="joinProDiscountNote" class="pro-discount-box" aria-live="polite" style="display:none">
                                     <p id="joinProDiscountBreakdown" class="pro-discount-breakdown"></p>
                                 </div>
                             </dd>
-                            <dt>Testing window</dt>
-                            <dd>2026</dd>
+                            <dt>{{PRO_TESTING}}</dt>
+                            <dd><!--PRO-WINDOW--></dd>
                             <dt>Aging clocks</dt>
                             <dd>
                                 <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf"
@@ -155,8 +155,8 @@
                                    target="_blank"
                                    rel="noopener">Bortz Age</a>
                             </dd>
-                            <dt>Bonus</dt>
-                            <dd>Coupon for 10% off all merch</dd>
+                            <dt class="pro-perk">Bonus</dt>
+                            <dd class="pro-perk">Coupon for 10% off all merch</dd>
                         </dl>
                         <div class="play-join-biomarkers">
                             <details data-disclosure="off">
@@ -190,7 +190,7 @@
                         </div>
                         <div class="play-join-card-actions flow-action-stack flow-action-stack--flush">
                             <button disabled id="joinGoProButton" type="button" class="option-button green flow-action">
-                                <span class="flow-action__label">Go pro</span><i class="fas fa-bolt" aria-hidden="true"></i>
+                                <span class="flow-action__label">{{PRO_ACTION}}</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                             </button>
                         </div>
                     </div>
@@ -198,7 +198,7 @@
             </div>
 
             <div class="play-join-foot">
-                <div class="options-container play-join-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
+                <div class="options-container play-join-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.42">
                     <button disabled id="joinTrackBackBtn" type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-label="Back">
                         <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
                     </button>
@@ -206,7 +206,7 @@
                         <span class="flow-action__label">Start amateur</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>
                     <button disabled id="joinMobileGoProButton" type="button" class="option-button green flow-action play-join-mobile-track-action">
-                        <span class="flow-action__label">Go pro</span><i class="fas fa-bolt" aria-hidden="true"></i>
+                        <span class="flow-action__label">{{PRO_ACTION}}</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>
                 </div>
                 <p class="play-join-challenge-note">
@@ -270,6 +270,7 @@
                     </div>
                 </div>
             </div>
+            <!--PRO-SEASON-NOTICE-->
             <div id="athleteDashboardDiscounts" class="play-dashboard-discounts" aria-live="polite"></div>
             <div id="athleteDashboardActions" class="options-container play-dashboard-actions flow-action-stack" data-flow-dock="overflow" data-flow-dock-back-first data-flow-dock-unless="body.play-route-hydrating, #athleteDashboardPanel.is-card-fitted" data-flow-dock-max-height-ratio="0.4">
                 <button type="button" class="option-button grey flow-action flow-action--secondary" data-dashboard-destination="/edit-profile" onclick="window.location.href=this.dataset.dashboardDestination">

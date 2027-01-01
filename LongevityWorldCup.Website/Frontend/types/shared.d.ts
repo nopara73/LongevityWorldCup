@@ -534,6 +534,7 @@ interface Window {
     getGeneration(birthYear: number): string;
     showWithDelay(element: HTMLElement): void;
     biomarkerTestDay(value: unknown): string | null;
+    isBortzSeasonDay(day: string | null): boolean;
     calculateAgeAtDate(birthDate: Date, atDate: Date): number;
     calculateCompletedYearsAtDate(birthDate: Date, atDate: Date): number;
     removeAllHighlights(root?: ParentNode): void;

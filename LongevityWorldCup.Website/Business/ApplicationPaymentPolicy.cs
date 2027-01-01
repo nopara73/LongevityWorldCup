@@ -37,10 +37,18 @@ internal static partial class ApplicationPaymentPolicy
         SubmissionKind kind,
         IReadOnlyDictionary<string, string?> existingAthleteFields,
         JsonObject? existingAthlete,
-        bool? reviewedTrackIsPro = null)
+        DateTimeOffset now,
+        LabSubmission? lab = null)
     {
         ArgumentNullException.ThrowIfNull(applicantData);
         ArgumentNullException.ThrowIfNull(existingAthleteFields);
+
+        // A full panel can calculate both ages without entering the seasonal
+        // competition. Labs have a verified intake record even before scoring.
+        var entersPro = lab is not null
+            ? lab.IsProEntry(now)
+            : !string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference) &&
+              applicantData.Biomarkers?.Any(draw => SeasonFinalizerService.CanEnterPro(draw.Date, now)) == true;
 
         if (kind != SubmissionKind.Application)
         {
@@ -56,9 +64,7 @@ internal static partial class ApplicationPaymentPolicy
             if (kind == SubmissionKind.EditRequest)
                 return new ApplicationPaymentDecision(null, "profile-update", IsPro: existingAthleteIsPro);
 
-            var submittedBortzResult = !string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference);
-
-            if (!existingAthleteIsPro && submittedBortzResult)
+            if (!existingAthleteIsPro && entersPro)
             {
                 return CreateProDecision(
                     applicantData,
@@ -73,9 +79,7 @@ internal static partial class ApplicationPaymentPolicy
                 IsPro: existingAthleteIsPro);
         }
 
-        // A pending lab review has no score yet. Its track was fixed at intake.
-        var pro = reviewedTrackIsPro ?? !string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference);
-        return pro
+        return entersPro
             ? CreateProDecision(
                 applicantData,
                 existingAthleteFields,
@@ -96,7 +100,7 @@ internal static partial class ApplicationPaymentPolicy
         var amountUsd = HasFreePass(applicantData) ? 0m : AmateurEntryPriceUsd;
         var source = ResolveSource(
             applicantData.PaymentOffer?.Source,
-            ["join-game", "direct-pheno-age"],
+            ["join-game", "direct-pheno-age", "direct-bortz-age"],
             "server-derived-amateur-entry");
 
         return new ApplicationPaymentDecision(
@@ -198,10 +202,12 @@ internal static partial class ApplicationPaymentPolicy
         IReadOnlyDictionary<string, string?> existingAthleteFields,
         JsonObject? existingAthlete)
     {
-        var approved = ApprovedBiomarkers(existingAthleteFields);
-        return BiomarkerDraws.ForSubmission(approved).Any(draw =>
-                BiomarkerPanelRequirements.HasCompleteBortzPanel(draw) && !BiomarkerDraws.HasExcessDifferentials(draw))
-            || TryReadFiniteNumber(existingAthlete, "LowestBortzAge", out _)
+        var approved = BiomarkerDraws.ForSubmission(ApprovedBiomarkers(existingAthleteFields));
+        var panels = approved.Where(draw => BiomarkerPanelRequirements.HasCompleteBortzPanel(draw)
+            && !BiomarkerDraws.HasExcessDifferentials(draw)).ToArray();
+        // An all-time panel must not waive a later, genuine Pro upgrade.
+        if (panels.Length > 0) return panels.Any(draw => SeasonFinalizerService.IsSeasonDraw(draw.Date));
+        return TryReadFiniteNumber(existingAthlete, "LowestBortzAge", out _)
             || TryReadFiniteNumber(existingAthlete, "BortzAgeDifference", out _)
             || TryReadFiniteNumber(existingAthlete, "BortzAgeDiffFromBaseline", out _);
     }

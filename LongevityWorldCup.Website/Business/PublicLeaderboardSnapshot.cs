@@ -57,7 +57,7 @@ public sealed class PublicLeaderboardSnapshot
             ["AgeDifference"] = candidate.EffectiveReduction,
             ["ChronologicalAge"] = stats[candidate.Slug].ChronoAge,
             ["LowestPhenoAge"] = stats[candidate.Slug].LowestPhenoAge,
-            ["LowestBortzAge"] = stats[candidate.Slug].LowestBortzAge
+            ["LowestBortzAge"] = candidate.HasBortz ? stats[candidate.Slug].LowestBortzAge : null
         }).ToArray());
         var rows = LeaderboardSnapshotBuilder.Build(rankedJson, athletes).Rows;
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);

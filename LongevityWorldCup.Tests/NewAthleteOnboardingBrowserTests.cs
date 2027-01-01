@@ -75,12 +75,13 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
     [InlineData(true)]
     public async Task ProOnboarding_CarriesBortzHandoffFromJoinToApplicationProofStage(bool conventionalApoValue)
     {
-        var bloodDrawDate = DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd");
+        const string bloodDrawDate = "2026-12-31";
 
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
+            await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
             await page.GotoAsync("/join", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-            await page.GetByRole(AriaRole.Button, new() { Name = "Go pro" }).ClickAsync();
+            await page.Locator("#joinMobileGoProButton").ClickAsync();
             await page.WaitForDomContentLoadedUrlAsync("**/bortz-age");
 
             Assert.Equal("/bortz-age", new Uri(page.Url).AbsolutePath);
@@ -92,7 +93,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
             Assert.Equal("/join", new Uri(page.Url).AbsolutePath);
             await AssertPendingPaymentOfferAsync(page, "pro", 100);
 
-            await page.GetByRole(AriaRole.Button, new() { Name = "Go pro" }).ClickAsync();
+            await page.Locator("#joinMobileGoProButton").ClickAsync();
             await page.WaitForDomContentLoadedUrlAsync("**/bortz-age");
             await FillAndCalculateBortzAgeAsync(page, bloodDrawDate, mislabeledUnits: true, conventionalApoValue: conventionalApoValue);
 
@@ -181,19 +182,19 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
         });
     }
 
-    [Fact]
-    public async Task ProOnboarding_SubmitsExpectedApplicationPayload()
+    [Theory]
+    [InlineData("2026-12-31", "pro", 100)]
+    [InlineData("2027-01-01", "amateur", 10)]
+    public async Task ProOnboarding_SubmitsExpectedApplicationPayload(string bloodDrawDate, string offer, int price)
     {
-        const string bloodDrawDate = "2026-11-06";
-
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
-            await page.Clock.SetFixedTimeAsync(new DateTime(2026, 11, 5, 18, 0, 0, DateTimeKind.Utc));
+            await page.Clock.SetFixedTimeAsync(new DateTime(2026, 12, 31, 18, 0, 0, DateTimeKind.Utc));
             await CompleteProHandoffToApplicationAsync(page, bloodDrawDate);
 
             var payload = await SubmitFakeApplicationAndCapturePayloadAsync(page);
 
-            AssertSubmittedApplicantBasics(payload, "pro", 100);
+            AssertSubmittedApplicantBasics(payload, offer, price);
             AssertSubmittedApplicantAgeDifferences(payload, expectBortzDifference: true);
             AssertSubmittedApplicantDateOfBirth(payload);
             AssertSubmittedBortzBiomarkers(payload, bloodDrawDate);
@@ -256,10 +257,11 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
     [Fact]
     public async Task DirectBortzSignup_ReplacesStaleAmateurPaymentOffer()
     {
-        var bloodDrawDate = DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd");
+        const string bloodDrawDate = "2026-12-31";
 
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
+            await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
             await page.GotoAsync("/bortz-age", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await SetPendingPaymentOfferAsync(page, "join-game", "amateur", 10);
             await FillAndCalculateBortzAgeAsync(page, bloodDrawDate);
@@ -544,7 +546,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
     private static async Task CompleteProHandoffToApplicationAsync(IPage page, string bloodDrawDate)
     {
         await page.GotoAsync("/join", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.GetByRole(AriaRole.Button, new() { Name = "Go pro" }).ClickAsync();
+        await page.Locator("#joinMobileGoProButton").ClickAsync();
         await page.WaitForDomContentLoadedUrlAsync("**/bortz-age");
         await FillAndCalculateBortzAgeAsync(page, bloodDrawDate);
         await page.Locator("#continueButton").ClickAsync();

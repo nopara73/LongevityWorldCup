@@ -32,6 +32,9 @@ public sealed class SeasonFinalizerService
     private static readonly DateTime SeasonClosesAtUtcConst = new(SeasonIdConst + 1, 1, 16, 7, 41, 50, DateTimeKind.Utc);
     internal static int SeasonYear => SeasonIdConst;
     internal static DateTime ClosesAtUtc => SeasonClosesAtUtcConst;
+    internal static bool IsSeasonDraw(string? date) => BloodDrawRules.ReportDay(date)?.Year == SeasonYear;
+    internal static bool CanEnterPro(string? date, DateTimeOffset now) =>
+        now < ClosesAtUtc && IsSeasonDraw(date);
     private const string ClockIdConst = "BortzAge";
 
     public SeasonFinalizerService(AthleteDataService athletes, EventDataService events, DatabaseManager db)

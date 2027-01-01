@@ -7,6 +7,8 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class ApplicationPaymentPolicyTests
 {
+    private static readonly DateTimeOffset BeforeClose = SeasonFinalizerService.ClosesAtUtc.AddDays(-8);
+
     [Fact]
     public void AmateurToProUpgrade_MissingClientOfferDerivesAuthoritativePrice()
     {
@@ -24,7 +26,7 @@ public sealed class ApplicationPaymentPolicyTests
             applicant,
             SubmissionKind.ResultUpload,
             existingFields,
-            existingAthlete: ExistingAthlete());
+            existingAthlete: ExistingAthlete(), BeforeClose);
 
         Assert.True(decision.Success);
         Assert.Equal("pro-upgrade", decision.PricingKind);
@@ -71,7 +73,7 @@ public sealed class ApplicationPaymentPolicyTests
             applicant,
             SubmissionKind.ResultUpload,
             existingFields,
-            existingAthlete: ExistingAthlete(badges));
+            existingAthlete: ExistingAthlete(badges), BeforeClose);
 
         Assert.True(decision.Success);
         Assert.Equal(60m, decision.PaymentOffer!.AmountUsd);
@@ -89,7 +91,7 @@ public sealed class ApplicationPaymentPolicyTests
         var fields = ExistingAthleteFields(personalLink: null, biomarkers: [CompletePhenoBiomarkers()]);
         var decision = ApplicationPaymentPolicy.Evaluate(
             new ApplicantData { Name = "Guest", ChronoBortzDifference = "-3", Biomarkers = [CompleteBortzBiomarkers()] },
-            upgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, athlete);
+            upgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, athlete, BeforeClose);
 
         Assert.True(decision.Success);
         Assert.Equal((decimal)expectedUsd, decision.PaymentOffer!.AmountUsd);
@@ -119,7 +121,7 @@ public sealed class ApplicationPaymentPolicyTests
             applicant,
             SubmissionKind.Application,
             new Dictionary<string, string?>(),
-            existingAthlete: null);
+            existingAthlete: null, BeforeClose);
 
         Assert.Equal("pro-entry", decision.PricingKind);
         Assert.True(decision.IsPro);
@@ -149,7 +151,7 @@ public sealed class ApplicationPaymentPolicyTests
             applicant,
             SubmissionKind.Application,
             new Dictionary<string, string?>(),
-            existingAthlete: null);
+            existingAthlete: null, BeforeClose);
 
         Assert.Equal("amateur-entry", decision.PricingKind);
         Assert.False(decision.IsPro);
@@ -181,7 +183,7 @@ public sealed class ApplicationPaymentPolicyTests
             applicant,
             SubmissionKind.ResultUpload,
             existingFields,
-            existingAthlete: ExistingAthlete(lowestBortzAge: 35.4));
+            existingAthlete: ExistingAthlete(lowestBortzAge: 35.4), BeforeClose);
 
         Assert.True(decision.Success);
         Assert.Equal("pro-result-update", decision.PricingKind);
@@ -202,7 +204,7 @@ public sealed class ApplicationPaymentPolicyTests
             },
             SubmissionKind.ResultUpload,
             new Dictionary<string, string?>(),
-            existingAthlete: null);
+            existingAthlete: null, BeforeClose);
 
         Assert.False(decision.Success);
         Assert.Equal("existing_athlete_not_found", decision.ErrorCode);
@@ -231,7 +233,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(applicant,
             isResultSubmissionOnly ? SubmissionKind.ResultUpload : SubmissionKind.EditRequest,
-            fields, ExistingAthlete(lowestBortzAge: hasSnapshotBortzResult ? 35.4 : null));
+            fields, ExistingAthlete(lowestBortzAge: hasSnapshotBortzResult ? 35.4 : null), BeforeClose);
 
         Assert.True(decision.Success);
         Assert.Equal(hasStoredBortzPanel || hasSnapshotBortzResult, decision.IsPro);
@@ -254,7 +256,7 @@ public sealed class ApplicationPaymentPolicyTests
         var fields = isUpgrade ? ExistingAthleteFields(null, [CompletePhenoBiomarkers()]) : new Dictionary<string, string?>();
 
         var decision = ApplicationPaymentPolicy.Evaluate(applicant,
-            isUpgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, null);
+            isUpgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, null, BeforeClose);
 
         Assert.True(decision.Success);
         Assert.True(decision.IsPro);
@@ -275,7 +277,7 @@ public sealed class ApplicationPaymentPolicyTests
             },
             SubmissionKind.Application,
             new Dictionary<string, string?>(),
-            existingAthlete: null);
+            existingAthlete: null, BeforeClose);
 
         Assert.True(decision.Success);
         Assert.False(decision.PaymentRequired);
@@ -288,9 +290,9 @@ public sealed class ApplicationPaymentPolicyTests
         var first = CompleteBortzBiomarkers();
         first.NeutrophilPc = null;
         var second = new BiomarkerData { Date = first.Date, NeutrophilPc = 57 };
-        var application = new ApplicantData { Name = "Returning athlete", ChronoBortzDifference = "-2" };
+        var application = new ApplicantData { Name = "Returning athlete", ChronoBortzDifference = "-2", Biomarkers = [CompleteBortzBiomarkers()] };
         ApplicationPaymentDecision Decision() => ApplicationPaymentPolicy.Evaluate(application, SubmissionKind.ResultUpload,
-            ExistingAthleteFields(null, [first, second]), null);
+            ExistingAthleteFields(null, [first, second]), null, BeforeClose);
         Assert.False(Decision().PaymentRequired);
         second.NeutrophilPc = 57.01;
         Assert.True(Decision().PaymentRequired);
@@ -313,7 +315,7 @@ public sealed class ApplicationPaymentPolicyTests
         };
         var fields = ExistingAthleteFields(null, [CompletePhenoBiomarkers(), panel]);
         Assert.False(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
-        var decision = ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null);
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null, BeforeClose);
         Assert.True(decision.Success);
         Assert.False(decision.IsPro);
         Assert.Null(decision.PaymentOffer);
@@ -321,7 +323,7 @@ public sealed class ApplicationPaymentPolicyTests
         panel.VitaminDNmolL = 100;
         Assert.True(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
         applicant.ChronoBortzDifference = "-2.0";
-        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null).PaymentRequired);
+        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null, BeforeClose).PaymentRequired);
     }
 
     [Theory]
@@ -366,6 +368,21 @@ public sealed class ApplicationPaymentPolicyTests
         Assert.Equal(expectedPercent, ApplicationPaymentPolicy.WeightForBadge(badge));
     }
 
+    [Fact]
+    public void OffSeasonPanelIsFreeToUpdateAndDoesNotWaiveTheSeasonalUpgrade()
+    {
+        var outside = CompleteBortzBiomarkers();
+        outside.Date = "2027-01-01";
+        var fields = ExistingAthleteFields(null, [outside]);
+        var data = new ApplicantData { ChronoBortzDifference = "-2", Biomarkers = [outside] };
+        Assert.Null(ApplicationPaymentPolicy.Evaluate(data, SubmissionKind.ResultUpload, fields, null, BeforeClose).PaymentOffer);
+        data.Biomarkers.Add(CompleteBortzBiomarkers());
+        Assert.Equal(90m, ApplicationPaymentPolicy.Evaluate(data, SubmissionKind.ResultUpload, fields, null, BeforeClose).PaymentOffer!.AmountUsd);
+        var close = SeasonFinalizerService.ClosesAtUtc;
+        Assert.Null(ApplicationPaymentPolicy.Evaluate(data, SubmissionKind.ResultUpload, fields, null, close).PaymentOffer);
+        Assert.Equal(10m, ApplicationPaymentPolicy.Evaluate(data, SubmissionKind.Application, fields, null, close).PaymentOffer!.AmountUsd);
+    }
+
     private static Dictionary<string, string?> ExistingAthleteFields(
         string? personalLink,
         IReadOnlyList<BiomarkerData> biomarkers)
@@ -401,7 +418,7 @@ public sealed class ApplicationPaymentPolicyTests
         };
     }
 
-    private static BiomarkerData CompleteBortzBiomarkers()
+    internal static BiomarkerData CompleteBortzBiomarkers()
     {
         var row = CompletePhenoBiomarkers();
         row.UreaMmolL = 5;

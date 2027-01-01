@@ -141,6 +141,7 @@ interface BioageLabLocation {
 }
 
 interface LwcBioageFlowApi {
+    bortzPaymentOffer: (drawDate: string, hasBortz?: boolean) => PendingPaymentOffer | null;
     bindLabAccess: (clock: BioageClock, requestCountry: string, offers: Record<string, BioageLabOffer>) => {
         refresh: () => Promise<void>;
         clearCache: () => void;
@@ -2606,11 +2607,40 @@ interface Window {
 
         function stampState(now: Date, sample: number | undefined) {
             if (sample === undefined) return;
-            if (now.getTime() >= close) return sample === year ? 'misses' : undefined;
-            if (now.getFullYear() <= year) return;
-            return sample === year ? 'counts' : 'misses';
+            if (now.getTime() >= close || sample !== year) return 'misses';
+            return now.getFullYear() > year ? 'counts' : undefined;
         }
         return { year, close, stampState };
+    }
+
+    // Requote at handoff as well as on the date field. The original Join
+    // selection predates the draw and a saved draft can cross season close.
+    function bortzPaymentOffer(drawDate: string, hasBortz = true): PendingPaymentOffer | null {
+        const season = readBortzSeason();
+        if (!season || !drawDate) throw new Error('Missing season or draw date.');
+        const pro = hasBortz && Number(drawDate.slice(0, 4)) === season.year && Date.now() < season.close;
+        const update = isUpdateMode();
+        const athlete = update ? readSelectedAthlete() : null;
+        if (update && (!pro || window.isAthletePro?.(athlete) ||
+            (!window.isAthletePro && new URLSearchParams(location.search).get('upgrade') !== '1'))) return null;
+
+        let source = update ? 'go-pro-upgrade' : 'direct-bortz-age';
+        if (!update) {
+            try {
+                const previous = JSON.parse(getSessionItem('pendingPaymentOffer') || 'null');
+                if (previous?.source === 'join-game' && previous.offerType === 'pro') source = 'join-game';
+            } catch { /* Replace an unreadable offer with a fresh quote. */ }
+        }
+        const discount = pro ? window.proDiscounts?.buildDiscountBreakdown(
+            isValidSelectedAthlete(athlete) ? athlete as BadgeAthlete : null, { isOnLeaderboard: update }) : null;
+        const code = discount?.components.find(component => component.kind === 'discountCode');
+        const price = pro ? discount?.finalPriceUsd ?? 100 : 10;
+        return {
+            source, offerType: pro ? 'pro' : 'amateur', currency: 'USD',
+            amountUsd: window.hasFreePass?.() ? 0 : Math.round(price * 100) / 100,
+            ...(code?.code ? { discountCode: code.code, discountPercent: code.percent } : {}),
+            ...(discount?.components.some(component => component.kind === 'perfectGuess') ? { perfectGuessDiscount: true } : {})
+        };
     }
 
     function initializeBortzSeason(input: HTMLInputElement, control: HTMLElement) {
@@ -2622,6 +2652,9 @@ interface Window {
         const { year, close, stampState } = season;
         tag.textContent = `LWC${String(year).slice(-2)}`;
         const rank = field.cloneNode(true) as HTMLElement;
+        const price = document.createElement('strong');
+        price.className = 'season-price';
+        field.prepend(price);
         rank.className = 'season-stamp season-stamp--rank';
 
         // The preview replaces its immediate children on load, retry and clear.
@@ -2635,7 +2668,12 @@ interface Window {
             // A native date input exposes the chosen calendar day at UTC midnight.
             const sample = input.validity.valid ? input.valueAsDate?.getUTCFullYear() : undefined;
             const state = stampState(now, sample);
-            if (field.dataset.state === state) return;
+            const offer = state ? bortzPaymentOffer(input.value) : null;
+            const amount = offer?.amountUsd ?? 0;
+            const quote = amount ? '$' + amount : 'Free';
+            if (field.dataset.state === state && (!state || price.textContent === quote)) return;
+            setTextIfChanged(price, quote);
+            setTextIfChanged(tag, (state === 'counts' ? 'LWC' : 'Outside LWC') + String(year).slice(-2));
 
             // Date validation owns aria-describedby and takes precedence on errors.
             const label = now.getTime() >= close ? `The ${year} Bortz season has closed.`
@@ -2651,7 +2689,7 @@ interface Window {
                     continue;
                 }
                 stamp.dataset.state = state;
-                stamp.setAttribute('aria-label', label);
+                stamp.setAttribute('aria-label', stamp === field ? quote + '. ' + label : label);
             }
             attachRank();
         };
@@ -2708,6 +2746,7 @@ interface Window {
             if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
                 && openPicker()) event.preventDefault();
         });
+        if (season) window.modulesReady?.then(refreshClock, () => {});
         window.addEventListener('pageshow', refreshClock);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) refreshClock();
@@ -3932,6 +3971,7 @@ interface Window {
     }, true);
 
     window.LwcBioageFlow = {
+        bortzPaymentOffer,
         bindLabAccess,
         beginCalculation,
         flushLiveInstrument,
