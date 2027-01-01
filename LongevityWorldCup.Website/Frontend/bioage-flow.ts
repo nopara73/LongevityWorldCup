@@ -3594,14 +3594,16 @@ interface Window {
     // The screen's decade ticks are a fill, which paper leaves out, so each
     // decade also has an empty mark of its own that only print draws.
     function syncLaneDecades(lane: HTMLElement, decades: number): void {
+        // A figure far past any lifetime has no decades worth drawing.
+        const last = decades <= 20 ? decades : -1;
         const marks = Array.from(lane.querySelectorAll<HTMLElement>('.bioage-age-lane__decade'));
-        for (let decade = marks.length; decade <= decades; decade++) {
+        for (let decade = marks.length; decade <= last; decade++) {
             const mark = document.createElement('span');
             mark.className = 'bioage-age-lane__decade';
             mark.style.setProperty('--decade', String(decade));
             lane.append(mark);
         }
-        marks.slice(decades + 1).forEach(mark => mark.remove());
+        marks.slice(last + 1).forEach(mark => mark.remove());
     }
 
     // Paper can't go back to the first step, so a printed result carries the
