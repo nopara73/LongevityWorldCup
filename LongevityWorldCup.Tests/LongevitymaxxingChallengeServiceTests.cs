@@ -1453,6 +1453,22 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
 
 
     [Fact]
+    public async Task GeneratedCampaignHandlesDoNotSendLinksWhenTheMailboxChanges()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        foreach (var name in new[] { "Leop x7z123bc", "Leop 123xyz45 A", " leop  123xyz45 b " })
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                fixture.Service.SignupAsync(new("new@example.com", name, "UTC", null)));
+            Assert.Equal("Choose a different display name.", error.Message);
+        }
+        Assert.Empty(fixture.Email.Confirmations);
+        await fixture.Service.SignupAsync(new("alias@privaterelay.appleid.com", "Leop Robinson", "UTC", null));
+        await fixture.Service.SignupAsync(new("reader@example.com", "Reader 123xyz45 A", "UTC", null));
+        Assert.Equal(2, fixture.Email.Confirmations.Count);
+    }
+
+    [Fact]
     public async Task SignupReservesAthleteNamesForSelectedAthleteProfiles()
     {
         using var fixture = TestChallengeFixture.Create();

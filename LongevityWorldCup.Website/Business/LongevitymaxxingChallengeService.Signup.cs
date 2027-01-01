@@ -54,6 +54,9 @@ public sealed partial class LongevitymaxxingChallengeService
     private async Task<LongevitymaxxingSignupResult> SignupCoreAsync(
         LongevitymaxxingSignupRequest request, DateTimeOffset? nowUtc, HttpContext? context, CancellationToken ct)
     {
+        if (IsCampaignSignup(request))
+            throw new InvalidOperationException("Choose a different display name.");
+
         var startedAt = Stopwatch.GetTimestamp();
         try
         {

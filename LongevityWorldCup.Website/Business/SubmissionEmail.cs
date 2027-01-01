@@ -23,7 +23,7 @@ internal static class SubmissionEmail
         // Expiring inboxes at fex.plus
         "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua",
         // Expiring inboxes at temp-mail.io
-        "bwmyga.com", "ooynib.com", "ripelane.com",
+        "bwmyga.com", "ooynib.com", "ripelane.com", "tanpony.com",
         // Confirmed campaign submissions
         "leop-probe.io"
     };

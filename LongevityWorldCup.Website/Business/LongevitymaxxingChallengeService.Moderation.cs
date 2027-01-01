@@ -26,6 +26,21 @@ public sealed partial class LongevitymaxxingChallengeService
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex ReplyLink();
 
+    // The same generated handles recur across unrelated throwaway inboxes.
+    // Keep ordinary names, athlete profiles and account recovery unaffected.
+    private static bool IsCampaignSignup(LongevitymaxxingSignupRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.AthleteLink) || request.TimeZoneId is not ("UTC" or "Etc/UTC"))
+            return false;
+
+        var match = CampaignHandle().Match(request.DisplayName?.Trim() ?? "");
+        return match.Success && match.Groups[1].Value.Count(char.IsAsciiDigit) is >= 3 and < 8;
+    }
+
+    [GeneratedRegex(@"^leop\s+([a-z0-9]{8})(?:\s+[ab])?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex CampaignHandle();
+
     // A snippet of code, a formula or a relative path alone is fine. This is a spam
     // check on new posts only. Continue escaping all text when rendering it.
     private static bool LooksLikeProbe(string text)
