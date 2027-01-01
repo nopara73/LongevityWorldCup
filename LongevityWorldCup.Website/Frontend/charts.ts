@@ -48,7 +48,13 @@ interface LwcChartsApi {
     readonly token: (name: string, scope?: Element | null) => string;
     readonly motion: () => boolean;
     readonly install: (chart: unknown) => void;
-    readonly readout: (chart: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string) => void;
+    readonly readout: (chart: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string, link?: LwcReadoutLink | null) => void;
+}
+
+// A reading that names someone else can lead to them: its name becomes a link.
+interface LwcReadoutLink {
+    readonly href: (raw: unknown) => string | null;
+    readonly follow: (raw: unknown, event: MouseEvent) => void;
 }
 
 interface Window {
@@ -534,6 +540,7 @@ interface Window {
         register(...items: unknown[]): void;
         defaults: Record<string, any>;
         instances?: Record<string, ChartInstance>;
+        helpers?: { getRelativePosition(event: Event, chart: ChartInstance): { x: number; y: number } };
         Interaction?: { modes?: Record<string, InteractionMode | undefined> };
     };
 
@@ -601,7 +608,7 @@ interface Window {
 
     // Dock the tooltip's own text over `host` (a legend line) while a point is
     // read, so neither the pointer nor a finger lands under the reading.
-    function readout(target: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string): void {
+    function readout(target: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string, link?: LwcReadoutLink | null): void {
         const chart = target as ChartInstance;
         const tooltip = chart?.options?.["plugins"]?.["tooltip"];
         if (!tooltip || !host || chart._lwcReadout) return;
@@ -616,6 +623,32 @@ interface Window {
         host.classList.add("lwc-readout-host");
         host.append(panel);
         let frame = 0;
+        let reading: unknown = null;
+        // The name is a link while the reading is of someone the chart can lead to.
+        const follow = (event: MouseEvent): void => {
+            if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            link.follow(reading, event);
+        };
+        // The whole docked reading leads there, so a finger need not land on the name.
+        panel.addEventListener("click", event => {
+            if (panel.querySelector("a") && !(event.target as Element).closest?.("a")) follow(event);
+        });
+        const name = (line: Element, text: string): void => {
+            const href = link?.href(reading) ?? null;
+            let anchor = line.querySelector("a");
+            if (!href) {
+                if (anchor || line.textContent !== text) line.replaceChildren(text);
+                return;
+            }
+            if (!anchor) {
+                anchor = document.createElement("a");
+                anchor.addEventListener("click", follow);
+                line.replaceChildren(anchor);
+            }
+            if (anchor.getAttribute("href") !== href) anchor.setAttribute("href", href);
+            if (anchor.textContent !== text) anchor.textContent = text;
+        };
         const render = (): void => {
             frame = 0;
             const tip = chart.tooltip;
@@ -626,18 +659,21 @@ interface Window {
                 return;
             }
             const lines = [(tip.title || []).join(" "), (tip.beforeBody || []).join(" "), ...(tip.body || []).flatMap(part => part.lines)];
+            reading = tip.dataPoints[0]?.raw ?? null;
             lines.forEach((text, index) => {
                 let line = panel.children[index];
                 if (!line) {
                     line = document.createElement(index === 0 ? "strong" : "span");
                     if (index === 1) line.className = "lwc-readout-meta";
                     if (index === 2 && otherReading) line.append(document.createElement("span"));
-                    (line.firstElementChild ?? line).append(document.createTextNode(text));
+                    if (index) (line.firstElementChild ?? line).append(document.createTextNode(text));
                     panel.append(line);
-                } else {
+                } else if (index) {
                     const content = (line.firstElementChild ?? line).firstChild!;
                     if (content.nodeValue !== text) content.nodeValue = text;
                 }
+                // The name may be a link, so it is written on its own.
+                if (!index) name(line, text);
                 // A result may also have a reading in another unit. Reserve
                 // its space without exposing it as a second spoken value.
                 if (index === 2 && otherReading) line.setAttribute("data-unit-room", otherReading(tip.dataPoints?.[0]?.raw));
@@ -651,7 +687,8 @@ interface Window {
         tooltip.external = () => { if (!frame) frame = requestAnimationFrame(render); };
         // A touch reading stays until the visitor touches elsewhere.
         const release = (event: PointerEvent): void => {
-            if (!chart.tooltip?.getActiveElements?.().length || chart.canvas.contains(event.target as Node) || controls.contains(event.target as Node)) return;
+            if (!chart.tooltip?.getActiveElements?.().length || chart.canvas.contains(event.target as Node)
+                || controls.contains(event.target as Node) || panel.contains(event.target as Node)) return;
             chart.setActiveElements?.([]);
             chart.tooltip?.setActiveElements?.([], { x: 0, y: 0 });
             chart.draw();
@@ -885,7 +922,8 @@ interface Window {
                 const items = nearest(chart, event, options, useFinalPosition);
                 const index = ownDataset(chart);
                 const own = index >= 0 ? chart.getDatasetMeta(index) : null;
-                const { x, y } = event;
+                // Chart.js supplies chart coordinates for a readout, but a click can be a raw DOM event.
+                const { x, y } = event instanceof Event && api.helpers ? api.helpers.getRelativePosition(event, chart) : event;
                 // A shared coordinate still names exactly one person. The
                 // same-age reference is a guide and has no reading to select.
                 const nearestReading = items.find(item => typeof chart.data.datasets[item.datasetIndex]?.data[item.index]?.isAthlete === "boolean");

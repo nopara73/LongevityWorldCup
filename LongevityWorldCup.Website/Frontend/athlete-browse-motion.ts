@@ -105,15 +105,15 @@
     let openerSlug = "";
     let generation = 0;
     let cardEntrance: Animation | null = null;
-    let stepEntrance: Animation | null = null;
+    let stepEntrance: Animation[] = [];
 
     function clearMotion(): void {
         generation++;
         cancelSwipe(false);
         cardEntrance?.cancel();
         cardEntrance = null;
-        stepEntrance?.cancel();
-        stepEntrance = null;
+        stepEntrance.forEach(entrance => entrance.cancel());
+        stepEntrance = [];
     }
 
     function playSafely(action: () => void): void {
@@ -147,15 +147,19 @@
     function enterStep(): void {
         const card = content();
         const direction = card?.dataset["athleteStep"];
-        const profile = card?.querySelector<HTMLElement>("#athlete-profile");
-        stepEntrance?.cancel();
-        stepEntrance = null;
-        if (!profile || !direction || !enabled() || !isOpen() || isClosing()
-            || card?.matches(".guess-mode, .is-loading, .has-load-error")) return;
-        stepEntrance = profile.animate([
-            { transform: `translateX(${direction === "previous" ? -12 : 12}px)`, opacity: .94 },
-            { transform: "none", opacity: 1 }
-        ], { duration: token("--lwc-motion-base", 200), easing: enterEase() });
+        stepEntrance.forEach(entrance => entrance.cancel());
+        stepEntrance = [];
+        if (!card || !direction || !enabled() || !isOpen() || isClosing()
+            || card.matches(".guess-mode, .is-loading, .has-load-error")) return;
+        // The sections after the profile arrive with it, so a step that keeps
+        // the reader at a result shows the same arrival there.
+        const view = card.getBoundingClientRect();
+        stepEntrance = [...card.querySelectorAll<HTMLElement>(":scope > #athlete-profile, :scope > #athlete-profile ~ div[id]")]
+            .filter(part => { const box = part.getBoundingClientRect(); return box.bottom > view.top && box.top < view.bottom; })
+            .map(part => part.animate([
+                { transform: `translateX(${direction === "previous" ? -12 : 12}px)`, opacity: .94 },
+                { transform: "none", opacity: 1 }
+            ], { duration: token("--lwc-motion-base", 200), easing: enterEase() }));
     }
 
     // Line up the locked board before the fade exposes it. A rotation or

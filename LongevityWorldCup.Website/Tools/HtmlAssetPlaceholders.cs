@@ -160,6 +160,7 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_ATHLETE_MEDIA_JS}}"] = "/js/athlete-media.js",
         ["{{ASSET_ATHLETE_MEDIA_CSS}}"] = "/css/athlete-media.css",
         ["{{ASSET_ATHLETE_MEDIA_JSON}}"] = "/assets/athlete-media.json",
+        ["{{ASSET_RESULT_VISITS_JS}}"] = "/js/result-visits.js",
         ["{{ASSET_LEADERBOARD_ORDERING_JS}}"] = "/js/leaderboard-ordering.js",
         ["{{ASSET_LEADERBOARD_ORDERING_CSS}}"] = "/css/leaderboard-ordering.css",
         ["{{ASSET_ATHLETE_HIGHLIGHTS_JS}}"] = "/js/athlete-highlights.js",

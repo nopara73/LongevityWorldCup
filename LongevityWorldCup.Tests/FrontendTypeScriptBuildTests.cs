@@ -52,6 +52,7 @@ public sealed class FrontendTypeScriptBuildTests
         "touch",
         "depth-system",
         "image-viewer",
+        "result-visits",
         "disclosure",
         "site-statistics",
         "site-statistics-tracking"
