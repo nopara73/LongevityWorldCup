@@ -128,7 +128,9 @@ public sealed class TelegramAnnouncementService(
                 else
                 {
                     var delay = TimeSpan.FromMinutes(Math.Min(10, Math.Pow(2, Math.Min(candidate.Attempts + 1, 4))));
-                    deliveries.Fail(Platform, item.Id, error.GetType().Name, delay, clearFirstAttempt: true, time.GetUtcNow());
+                    // Another worker may have started the send or recorded a rate limit during rendering.
+                    deliveries.Fail(Platform, item.Id, error.GetType().Name, delay, clearFirstAttempt: false, time.GetUtcNow(),
+                        onlyIfUnattempted: true);
                     log.LogError("Telegram could not prepare Event {EventId} ({Reason}); retry in {Delay}", item.Id, error.GetType().Name, delay);
                 }
             }

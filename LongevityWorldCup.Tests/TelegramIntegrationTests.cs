@@ -8,6 +8,7 @@ using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -327,6 +328,44 @@ public sealed class TelegramIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateImageFailurePreservesAnotherWorkersClaimOrRetryTime(bool rateLimited)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(seedLeaderboardAssets: true);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        const string platform = SocialDeliveryStore.Telegram;
+        SocialDeliveryStore.InitializeChannel(fixture.Database, platform);
+        var id = Queue(fixture, "[Keep competing](https://longevityworldcup.com/rejuvenation-olympics)");
+        var store = new SocialDeliveryStore(fixture.Database);
+        var claimed = false;
+        // The linked artwork is missing here. A second worker prepared it and started
+        // sending before the first worker could record the rendering error.
+        var imageLog = new ImageFailureLog(() =>
+        {
+            var photo = new TelegramPostRequest("Keep competing", "https://example.org/photo.png");
+            store.Prepare(platform, id, JsonSerializer.Serialize(photo), null, clock.Now);
+            claimed = store.BeginAttempt(platform, id, clock.Now, onlyIfUnattempted: true);
+            if (rateLimited)
+                store.Fail(platform, id, "HTTP429", TimeSpan.FromMinutes(1), clearFirstAttempt: true, clock.Now);
+        });
+        var requests = 0;
+        Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            requests++;
+            return Task.FromResult(Json(HttpStatusCode.OK, """{"ok":true,"result":{"message_id":42,"chat":{"id":-1001234567890,"type":"channel"}}}"""));
+        }
+
+        await CreateService(fixture, clock, Send, imageLog).DispatchAsync(customOnly: true);
+        Assert.True(claimed);
+        Assert.Equal(0, requests);
+        clock.Now = clock.Now.AddMinutes(rateLimited ? 1 : 3);
+        await CreateService(fixture, clock, Send).DispatchAsync(customOnly: true);
+        Assert.Equal(rateLimited ? 1 : 0, requests);
+        Assert.Equal(rateLimited ? "sent" : "review", Delivery(fixture, id).Status);
+    }
+
+    [Theory]
     [InlineData(403, "failed")]
     [InlineData(500, "review")]
     [InlineData(200, "review")]
@@ -389,12 +428,12 @@ public sealed class TelegramIntegrationTests
         fixture.Events.CreateCustomEvent(title, "", deliveryTargets: new(false, false, false, false, false, SendToTelegram: true));
 
     private static TelegramAnnouncementService CreateService(SocialJobIntegrationTests.SocialJobFixture fixture, TestClock clock,
-        Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
+        Func<HttpRequestMessage, Task<HttpResponseMessage>> send, ILogger<CustomEventImageService>? imageLog = null)
     {
         var config = NewConfig();
         return new(config, fixture.Events, new SocialDeliveryStore(fixture.Database),
             new TelegramApiClient(new ClientFactory(new Handler(send)), config), fixture.ThreadsEvents, fixture.Athletes,
-            new CustomEventImageService(fixture.Env, NullLogger<CustomEventImageService>.Instance), fixture.MilestoneMemes,
+            new CustomEventImageService(fixture.Env, imageLog ?? NullLogger<CustomEventImageService>.Instance), fixture.MilestoneMemes,
             clock, NullLogger<TelegramAnnouncementService>.Instance);
     }
 
@@ -411,6 +450,16 @@ public sealed class TelegramIntegrationTests
 
     private static HttpResponseMessage Json(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private sealed class ImageFailureLog(Action onFailure) : ILogger<CustomEventImageService>
+    {
+        public bool IsEnabled(LogLevel level) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error, Func<TState, Exception?, string> formatter)
+        {
+            if (level == LogLevel.Error && error is not null) onFailure();
+        }
+    }
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
