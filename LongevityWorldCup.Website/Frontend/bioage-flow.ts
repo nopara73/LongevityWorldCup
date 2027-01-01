@@ -693,6 +693,7 @@ interface Window {
         undo: { anchor: HTMLSelectElement; moves: BioageUnitMove[]; storage: string | null } | null;
     };
     const reportStates = new WeakMap<HTMLFormElement, BioageReportState>();
+    const reportSyncs = new WeakSet<BioageBiomarkerEntryController>();
     let movingReportUnits = false;
 
     function getReportState(form: HTMLFormElement): BioageReportState {
@@ -968,6 +969,18 @@ interface Window {
         if (undo.storage === null) removeLocalItem(BIOAGE_REPORT_UNITS_KEY);
         else setLocalItem(BIOAGE_REPORT_UNITS_KEY, undo.storage);
         moveReportUnits(controller, moves, true);
+    }
+
+    // Check again once the current edit is over: a script that fills several
+    // fields (a pasted report) can mark their units chosen after their events.
+    function scheduleReportUnits(controller: BioageBiomarkerEntryController): void {
+        syncReportUnits(controller);
+        if (reportSyncs.has(controller)) return;
+        reportSyncs.add(controller);
+        queueMicrotask(() => {
+            reportSyncs.delete(controller);
+            if (!controller.restoring) syncReportUnits(controller);
+        });
     }
 
     function syncReportUnits(controller: BioageBiomarkerEntryController): void {
@@ -2633,7 +2646,7 @@ interface Window {
             controller.nextInput = next;
         }
         syncDomainTallies(controller);
-        if (!controller.restoring) syncReportUnits(controller);
+        if (!controller.restoring) scheduleReportUnits(controller);
         controller.inputs.forEach((input, index) => {
             const hasOtherIncompleteInput = incompleteInputs.some(candidate => candidate !== input);
             const enterKeyHint = (controller.isUpdate
