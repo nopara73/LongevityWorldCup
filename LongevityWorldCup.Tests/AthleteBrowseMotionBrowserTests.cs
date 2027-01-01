@@ -162,6 +162,35 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.Equal(top, await link.EvaluateAsync<double>("link => link.getBoundingClientRect().top"), 1.0);
     }
 
+    [Theory]
+    [InlineData("a.athlete-name")]
+    [InlineData("a.athlete-profile-link")]
+    public async Task RotatingAfterBack_KeepsTheTappedAthleteClearOfPinnedControls(string opener)
+    {
+        await using var context = await NewContextAsync(360, 800, dark: false, reducedMotion: true);
+        var page = await context.NewPageAsync();
+        await NavigateToLeaderboardAsync(page, "/leaderboard#rank-90");
+        var link = page.Locator("#rank-90 " + opener);
+        await link.TapAsync();
+        await WaitForProfileAsync(page);
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+
+        foreach (var (width, height) in new[] { (800, 360), (360, 800) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(link).ToBeFocusedAsync();
+            Assert.True(await link.EvaluateAsync<bool>("""
+                link => {
+                    const r = link.getBoundingClientRect();
+                    return [r.top + 2, r.bottom - 2].every(y =>
+                        link.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+                }
+                """));
+        }
+    }
+
     [Fact]
     public async Task ClosingAfterRotation_KeepsTheOriginalNameInView()
     {

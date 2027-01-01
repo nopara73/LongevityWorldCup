@@ -41,6 +41,7 @@
     let deckHeight = 0;
     let desktopSlot = 0;
     let measuredWidth = 0;
+    let measuredHeight = 0;
     let measuredFont = 0;
     let measuredCompact = compact.matches;
     let layoutFrame = 0;
@@ -66,6 +67,23 @@
     board.addEventListener("focusout", () => {
         put(focusedResult, "--lb-deck-height", "");
         focusedResult = null;
+    });
+
+    // A tap restores focus without a keyboard ring. Follow the returned
+    // athlete through rotation, but never pull a reader back after a swipe.
+    let returnedResult: HTMLElement | null = null;
+    document.getElementById("detailsModal")?.addEventListener("athlete-dialog-closed", () => {
+        if (!focusedResult) return;
+        returnedResult = focusedResult;
+        const controller = new AbortController();
+        const stop = () => {
+            returnedResult = null;
+            controller.abort();
+        };
+        focusedResult.addEventListener("blur", stop, { signal: controller.signal });
+        for (const type of ["pointerdown", "touchstart", "wheel", "keydown", "popstate", "pagehide"]) {
+            window.addEventListener(type, stop, { capture: true, passive: true, signal: controller.signal });
+        }
     });
 
     function offsets(): void {
@@ -178,7 +196,9 @@
             scheduleLayout();
             return;
         }
+        const resized = sizeChanged || measuredHeight !== window.innerHeight;
         measuredWidth = width;
+        measuredHeight = window.innerHeight;
         measuredFont = font;
         measuredCompact = compact.matches;
         const resting = state === "rest";
@@ -254,6 +274,11 @@
         // Native sticky surfaces share these measurements. Until they exist,
         // the full board retains its ordinary in-flow controls and filters.
         if (!main!.classList.contains("has-dock-layout")) main!.classList.add("has-dock-layout");
+        // The first pass can temporarily undock the toolbar. Only the
+        // completed layout has the right clearance for the focused row.
+        if (resized && returnedResult && returnedResult === focusedResult && !window.LwcPointer?.refitResult(returnedResult)) {
+            returnedResult.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        }
         if (window.lwcInitialJump && !window.lwcInitialJump.aborted && location.hash.startsWith("#rank-")) {
             document.dispatchEvent(new Event("lwc:standings-layout"));
         }
