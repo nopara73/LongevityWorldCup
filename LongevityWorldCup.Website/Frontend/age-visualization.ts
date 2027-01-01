@@ -814,6 +814,12 @@
             var selected = readings[selectedIndex];
             if (!selected || reading.bio - reading.chrono < selected.bio - selected.chrono) selectedIndex = index;
         });
+        // Open on the competition draw while keeping every report available in the picker.
+        const ranked = bortz && athleteData?.bortzRankResult;
+        if (ranked) {
+            const index = readings.findIndex(reading => reading.date === ranked.date && reading.bio === ranked.bio);
+            if (index >= 0) selectedIndex = index;
+        }
         return { readings: readings, selectedIndex: selectedIndex };
     }
 

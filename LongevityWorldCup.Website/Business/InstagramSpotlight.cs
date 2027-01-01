@@ -120,7 +120,7 @@ internal sealed record InstagramSpotlight(string Slug, InstagramAthleteCard Card
         {
             ["DateOfBirth"] = athlete.Source["DateOfBirth"]?.DeepClone(),
             ["Biomarkers"] = earlier
-        }, date);
+        }, date, SeasonFinalizerService.SeasonYear);
         var best = athlete.IsPro ? previous.BortzRankResult : previous.PhenoRankResult;
         return best?.AgeReduction - result.AgeReduction;
     }

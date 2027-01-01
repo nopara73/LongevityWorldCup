@@ -197,7 +197,10 @@ public sealed class EntryJourneyBrowserTests(
                 for (const card of cards) {
                     const name = card.querySelector('.track-name').textContent.trim();
                     const dt = card.querySelector('.play-join-meta dt');
-                    if (dt.textContent.trim() !== 'Entry') issues.push(`${name}: entry price does not lead the specs`);
+                    const season = document.querySelector('meta[name="lwc-season"]').content;
+                    const entry = card.dataset.proPhase === 'results' ? `${season} Pro entry`
+                        : card.dataset.proPhase === 'closed' ? 'All-time entry' : 'Entry';
+                    if (dt.textContent.trim() !== entry) issues.push(`${name}: entry price does not lead the specs`);
                     const price = card.querySelector('.join-amateur-entry-cell > .pro-new-price, #joinProEntryPrice');
                     const other = card.querySelectorAll('.play-join-meta dd')[1];
                     const ratio = parseFloat(getComputedStyle(price).fontSize) / parseFloat(getComputedStyle(other).fontSize);

@@ -270,6 +270,7 @@ interface LwcFlowActionDockApi {
 }
 
 interface AgeVisualizationAthlete {
+    readonly bortzRankResult?: { readonly date: string; readonly bio: number } | null;
     readonly bestBiomarkerValues?: readonly number[];
     readonly bestBortzValues?: readonly number[];
     readonly chronoAtLowestPhenoAge?: number;

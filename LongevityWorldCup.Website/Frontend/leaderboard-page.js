@@ -7532,12 +7532,9 @@ function fetchFullAthleteData(athleteData, options) {
             updatePageTitleForAthlete(athleteData.displayName, rankSummary.ultimateRank, fullAthleteData.Disqualification);
 
             // Resolve the result with its profile; canvas work can follow the first paint.
-            const bioAge = (athleteData.lowestBortzAge != null && Number.isFinite(athleteData.lowestBortzAge))
-                ? athleteData.lowestBortzAge
-                : athleteData.lowestPhenoAge;
-            const chronoAge = (athleteData.lowestBortzAge != null && Number.isFinite(athleteData.lowestBortzAge))
-                ? athleteData.chronoAtLowestBortzAge
-                : athleteData.chronoAtLowestPhenoAge;
+            const clock = bloodworkMatchClock(athleteData) ?? (athleteData.bortzRankResult ? 'bortz' : 'pheno');
+            const bioAge = clock === 'bortz' ? athleteData.lowestBortzAge : athleteData.lowestPhenoAge;
+            const chronoAge = clock === 'bortz' ? athleteData.chronoAtLowestBortzAge : athleteData.chronoAtLowestPhenoAge;
 
             populateProofsGallery(fullAthleteData);
             const biomarkerHistory = buildBiomarkerHistory(fullAthleteData);
@@ -7546,7 +7543,7 @@ function fetchFullAthleteData(athleteData, options) {
             // Commit result text and controls with this identity. Only the
             // canvas dependency and construction wait until after its first paint.
             generateAgeVisualization(bioAge, chronoAge, athleteData, athleteData.playComparison?.peers.map(radarSample) ?? athleteResults, biomarkerHistory.clockResults,
-                () => window.ensureChartJs(), bloodworkMatchClock(athleteData));
+                () => window.ensureChartJs(), clock);
             if (!modalContent) {
                 console.error('Modal content element not found');
                 return;

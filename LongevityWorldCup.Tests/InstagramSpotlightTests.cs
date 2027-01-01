@@ -14,10 +14,11 @@ public sealed class InstagramSpotlightTests
     [InlineData(true)]
     public void PersonalBest_UsesThePreviousBestReductionOnTheSameClock(bool pro)
     {
-        var board = Board(Panel("2025-01-01", 15, pro), Panel("2026-02-01", 18, pro), Panel("2026-12-10", 12, pro));
+        var firstDate = pro ? "2026-01-01" : "2025-01-01";
+        var board = Board(Panel(firstDate, 15, pro), Panel("2026-02-01", 18, pro), Panel("2026-12-10", 12, pro));
         var accepted = Event(EventType.TestResultAccepted, "date[2026-12-10]");
         var result = InstagramSpotlight.Select([accepted], [accepted], board, Now)[accepted.Id];
-        var first = Board(Panel("2025-01-01", 15, pro)).Athletes.Single();
+        var first = Board(Panel(firstDate, 15, pro)).Athletes.Single();
         Assert.Equal(first.Metric("ultimate")!.Value - board.Athletes.Single().Metric("ultimate")!.Value,
             result.Improvement!.Value, 8);
         Assert.Equal(pro ? "Bortz" : "Pheno", result.Card.Featured.Clock);

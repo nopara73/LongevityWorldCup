@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
+    public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush, TimeProvider timeProvider)
     {
         private readonly RequestDelegate _next = next;
         private sealed record Template(byte[] Bytes, string Html);
@@ -382,7 +382,7 @@ namespace LongevityWorldCup.Website.Middleware
                         head = CompactStaticMarkup(head);
 
                     var season = SeasonFinalizerService.SeasonYear;
-                    var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+                    var now = timeProvider.GetUtcNow();
                     var seasonClosed = now >= SeasonFinalizerService.ClosesAtUtc;
                     var acceptingResults = now.Year > season && !seasonClosed;
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch

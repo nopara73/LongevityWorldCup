@@ -167,7 +167,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Equal(first.Signature, alias.Signature);
         Assert.Equal("Hungary Women's League", first.DisplayName);
         Assert.Equal("Ultimate", first.Subtitle);
-        roster[2]!["Biomarkers"]![1]!["AlbGL"] = 45;
+        roster[2]!["Biomarkers"]![1]!["AlbGL"] = 45d;
         Assert.True(images.TryGetLeaderboardPayload("/leaderboard", new QueryString("?filters=Hungary,Women's").ToQuery(), out var changedScore));
         Assert.Equal(first.Top3Slugs, changedScore.Top3Slugs);
         Assert.NotEqual(first.Scores, changedScore.Scores);
