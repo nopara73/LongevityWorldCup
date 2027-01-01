@@ -862,17 +862,27 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (scroll) window.lwcKeepPanelFocusVisible?.(list, activeItem);
         }
 
-        function render(): void {
-            const query = input.value.trim();
-            const available = options.getOptions();
-            // The list keeps its order by team size; a whole name, in any
-            // language, comes before every partial one.
-            const found = options.hideExactMatch && available.some(option => option.name === query)
+        // The list keeps its order by team size; a whole name, in any
+        // language, comes before every partial one.
+        function suggestionsFor(query: string, available: readonly FlagOption[]) {
+            return options.hideExactMatch && available.some(option => option.name === query)
                 ? []
                 : available.flatMap(option => {
                     const match = matchFlagName(option.name, query);
                     return match ? [{ option, match }] : [];
                 }).sort((a, b) => Number(b.match.exact) - Number(a.match.exact)).slice(0, options.limit);
+        }
+
+        function rowsShown(found: ReturnType<typeof suggestionsFor>): string {
+            return found.map(({ option, match }) => option.name + "\u0000" + (match.alias?.key ?? "")).join("\u0001");
+        }
+        let shownRows = "";
+
+        function render(): void {
+            const query = input.value.trim();
+            const available = options.getOptions();
+            const found = suggestionsFor(query, available);
+            shownRows = rowsShown(found);
             const matches = found.map(entry => entry.option);
             if (!matches.length || !input.parentElement) {
                 close();
@@ -974,9 +984,16 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             warmFlagFacts(options.getOptions().map(option => option.name));
             if (!holdOpen) open();
         });
-        // Names arriving while the visitor types can add rows, such as Germany under "Deutsch".
+        // Names arriving while the visitor types can add rows, such as Germany
+        // under "Deutsch". A list they leave as it was keeps the row being chosen.
         onFlagNames(() => {
-            if (wantsSuggestions && !composing && document.activeElement === input && input.value.trim()) render();
+            const query = input.value.trim();
+            if (!wantsSuggestions || composing || document.activeElement !== input || !query) return;
+            if (rowsShown(suggestionsFor(query, options.getOptions())) === shownRows) return;
+            const active = currentFocus >= 0 ? optionRows()[currentFocus]?.dataset["value"] : undefined;
+            render();
+            const index = active === undefined ? -1 : optionRows().findIndex(row => row.dataset["value"] === active);
+            if (index >= 0) setActive(index, false);
         });
         // Keep the last committed flag while the keyboard is choosing a character.
         function startComposition(): void {
