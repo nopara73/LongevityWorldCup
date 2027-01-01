@@ -3219,7 +3219,9 @@ interface Window {
             lane.style.setProperty('--lane-chronological', String(chronological));
             lane.style.setProperty('--lane-age', text);
             setAttributeIfChanged(lane, 'data-bioage-gap-tone', tone);
+            syncLaneDecades(lane, decades);
         }
+        syncPaperFacts(resultElement, chronological);
 
         liveResultValues.set(resultElement, age);
         syncLiveReadout();
@@ -3589,6 +3591,51 @@ interface Window {
         return lane;
     }
 
+    // The screen's decade ticks are a fill, which paper leaves out, so each
+    // decade also has an empty mark of its own that only print draws.
+    function syncLaneDecades(lane: HTMLElement, decades: number): void {
+        const marks = Array.from(lane.querySelectorAll<HTMLElement>('.bioage-age-lane__decade'));
+        for (let decade = marks.length; decade <= decades; decade++) {
+            const mark = document.createElement('span');
+            mark.className = 'bioage-age-lane__decade';
+            mark.style.setProperty('--decade', String(decade));
+            lane.append(mark);
+        }
+        marks.slice(decades + 1).forEach(mark => mark.remove());
+    }
+
+    // Paper can't go back to the first step, so a printed result carries the
+    // age at the draw and its date, from the same calculation as the figure.
+    // The screen shows both on the first step; only print shows this copy.
+    function syncPaperFacts(resultElement: HTMLElement, chronological: number): void {
+        const holder = resultElement.querySelector<HTMLElement>('#validAgeInput');
+        if (!holder) return;
+        let facts = holder.querySelector<HTMLElement>('.bioage-paper-facts');
+        const draw = document.querySelector<HTMLInputElement>('#blood-draw-date')?.value || '';
+        const drawn = /^\d{4}-\d{2}-\d{2}$/.test(draw) ? new Date(`${draw}T00:00:00Z`) : null;
+        if (!Number.isFinite(chronological) || !drawn || Number.isNaN(drawn.getTime())) {
+            facts?.remove();
+            return;
+        }
+        if (!facts) {
+            facts = document.createElement('dl');
+            facts.className = 'bioage-paper-facts';
+            facts.hidden = true;
+            for (const label of ['Chronological age', 'Blood draw date']) {
+                const fact = document.createElement('div');
+                const term = document.createElement('dt');
+                term.textContent = label;
+                fact.append(term, document.createElement('dd'));
+                facts.append(fact);
+            }
+            holder.append(facts);
+        }
+        const [age, date] = Array.from(facts.querySelectorAll('dd'));
+        setTextIfChanged(age!, chronological.toFixed(1));
+        setTextIfChanged(date!, drawn.toLocaleDateString('en-GB',
+            { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
+    }
+
     function ensureLiveReadout(): HTMLButtonElement {
         if (liveReadout) return liveReadout;
         const button = document.createElement('button');
@@ -3909,6 +3956,16 @@ interface Window {
         });
         controller.form.addEventListener('focusout', event => {
             if (liveTimer && event.target instanceof HTMLInputElement) scheduleLiveInstrument(true);
+        });
+        // Printing right after a keystroke settles the pending figure first,
+        // so the sheet shows the result of the values printed beside it.
+        // Some share sheets print without beforeprint; the media still changes.
+        const settleForPaper = () => {
+            if (liveTimer) flushLiveInstrument();
+        };
+        window.addEventListener('beforeprint', settleForPaper);
+        window.matchMedia('print').addEventListener?.('change', event => {
+            if (event.matches) settleForPaper();
         });
         const otherKey = getBioageDraftKey(otherClock(controller.clock));
         let draftOnHide: string | null | undefined;
