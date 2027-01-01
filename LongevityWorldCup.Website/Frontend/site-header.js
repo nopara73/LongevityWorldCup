@@ -335,6 +335,284 @@ window.addEventListener('resize', () => {
         }
     }));
 });
+
+// A turned phone, a snapped window or a split screen gives the page a new
+// width. Keep the same words on the line under the header from the first new
+// frame, on the page or in what is open over it. A phone anchors its own turn
+// once the pinned header lets its probe through; elsewhere the fluid type and
+// spacing change with the width, and the browser drops its own scroll
+// anchoring for any layout whose spacing changed.
+(() => {
+    const place = { width: window.innerWidth, scroller: null, target: null, words: null, share: .5, line: 0, top: 0, height: 0, settled: null };
+    let hold = null;
+    let placeFrame = 0;
+    let settleTimer = 0;
+    let touching = false;
+    let gestureAt = -Infinity;
+    const moving = () => touching || performance.now() - gestureAt < 250;
+    const locked = () => /\b(no-scroll|site-menu-open|athlete-scroll-locked)\b/.test(document.body.className);
+    const pinned = (element, scroller) => {
+        for (let node = element; node && node !== document.body && node !== scroller; node = node.parentElement) {
+            const position = getComputedStyle(node).position;
+            if (position === 'sticky' || position === 'fixed') return node;
+        }
+        return null;
+    };
+    // Keyboard focus that scrolls with its page or layer is revealed by the page.
+    const travels = element => {
+        for (let node = element; node && node !== document.body; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.position === 'sticky' || style.position === 'fixed') return false;
+            if (node !== element && /(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return true;
+        }
+        return true;
+    };
+    // A field in use and keyboard focus are kept in view by their own page, a
+    // linked destination is still landing, and a page that turns the browser's
+    // anchoring off keeps its own place: none becomes a scroll of the keeper's.
+    const deferred = () => {
+        const active = document.activeElement;
+        return !!window.lwcInitialJump && !window.lwcInitialJump.aborted
+            || !!active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)
+                || active !== document.body && active.matches(':focus-visible') && travels(active))
+            || !place.scroller && getComputedStyle(document.documentElement).overflowAnchor === 'none';
+    };
+    // A profile, a proof or a drawer open over the page scrolls on its own.
+    function openScroller() {
+        for (let node = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+            node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+            if (!/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY) || node.scrollHeight <= node.clientHeight + 1) continue;
+            // A sticky sidebar that scrolls is part of the page, not over it.
+            let layer = node.closest('dialog[open], [aria-modal="true"]');
+            for (let up = node; !layer && up && up !== document.body; up = up.parentElement) {
+                if (getComputedStyle(up).position === 'fixed') layer = up;
+            }
+            return layer ? node : null;
+        }
+        return null;
+    }
+    const scrolled = scroller => scroller ? scroller.scrollTop : window.scrollY;
+
+    // The reading line sits under the header and any bar pinned below it,
+    // including one that leaves a narrow gap under the header.
+    function readingLine(x, scroller) {
+        let y = (parseFloat(getComputedStyle(scroller ?? document.documentElement).scrollPaddingTop) || 0) + 2;
+        if (scroller) y += Math.max(scroller.getBoundingClientRect().top + scroller.clientTop, 0);
+        const cover = hit => hit && scroller && !scroller.contains(hit) ? hit : pinned(hit, scroller);
+        for (let step = 0; step < 6 && y < window.innerHeight; step++) {
+            const pin = cover(document.elementFromPoint(x, y)) ?? cover(document.elementFromPoint(x, y + 12));
+            if (!pin) break;
+            y = Math.max(y + 2, pin.getBoundingClientRect().bottom + 2);
+        }
+        return y;
+    }
+
+    // One character on the reading line holds the place to the letter.
+    function wordsAt(x, y, target) {
+        let node = null, index = 0;
+        if (document.caretPositionFromPoint) {
+            const caret = document.caretPositionFromPoint(x, y);
+            node = caret?.offsetNode ?? null;
+            index = caret?.offset ?? 0;
+        } else if (document.caretRangeFromPoint) {
+            const caret = document.caretRangeFromPoint(x, y);
+            node = caret?.startContainer ?? null;
+            index = caret?.startOffset ?? 0;
+        }
+        if (node?.nodeType !== Node.TEXT_NODE || !node.length || !target.contains(node)) return null;
+        const words = document.createRange();
+        index = Math.min(index, node.length - 1);
+        words.setStart(node, index);
+        words.setEnd(node, index + 1);
+        const box = words.getBoundingClientRect();
+        return box.height && box.top <= y + 1 && box.bottom >= y - 1 ? words : null;
+    }
+
+    const placeTop = () => {
+        const words = place.words?.getBoundingClientRect();
+        return words?.height ? words.top : place.target.getBoundingClientRect().top;
+    };
+    // Where the place sits in the document rather than on the screen.
+    const placeDepth = () => placeTop() + scrolled(place.scroller);
+
+    function notePlace() {
+        placeFrame = 0;
+        // A new width is held rather than noted, and a moving page settles first.
+        if (hold || window.innerWidth !== place.width) return;
+        if (moving()) {
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(queuePlace, 160);
+            return;
+        }
+        const scroller = openScroller();
+        // Until the reader moves it, a turn back returns to where they began.
+        // The browser's own anchoring of late content leaves it where it was.
+        if (place.settled !== null && place.scroller === scroller && place.target?.isConnected
+            && Math.abs(placeTop() - place.settled) < 1) return;
+        place.target = place.words = place.settled = null;
+        place.scroller = scroller;
+        // The top of a page stays the top.
+        if (scrolled(scroller) <= 0 || !scroller && locked()) return;
+        const bottom = scroller ? Math.min(scroller.getBoundingClientRect().bottom, window.innerHeight) : window.innerHeight;
+        const tall = scroller ? scroller.clientHeight : window.innerHeight;
+        // Between two paragraphs, the next line down is the place.
+        for (let drop = 0; drop <= 96; drop += 16) {
+            for (const share of [0.5, 0.3, 0.7]) {
+                const x = window.innerWidth * share;
+                const line = readingLine(x, scroller);
+                const y = line + drop;
+                if (y >= bottom) return;
+                let target = document.elementFromPoint(x, y);
+                // A stretched link covers its row: hold the box that holds the line.
+                while (target && target !== document.body && target !== scroller) {
+                    const box = target.getBoundingClientRect();
+                    if (box.top <= y && box.bottom >= y) break;
+                    target = target.parentElement;
+                }
+                if (!target || target === document.body || target === scroller
+                    || scroller && !scroller.contains(target) || pinned(target, scroller)) continue;
+                const box = target.getBoundingClientRect();
+                // Hold what the reader can see, not a sliver left under a pinned heading.
+                if (box.height > tall || box.bottom < y + 8) continue;
+                const words = wordsAt(x, y, target);
+                Object.assign(place, { target, words, share, line, top: words ? words.getBoundingClientRect().top : box.top, height: words ? 0 : box.height });
+                return;
+            }
+        }
+    }
+    function queuePlace() {
+        if (!placeFrame) placeFrame = requestAnimationFrame(notePlace);
+    }
+
+    // Set the place back on the reading line: in the first frame at the new
+    // width, after that frame's layout, and in each frame while the page
+    // settles, through the browser's own corrections. A gesture or a lock ends it.
+    function applyHold() {
+        if (!hold) return;
+        const { scroller, target, words } = place;
+        if (!target?.isConnected || (scroller ? !scroller.contains(target) : locked()) || pinned(target, scroller)) {
+            endHold();
+            return;
+        }
+        // Someone else scrolled while the page stood still: a script, a reveal
+        // or a restored position now owns the place.
+        if (hold.y !== null && Math.abs(scrolled(scroller) - hold.y) >= 1 && Math.abs(placeDepth() - hold.depth) < 1) {
+            endHold();
+            return;
+        }
+        const box = target.getBoundingClientRect();
+        const line = readingLine(window.innerWidth * place.share, scroller);
+        const wordsBox = words?.getBoundingClientRect();
+        const now = wordsBox?.height ? wordsBox.top : box.top;
+        // A block across the line keeps the same share of itself above it.
+        const above = place.line - place.top;
+        const want = place.height && above > 0 ? line - above / place.height * box.height : line - above;
+        const miss = now - want;
+        if (Math.abs(miss) >= 1) {
+            // A correction that changed nothing cannot be made: stop trying.
+            if (Math.abs(miss - hold.miss) < 1) {
+                endHold();
+                return;
+            }
+            (scroller ?? window).scrollBy({ top: miss, behavior: 'instant' });
+            hold.miss = miss;
+            hold.calm = 0;
+        } else {
+            hold.miss = NaN;
+            hold.calm++;
+        }
+        hold.y = scrolled(scroller);
+        hold.depth = placeDepth();
+        // Let go once the layout has been quiet for a few frames.
+        if (hold.calm >= 8 || performance.now() >= hold.until) {
+            endHold();
+            return;
+        }
+        // Queue again from here, so the next frame's check follows the refits
+        // the page queued in this one.
+        cancelAnimationFrame(hold.frame);
+        hold.frame = requestAnimationFrame(() => {
+            if (!hold) return;
+            hold.frame = 0;
+            applyHold();
+        });
+    }
+    function endHold() {
+        if (hold?.frame) cancelAnimationFrame(hold.frame);
+        hold?.watch.disconnect();
+        hold = null;
+        place.width = window.innerWidth;
+        place.settled = place.target?.isConnected ? placeTop() : null;
+        queuePlace();
+    }
+
+    // Leave a finger, a fling, a wheel or the keyboard to finish first.
+    const gesture = () => {
+        gestureAt = performance.now();
+        if (hold) endHold();
+    };
+    window.addEventListener('touchstart', () => { touching = true; gesture(); }, { passive: true, capture: true });
+    const lift = () => { touching = false; gesture(); };
+    window.addEventListener('touchend', lift, { passive: true, capture: true });
+    window.addEventListener('touchcancel', lift, { passive: true, capture: true });
+    window.addEventListener('wheel', gesture, { passive: true, capture: true });
+    window.addEventListener('keydown', event => {
+        if (/^(Page(Up|Down)|Home|End|Arrow(Up|Down)| )$/.test(event.key)) gesture();
+    }, true);
+    // The page and what is open over it scroll; a sideways strip does not count.
+    const tops = new WeakMap();
+    document.addEventListener('scroll', event => {
+        const scroller = event.target === document ? null : event.target;
+        if (scroller) {
+            if (tops.get(scroller) === scroller.scrollTop) return;
+            tops.set(scroller, scroller.scrollTop);
+        }
+        if (performance.now() - gestureAt < 1000) gesture();
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(queuePlace, 160);
+    }, { passive: true, capture: true });
+    document.addEventListener('scrollend', queuePlace, { capture: true });
+    // The address bar and the keyboard change only the height: nothing moves.
+    window.addEventListener('resize', () => {
+        const width = window.innerWidth;
+        if (width === (hold ? hold.width : place.width)) return;
+        // Decide before this frame's own scroll events arrive.
+        if (!hold && (moving() || !place.target?.isConnected || deferred()
+            || (place.scroller ? !place.scroller.contains(place.target) : locked()))) {
+            place.width = width;
+            queuePlace();
+            return;
+        }
+        if (!hold) {
+            // Observers run in the order they were made. A new one reports
+            // after the board's and the header's own refits in this frame.
+            hold = { width, until: 0, frame: 0, calm: 0, miss: NaN, y: null, depth: 0, watch: new ResizeObserver(applyHold) };
+            hold.watch.observe(document.documentElement);
+            if (place.scroller) for (const part of [place.scroller, ...[...place.scroller.children].slice(0, 40)]) hold.watch.observe(part);
+        }
+        Object.assign(hold, { width, until: performance.now() + 2000, calm: 0, miss: NaN });
+        if (!hold.frame) hold.frame = requestAnimationFrame(() => {
+            if (!hold) return;
+            hold.frame = 0;
+            applyHold();
+        });
+    });
+    // Late content, a restored visit, an opened dialog or a new field settles a new place.
+    new ResizeObserver(() => { if (!hold) queuePlace(); }).observe(document.documentElement);
+    document.addEventListener('focusin', queuePlace);
+    document.addEventListener('focusout', queuePlace);
+    // Back, Forward and a new fragment bring their own place.
+    const arrive = () => {
+        if (hold) endHold();
+        place.width = window.innerWidth;
+        place.target = place.words = place.settled = null;
+        queuePlace();
+    };
+    window.addEventListener('pageshow', arrive);
+    window.addEventListener('popstate', arrive);
+    window.addEventListener('hashchange', arrive);
+    queuePlace();
+})();
 window.addEventListener('pageshow', event => {
     // Forward can revive a profile frozen while Close was traversing back to a story.
     if (event.persisted && history.state?.athleteDialogDepth) {

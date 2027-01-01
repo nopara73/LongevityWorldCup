@@ -948,7 +948,23 @@ body.athlete-scroll-locked {
            Begin half a pixel early so the threshold itself is on the opaque step. */
         animation-range: max(0px, calc(var(--site-sticky-threshold) - 0.5px)) 100%;
     }
-    .site-sticky-header[data-scroll-handoff].visible { pointer-events: auto; }
+}
+/* A turning phone keeps whatever sits at the top middle of the screen where it
+   was. Let that top row through the pinned bar to the page beneath, so a turn
+   holds the reader's place rather than the bar. The controls and the rest of
+   the bar still take every tap. */
+.site-sticky-header.visible {
+    pointer-events: none;
+}
+:where(.site-sticky-header.visible) > * {
+    pointer-events: auto;
+}
+.site-sticky-header.visible::after {
+    content: "";
+    position: absolute;
+    inset: 1px 0 0;
+    z-index: -1;
+    pointer-events: auto;
 }
 @keyframes site-sticky-presence {
     from { opacity: 0; }
@@ -2821,6 +2837,21 @@ html:has(> body > #site-menu[open][data-page-scrollbar]) { scrollbar-gutter: sta
             top: 0;
             z-index: 998;
             clip-path: inset(0 0 calc(var(--header-trim) - var(--header-glow-space)));
+            /* Pinned like the bar: a turn holds the page under its top row. */
+            pointer-events: none;
+        }
+
+        :where(html[data-header-condense] header[role="banner"]) > * {
+            pointer-events: auto;
+        }
+
+        html[data-header-condense] header[role="banner"]::after {
+            content: "";
+            position: absolute;
+            /* The stacked homepage lift moves the box above the screen's edge. */
+            inset: calc(1px - var(--condense-lift, 0px) * var(--header-lift-phase, 0)) 0 0;
+            z-index: -1;
+            pointer-events: auto;
         }
 
         html[data-header-condense="stacked"] header[role="banner"] {
