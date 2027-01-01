@@ -2438,7 +2438,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 }
 
 /* The selected unit stays visible alongside a separate, explicit action. */
-.bioage-biomarker-entry-ready .input-group .bioage-unit-suggestion {
+.bioage-biomarker-entry-ready .input-group :is(.bioage-unit-suggestion, .bioage-unit-choices, .bioage-unit-follow) {
     grid-column: 1 / -1;
     min-height: 44px;
     min-width: 0;
@@ -2457,9 +2457,101 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     cursor: pointer;
 }
 
-.bioage-unit-suggestion:focus-visible {
+:is(.bioage-unit-suggestion, .bioage-unit-choice, .bioage-unit-follow):focus-visible {
     outline: 3px solid currentColor;
     outline-offset: -4px;
+}
+
+.bioage-biomarker-entry-ready .input-group :is(.bioage-unit-choices, .bioage-unit-follow)[hidden] {
+    display: none;
+}
+
+/* Units the number cannot choose between: one "Use" and each unit its own
+   press, listed under one another where the field is narrow. */
+.bioage-biomarker-entry-ready .input-group .bioage-unit-choices {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0.1rem;
+    padding-block: 0.3rem;
+    text-decoration: none;
+    cursor: default;
+}
+
+.bioage-unit-choices > span:first-child {
+    flex: none;
+    overflow-wrap: normal;
+}
+
+.bioage-unit-choices > span:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+}
+
+.bioage-unit-choice {
+    min-height: 1.75rem;
+    margin: 0;
+    padding: 0 0.3rem;
+    border: 0;
+    border-radius: var(--lwc-radius-sm, 4px);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+}
+
+@media (pointer: coarse) {
+    .bioage-unit-choice { min-height: 44px; }
+}
+
+/* The rest of a report, in one press, then the way back in the same place. */
+.bioage-biomarker-entry-ready .input-group .bioage-unit-follow {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    text-decoration: none;
+}
+
+.bioage-unit-follow > span {
+    text-wrap: balance;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+}
+
+.bioage-unit-follow > svg {
+    display: none;
+    flex: none;
+    width: 1.35em;
+    height: 1.35em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.bioage-biomarker-entry-ready .input-group .bioage-unit-follow[data-bioage-follow="undo"] {
+    background-color: var(--bioage-band);
+    color: var(--lwc-muted, #52606d);
+}
+
+.bioage-unit-follow[data-bioage-follow="undo"] > svg {
+    display: block;
+}
+
+.bioage-unit-follow[data-bioage-follow="undo"] > span {
+    display: none;
+}
+
+/* Which menus the press moves, while it is pointed at or focused. */
+:is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group.bioage-unit--preview select {
+    background-color: var(--lwc-warning-soft, #fff4d6);
+    color: color-mix(in srgb, var(--lwc-warning, #9a6700) 85%, var(--lwc-ink, #17212b));
 }
 
 /* Leave long labels and enlarged type a full row. */
