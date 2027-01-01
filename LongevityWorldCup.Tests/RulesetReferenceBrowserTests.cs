@@ -180,6 +180,31 @@ public sealed class RulesetReferenceBrowserTests(
     }
 
     [Fact]
+    public async Task Faq_ComparingMarkerListsKeepsBothAnswersOnReturn()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        const string pheno = "#from-which-biomarkers-can-i-calculate-my-pheno-age";
+        const string bortz = "#from-which-biomarkers-can-i-calculate-my-bortz-age";
+        await page.Locator(pheno + " ~ .ruleset-faq-toggle").ClickAsync();
+        await page.Locator(bortz + " ~ .ruleset-faq-toggle").ClickAsync();
+        var calculator = page.Locator(bortz + "-answer a[href='/bortz-age']");
+        await calculator.ClickAsync();
+        await page.WaitForURLAsync("**/bortz-age");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(pheno + " ~ .ruleset-faq-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(calculator).ToBeInViewportAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(calculator).ToBeInViewportAsync();
+        Assert.Equal(bortz, new Uri(page.Url).Fragment);
+    }
+
+    [Fact]
     public async Task Faq_QuestionLinksStillNavigateAndBiomarkerListsKeepEveryMarker()
     {
         await using var context = await NewContextAsync(Browser, App, new());

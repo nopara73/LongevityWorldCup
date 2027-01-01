@@ -475,6 +475,39 @@ function setDocumentationNavOpen(documentationNav, open) {
     const historyVisit = visit === "back_forward";
     let initialFragment = !historyVisit && visit !== "reload" && window.location.hash;
     let restoredTop = historyVisit && window.location.hash ? window.scrollY : 0;
+    let comparisonTop;
+
+    // A shared fragment names one answer. On return, reopen the other answers
+    // after the Ruleset has bound its toggles on document, before restoring scroll.
+    window.addEventListener("DOMContentLoaded", () => {
+        const faq = document.querySelector(".ruleset-faq.is-enhanced");
+        if (!faq) return;
+        const saved = history.state?.rulesetAnswers;
+        if (Array.isArray(saved)) {
+            for (const id of saved) window.LwcDocumentationRevealTarget(document.getElementById(id));
+            const key = window.navigation?.currentEntry?.key;
+            try {
+                const place = JSON.parse(sessionStorage.getItem("rulesetComparison") || "null");
+                if (key && place?.key === key && place.width === innerWidth) comparisonTop = place.top;
+            } catch { /* Leave scroll restoration to the browser. */ }
+        }
+
+        // Reload can snapshot history before pagehide. Track both manual toggles
+        // and answers revealed by Find without adding entries or changing the URL.
+        new MutationObserver(() => {
+            const answers = Array.from(faq.querySelectorAll(".ruleset-faq-item.is-open > h4"), heading => heading.id);
+            if (answers.length > 1 || history.state?.rulesetAnswers) {
+                history.replaceState({ ...history.state, rulesetAnswers: answers.length > 1 ? answers : null }, "");
+            }
+        }).observe(faq, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
+
+        window.addEventListener("pagehide", () => {
+            const key = window.navigation?.currentEntry?.key;
+            if (!key || !history.state?.rulesetAnswers) return;
+            try { sessionStorage.setItem("rulesetComparison", JSON.stringify({ key, top: scrollY, width: innerWidth })); }
+            catch { /* Open answers are still in history. */ }
+        });
+    }, { once: true });
 
     // Reader input or native history/fragment navigation supersedes a jump.
     // Otherwise its next frame can overwrite the browser's restored position.
@@ -482,6 +515,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         window.addEventListener(type, () => {
             initialFragment = null;
             restoredTop = 0;
+            comparisonTop = undefined;
             if (jump) {
                 jump.cleanup();
                 jump = null;
@@ -696,7 +730,9 @@ function setDocumentationNavOpen(documentationNav, open) {
             // WebKit can restore the reading position before load, then jump
             // back to the original fragment. Only undo a jump to that exact
             // heading when the two views no longer overlap.
-            if (!event.persisted && restoredTop && Math.abs(window.scrollY - restoredTop) >= window.innerHeight) {
+            if (!event.persisted && Number.isFinite(comparisonTop)) {
+                window.scrollTo({ top: comparisonTop, behavior: "instant" });
+            } else if (!event.persisted && restoredTop && Math.abs(window.scrollY - restoredTop) >= window.innerHeight) {
                 const target = document.querySelector(":target");
                 if (target && Math.abs(target.getBoundingClientRect().top - getOffset()) <= 1) {
                     window.scrollTo({ top: restoredTop, behavior: "instant" });
