@@ -71,6 +71,29 @@ public sealed class SubmissionGuardTests
         await Rejected(client, Newsletter, expires);
     }
 
+    [Theory]
+    [InlineData(Signup)]
+    [InlineData("/api/longevitymaxxing/resend")]
+    public async Task ChallengeLinkRequiresBothTicketAndDeliveryId(string path)
+    {
+        await using var factory = new TestWebApplicationFactory { UseFormTickets = true };
+        using var client = Browser(factory);
+        var body = new { email = "visitor@ripelane.com", displayName = "Visitor", timeZoneId = "UTC" };
+        var ticket = await Ticket(client, path);
+        using var missing = await Post(client, path, ticket, body);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Contains("refresh", await missing.Content.ReadAsStringAsync());
+
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        using var replayed = await Post(client, path, ticket, body);
+        Assert.Contains("refresh", await replayed.Content.ReadAsStringAsync());
+
+        using var browser = Browser(factory);
+        browser.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        using var validated = await Post(browser, path, await Ticket(browser, path), body);
+        Assert.Contains("Valid email is required.", await validated.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task OnlyConfirmedRepeatSpamFinishesQuietlyBeforeUploadsAndStatistics()
     {
@@ -79,6 +102,7 @@ public sealed class SubmissionGuardTests
         using var other = Browser(factory);
         using var first = await Post(client, Newsletter, await Ticket(client, Newsletter), new { email = "leop.01@maildrop.cc" });
         Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
         using var repeat = await Post(client, Signup, await Ticket(client, Signup),
             new { email = "LEOP+02@Maildrop.cc", displayName = "Test", timeZoneId = "UTC" });
         Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);

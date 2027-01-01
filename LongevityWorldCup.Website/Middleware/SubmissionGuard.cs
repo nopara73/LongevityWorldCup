@@ -145,8 +145,13 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
             if (_cache.Get<Ticket>(key) is not { } ticket || ticket.Until <= clock.GetUtcNow() ||
                 ticket.Token != http.Request.Headers["X-Lwc-Ticket"].ToString()) return false;
             _cache.Remove(key);
-            return true;
         }
+
+        // Both Challenge link forms already send a stable ID on each retry. Without
+        // it the mailer skips its in-flight check and the stored delivery receipt.
+        if (form is "/api/longevitymaxxing/signup" or "/api/longevitymaxxing/resend")
+            return Guid.TryParse(http.Request.Headers["Idempotency-Key"].ToString(), out var id) && id != Guid.Empty;
+        return true;
     }
 
     internal bool IsQuiet(HttpContext http) => Browser(http) is { } browser &&
