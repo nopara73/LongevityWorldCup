@@ -3900,6 +3900,24 @@ const selectionFilterInputs = ['division', 'flag', 'generation', 'exclusiveLeagu
     .map(name => `input[name="${name}"]`).join(', ');
 let selectionReturn = null;
 let returningSelection = false;
+// The clear and its way back trade places under the pointer, so one gesture
+// must do one thing: the rest of a double click, or a second tap before the
+// first one's result has been seen, belongs to the press before.
+let selectionPressAt = -Infinity;
+function selectionPressRepeats(event) {
+    return !!event?.isTrusted && event.detail > 0 && (event.detail > 1 || event.timeStamp < selectionPressAt + 250);
+}
+function markSelectionPress(event) {
+    if (!event?.isTrusted) return;
+    if (event.detail === 0) {
+        // A key press is a gesture of its own.
+        selectionPressAt = -Infinity;
+        return;
+    }
+    const mark = () => { selectionPressAt = performance.now(); };
+    mark();
+    requestAnimationFrame(() => setTimeout(mark));
+}
 const selectionSeatWatch = typeof IntersectionObserver === 'function'
     ? new IntersectionObserver(entries => { if (entries.some(entry => !entry.isIntersecting)) foldSelectionSeat(true); })
     : null;
@@ -3974,8 +3992,8 @@ function syncSelectionReturn(choices, motion) {
         { duration: 200, delay: 120, easing: 'ease-out', fill: 'backwards' });
 }
 
-// The empty place lasts while it is in view. Once the visitor scrolls past
-// or moves on, it gives its space back and the arrow waits beside the count.
+// The empty place lasts while it is in view. Once the visitor scrolls past,
+// it gives its space back and the arrow waits beside the count.
 // After Clear all, keep the arrow under the finger. The page scrolls by the
 // space the chips and the heading gave back; what it cannot absorb at the
 // top, the seat keeps until it folds.
@@ -4018,7 +4036,25 @@ function foldSelectionSeat(quiet) {
     if (selectionReturn) selectionReturn.folded = true;
     selectionSeatWatch?.unobserve(seat);
     seat.classList.toggle('is-folding', !quiet);
-    seat.classList.remove('is-held');
+    seat.classList.remove('is-held', 'is-bare', 'is-narrow');
+}
+
+// A pointer that leaves the row is heading for the rows below, so they stay
+// where they are: the empty place lets go of its outline and its width, and
+// keeps its height until it is out of view. Where the width alone would move
+// them, it keeps that too.
+function loosenSelectionSeat() {
+    const seat = getRuntimeElementById('leaderboardSelectionSeat');
+    if (!seat?.classList.contains('is-held') || seat.classList.contains('is-bare')) return;
+    if (selectionReturn) selectionReturn.folded = true;
+    const row = seat.closest('.leaderboard-controls-status') ?? seat.parentElement;
+    const before = row.getBoundingClientRect().bottom;
+    seat.classList.add('is-narrow');
+    const still = Math.abs(row.getBoundingClientRect().bottom - before) < 0.5;
+    seat.classList.remove('is-narrow');
+    row.getBoundingClientRect();
+    seat.classList.add('is-folding', 'is-bare');
+    seat.classList.toggle('is-narrow', still);
 }
 
 function endSelectionReturn() {
@@ -4027,7 +4063,7 @@ function endSelectionReturn() {
     if (!seat || seat.hidden) return;
     selectionSeatWatch?.unobserve(seat);
     seat.hidden = true;
-    seat.classList.remove('is-held', 'is-folding');
+    seat.classList.remove('is-held', 'is-folding', 'is-bare', 'is-narrow');
     seat.removeAttribute('style');
     const panel = getRuntimeElementById('restoreSidebarSelection');
     if (panel) panel.hidden = true;
@@ -6269,12 +6305,24 @@ getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', ev
     (neighbor?.isConnected ? neighbor : fallback)?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
+    if (selectionPressRepeats(event)) return;
     showAllAthletes();
+    markSelectionPress(event);
     const back = getRuntimeElementById('restoreLeaderboardSelection');
     if (selectionReturn && back) back.focus({ preventScroll: true, focusVisible: event.detail === 0 });
     else getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
 });
-getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('click', restoreLeaderboardSelection);
+getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('click', event => {
+    if (selectionPressRepeats(event)) return;
+    restoreLeaderboardSelection(event);
+    markSelectionPress(event);
+});
+// A held key repeats on whichever of the pair has focus by then.
+for (const id of ['clearLeaderboardSelection', 'restoreLeaderboardSelection', 'clearSidebarFiltersBtn', 'restoreSidebarSelection']) {
+    getRuntimeElementById(id)?.addEventListener('keydown', event => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    });
+}
 // Typing on the arrow starts a new search, as it did in the field before.
 getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('keydown', event => {
     if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
@@ -6283,12 +6331,14 @@ getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('keydown'
 getRuntimeElementById('restoreSidebarSelection')?.addEventListener('click', event => {
     event.preventDefault();
     event.stopPropagation();
+    if (selectionPressRepeats(event)) return;
     restoreLeaderboardSelection(event);
+    markSelectionPress(event);
 });
 // A mouse that moves away from the row has moved on.
 document.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse' || !selectionReturn?.place || selectionReturn.folded) return;
-    if (!event.target.closest?.('.leaderboard-controls-status')) foldSelectionSeat(false);
+    if (!event.target.closest?.('.leaderboard-controls-status')) loosenSelectionSeat();
 }, { passive: true });
 window.addEventListener('resize', () => {
     if (selectionReturn?.width && selectionReturn.width !== innerWidth) foldSelectionSeat(true);
@@ -6309,7 +6359,9 @@ sidebarResults?.addEventListener('click', event => closeSidebar({ restoreFocus: 
 clearSidebarFiltersButton?.addEventListener('click', function (event) {
     event.preventDefault();
     event.stopPropagation();
+    if (selectionPressRepeats(event)) return;
     clearSidebarFilters();
+    markSelectionPress(event);
     const back = getRuntimeElementById('restoreSidebarSelection');
     if (!isMobileDrawerViewport()) {
         closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 });

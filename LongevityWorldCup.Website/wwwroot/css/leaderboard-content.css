@@ -3318,8 +3318,9 @@
  .sidebar-show-results:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
  /* After a clear, the way back waits in the place the selection left: an
     empty, dashed seat where the chips were, with the arrow exactly where Clear
-    all was, so nothing slides under the finger. Once it is out of view or the
-    pointer moves on, the seat folds to the arrow beside the count.
+    all was, so nothing slides under the finger. When the pointer moves on, it
+    lets go of its outline and width but keeps its height, so the rows stay
+    still; once it is out of view, it folds to the arrow beside the count.
     It is the proof pages' way back (aesthetic-system.css), at the chips' height. */
  .leaderboard-selection-seat {
      position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: flex-end;
@@ -3335,6 +3336,8 @@
      min-inline-size: var(--seat-width); min-block-size: var(--seat-height);
      outline-color: var(--lwc-border-strong); background: var(--lwc-surface-muted);
  }
+ .leaderboard-selection-seat.is-held.is-bare { outline-color: transparent; background: transparent; }
+ .leaderboard-selection-seat.is-held.is-narrow { min-inline-size: calc(var(--return-right) + 22px); }
  .leaderboard-selection-seat.is-held .leaderboard-selection-return {
      position: absolute; right: calc(var(--return-right) - 22px); bottom: calc(var(--return-bottom) - 22px);
  }

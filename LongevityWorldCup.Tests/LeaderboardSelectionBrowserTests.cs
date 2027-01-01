@@ -238,6 +238,57 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     }
 
     [Theory]
+    [InlineData(1280, false)]
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    public async Task ClearAndItsWayBack_DoOneThingPerGesture(int width, bool sheet)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?filters=women%27s,amateur&view=pheno");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        if (sheet)
+        {
+            await page.Locator(".sidebar-toggle").ClickAsync();
+            await Assertions.Expect(page.Locator(".sidebar-panel")).Not.ToHaveAttributeAsync("inert", "");
+        }
+        var chips = page.Locator(".leaderboard-selection-chip");
+        await Assertions.Expect(chips).ToHaveCountAsync(3);
+        // The clear and its way back trade places, so the second press of a
+        // double click and a held key's repeats land on the other one.
+        var clear = page.Locator(sheet ? "#clearSidebarFiltersBtn" : "#clearLeaderboardSelection");
+        var back = page.Locator(sheet ? "#restoreSidebarSelection" : "#restoreLeaderboardSelection");
+        await clear.DblClickAsync();
+        await Assertions.Expect(chips).ToHaveCountAsync(0);
+        await Assertions.Expect(back).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(chips).ToHaveCountAsync(3);
+        await Assertions.Expect(clear).ToBeFocusedAsync();
+        await HoldKeyAsync(page, "Enter");
+        await Assertions.Expect(chips).ToHaveCountAsync(0);
+        await Assertions.Expect(back).ToBeFocusedAsync();
+        await HoldKeyAsync(page, "Enter");
+        await Assertions.Expect(chips).ToHaveCountAsync(3);
+        await Assertions.Expect(clear).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(back).ToBeFocusedAsync();
+        await back.DblClickAsync();
+        await Assertions.Expect(chips).ToHaveCountAsync(3);
+        await Assertions.Expect(back).ToBeHiddenAsync();
+    }
+
+    // Four keydowns: the first press and three repeats.
+    private static async Task HoldKeyAsync(IPage page, string key)
+    {
+        for (var i = 0; i < 4; i++)
+            await page.Keyboard.DownAsync(key);
+        await page.Keyboard.UpAsync(key);
+    }
+
+    [Theory]
     [InlineData(195, 100)]
     [InlineData(390, 200)]
     public async Task ConstrainedMasthead_PutsTheLeagueNameUnderItsEmblem(int width, int textPercent)
