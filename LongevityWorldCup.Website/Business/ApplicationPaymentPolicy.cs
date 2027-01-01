@@ -330,7 +330,7 @@ internal static partial class ApplicationPaymentPolicy
             return null;
         if (value.TryGetValue<int>(out var integer))
             return integer;
-        if (value.TryGetValue<double>(out var number) && double.IsFinite(number))
+        if (value.TryGetValue<double>(out var number) && double.IsInteger(number) && number is >= 1 and <= int.MaxValue)
             return (int)number;
         if (value.TryGetValue<string>(out var text) && int.TryParse(text, out integer))
             return integer;

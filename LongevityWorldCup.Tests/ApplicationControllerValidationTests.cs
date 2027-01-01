@@ -10,7 +10,9 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
+using System.Net;
 using System.Reflection;
+using System.Text;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -421,6 +423,25 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
         Assert.Equal("Biomarker result value is required.", badRequest.Value);
+    }
+
+    [Fact]
+    public async Task ResultSubmissionRejectsOverflowEvenWhenAnotherBiomarkerIsValid()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        using var body = new StringContent("""
+            {
+                "name": "Applicant Ada",
+                "biomarkers": [{ "date": "2026-02-02", "albGL": 45.5, "vitaminDNmolL": 1e400 }],
+                "proofPics": ["data:image/png;base64,AA=="]
+            }
+            """, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/api/application/application", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Biomarker results must be finite numbers.", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

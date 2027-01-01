@@ -11,6 +11,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -346,9 +347,17 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("invalid_biomarker_date", "Biomarker date is invalid.").ConfigureAwait(false);
             }
 
-            if (applicantData.Biomarkers?.Any() is true && !HasRequiredBiomarkerValues(applicantData.Biomarkers))
+            foreach (var panel in applicantData.Biomarkers ?? [])
             {
-                return await BadRequestWithStatsAsync("missing_biomarker_value", "Biomarker result value is required.").ConfigureAwait(false);
+                var hasValue = false;
+                foreach (var (_, value) in SubmittedBiomarkerValues(panel))
+                {
+                    if (!double.IsFinite(value))
+                        return await BadRequestWithStatsAsync("invalid_biomarker_value", "Biomarker results must be finite numbers.").ConfigureAwait(false);
+                    hasValue = true;
+                }
+                if (!hasValue)
+                    return await BadRequestWithStatsAsync("missing_biomarker_value", "Biomarker result value is required.").ConfigureAwait(false);
             }
 
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
@@ -1878,18 +1887,19 @@ namespace LongevityWorldCup.Website.Controllers
             return notes;
         }
 
+        private static readonly PropertyInfo[] BiomarkerProperties = typeof(BiomarkerData).GetProperties();
+
+        private static IEnumerable<(string Name, double Value)> SubmittedBiomarkerValues(BiomarkerData biomarker)
+        {
+            foreach (var property in BiomarkerProperties)
+                if (property.GetValue(biomarker) is double value)
+                    yield return (property.Name, value);
+        }
+
         private static string GetSubmittedBiomarkerMetrics(BiomarkerData biomarker)
         {
-            var metrics = typeof(BiomarkerData)
-                .GetProperties()
-                .Where(property => !string.Equals(property.Name, nameof(BiomarkerData.Date), StringComparison.Ordinal))
-                .Select(property => new
-                {
-                    property.Name,
-                    Value = property.GetValue(biomarker)
-                })
-                .Where(item => item.Value is not null)
-                .Select(item => $"{item.Name}={Convert.ToString(item.Value, CultureInfo.InvariantCulture)}")
+            var metrics = SubmittedBiomarkerValues(biomarker)
+                .Select(item => $"{item.Name}={item.Value.ToString(CultureInfo.InvariantCulture)}")
                 .ToList();
 
             return metrics.Count == 0
@@ -2192,16 +2202,6 @@ namespace LongevityWorldCup.Website.Controllers
         private static bool HasValidBiomarkerDates(IEnumerable<BiomarkerData> biomarkers)
         {
             return biomarkers.All(biomarker => BloodDrawRules.HasDate(biomarker?.Date));
-        }
-
-        private static bool HasRequiredBiomarkerValues(IEnumerable<BiomarkerData> biomarkers)
-        {
-            return biomarkers.All(biomarker => biomarker is not null && typeof(BiomarkerData)
-                .GetProperties()
-                .Where(property => !string.Equals(property.Name, nameof(BiomarkerData.Date), StringComparison.Ordinal))
-                .Select(property => property.GetValue(biomarker))
-                .OfType<double>()
-                .Any(double.IsFinite));
         }
 
         private static bool HasCompleteSubmittedBiomarkerResults(
