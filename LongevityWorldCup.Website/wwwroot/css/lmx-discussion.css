@@ -553,46 +553,30 @@
     }
 }
 
-/* Replies are bubbles on the thread; your own carry the page's accent. */
+/* Read replies blend into the thread, whoever wrote them. */
 .lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-list { gap: var(--lwc-space-2); }
-.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item {
-    --lmx-bubble: color-mix(in srgb, var(--lmx-surface-muted) 72%, var(--lmx-surface));
+.lmx-page .lmx-discussion-replies .lmx-discussion-reply-item {
     padding: min(.55rem, 9px) min(.75rem, 12px) min(.65rem, 11px);
     border-radius: 4px 14px 14px;
-    background: var(--lmx-bubble);
     transition: background-color 200ms var(--lwc-ease-standard, ease);
 }
 /* An announcement's sheet is tinted, so its bubbles are plain. */
-.lmx-page .lmx-announcement .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item { --lmx-bubble: var(--lmx-surface); }
-.lmx-page .lmx-note:not(.lmx-announcement) .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item.is-own {
-    --lmx-bubble: color-mix(in srgb, var(--lmx-surface-accent) 78%, var(--lmx-surface));
+.lmx-page .lmx-announcement .lmx-discussion-reply-item { background: var(--lmx-surface); }
+.lmx-page .lmx-discussion-replies .lmx-discussion-reply-item.lmx-unread-message {
+    background: var(--lmx-accent-soft);
+    box-shadow: inset 3px 0 0 var(--lmx-accent);
 }
-.lmx-page .lmx-note .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item:is(.lmx-unread-message, .lmx-discussion-just-saved) { --lmx-bubble: var(--lmx-accent-soft); }
-.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item.lmx-unread-message { box-shadow: inset 3px 0 0 var(--lmx-accent); }
 /* The actions ride on the name's line without making the bubble taller. */
-.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-footer { margin-block: -7px; margin-right: -8px; }
+.lmx-page .lmx-discussion-replies .lmx-discussion-reply-footer { margin-block: -7px; margin-right: -8px; }
 
-/* Advice keeps its ranked branches; each voice in them is a bubble too. */
+/* Keep the active advice branch distinct from an unread reply. */
 .lmx-page .lmx-advice-replies .lmx-discussion-reply-item {
     position: relative;
     margin: var(--lwc-space-2) 0 0;
-    padding: min(.55rem, 9px) min(.75rem, 12px) min(.65rem, 11px);
     border: 0;
 }
-.lmx-page .lmx-advice-replies .lmx-discussion-reply-item::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: 4px 14px 14px;
-    background: color-mix(in srgb, var(--lmx-surface-muted) 72%, var(--lmx-surface));
-    pointer-events: none;
-}
-.lmx-page .lmx-advice-replies .lmx-discussion-reply-item.is-own::after { background: color-mix(in srgb, var(--lmx-surface-accent) 78%, var(--lmx-surface)); }
-.lmx-page .lmx-advice-replies .lmx-discussion-reply-item.lmx-unread-message { border-radius: 4px 14px 14px; }
-.lmx-page .lmx-advice-branch.is-active > .lmx-discussion-reply-item::after { box-shadow: inset 3px 0 0 var(--lmx-accent); }
+.lmx-page .lmx-advice-branch.is-active > .lmx-discussion-reply-item:not(.lmx-unread-message) { box-shadow: inset 3px 0 0 var(--lmx-thread); }
 .lmx-page .lmx-advice-conversation > .lmx-discussion-reply-item { margin-left: 1.25rem; }
-.lmx-page .lmx-advice-replies .lmx-discussion-reply-footer { margin-block: -7px; margin-right: -8px; }
 .lmx-page .lmx-advice-branch + .lmx-advice-branch { margin-top: var(--lwc-space-2); border-top: 0; }
 
 /* The next bubble is yours: hollow until you write in it. */
@@ -757,7 +741,6 @@
         background: none;
     }
     .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item:has(> .lmx-discussion-reply-editor-slot:not([hidden])) > .lmx-discussion-reply-footer { margin-right: 0; }
-    .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item:has(> .lmx-discussion-reply-editor-slot:not([hidden]))::after { background: none; }
     .lmx-page .lmx-advice-conversation > .lmx-discussion-reply-item { margin-left: .75rem; }
     .lmx-page .lmx-advice-post .lmx-discussion-post-header .lmx-discussion-author-avatar { top: 6px; }
     /* Three photos: one leads, two follow. */
@@ -778,6 +761,7 @@
     .lmx-page .lmx-feed-new:not([hidden]) > i,
     .lmx-page .lmx-discussion-reply-item.lmx-arriving::before,
     .lmx-page .lmx-discussion-replies-toggle::before { animation: none; }
+    .lmx-page .lmx-discussion-replies .lmx-discussion-reply-item,
     .lmx-page .lmx-discussion-author-avatar,
     .lmx-page .lmx-discussion-quick-reply > i { transition: none; }
 }

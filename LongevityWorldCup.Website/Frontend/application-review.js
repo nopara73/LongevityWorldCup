@@ -181,6 +181,11 @@ const reviewSource = requestedReviewSource
     || normalizeSubmissionTypeReviewSource(storedInvoice?.submissionType);
 const isNewResultsUploaded = reviewSource === "proof-upload";
 const isEditRequest = reviewSource === "edit-profile";
+if (isNewResultsUploaded || isEditRequest) {
+    // An existing athlete did not come through Test → Calculate → Submit.
+    document.body.classList.remove('entry-journey');
+    window.hideMainProgress?.();
+}
 // Profile edits are free. A browser can still have a checkout for a separate submission.
 const pendingPaymentInvoice = isEditRequest ? null : storedInvoice;
 // Keep the source after the one-time handoff or invoice clears. Back must not
@@ -502,7 +507,7 @@ async function checkPendingPayment() {
             method: 'POST',
             redirect: 'error',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ invoiceId: pending.invoiceId }),
+            body: JSON.stringify({ invoiceId: pending.invoiceId, submissionId }),
             signal: controller.signal
         });
         if (response.status !== 200) throw new Error('Payment status unavailable');

@@ -1,24 +1,21 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
 /// <summary>Public page subjects only. Ranking and profile facts come from the published athlete data.</summary>
-public sealed class PageStructuredData(AthleteDataService athletes)
+public static class PageStructuredData
 {
     public const string SiteUrl = "https://longevityworldcup.com";
 
-    public void AddSubject(List<object> graph, Dictionary<string, object> page,
-        string canonicalPath, string canonicalUrl, string requestPath, IQueryCollection query, PublicLeaderboardSelection? selection)
+    public static void AddSubject(List<object> graph, Dictionary<string, object> page,
+        string canonicalPath, string canonicalUrl, string requestPath, IQueryCollection query,
+        PublicLeaderboardSelection? selection, JsonObject? athlete)
     {
         Dictionary<string, object>? subject = null;
-        if (canonicalPath.StartsWith("/athlete/", StringComparison.Ordinal))
+        if (athlete is not null)
         {
-            var slug = canonicalPath["/athlete/".Length..];
-            var normalized = AthleteSlug.Normalize(slug);
-            var athlete = athletes.GetAthleteSnapshot(normalized) ?? athletes.GetArchivedProfile(normalized);
-            if (athlete is null) return;
-
             page["@type"] = "ProfilePage";
             subject = Person(Text(athlete, "AthleteSlug"), DisplayName(athlete));
             subject["mainEntityOfPage"] = Reference(canonicalUrl + "#webpage");
@@ -45,21 +42,11 @@ public sealed class PageStructuredData(AthleteDataService athletes)
             var selectionUrl = SelectionUrl(selection.View, selection.Filters);
             if (selection.ByFlag) selectionUrl += (selectionUrl.Contains('?') ? "&" : "?") + "group=flags";
             selectionUrl = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(selectionUrl, LeaderboardOrdering.Query(selection.Ordering));
-            var items = selection.ByFlag
-                ? selection.FlagTeams.Select((team, index) => new Dictionary<string, object>
-                    {
-                        ["@type"] = "ListItem", ["position"] = index + 1,
-                        ["item"] = new Dictionary<string, object>
-                        {
-                            ["@type"] = "Thing", ["name"] = team.Flag.Name,
-                            ["url"] = selectionUrl + "#flag-team-" + team.Flag.Slug
-                        }
-                    }).ToArray()
-                : selection.Snapshot.Rows.Select((row, index) => new Dictionary<string, object>
-                    {
-                        ["@type"] = "ListItem", ["position"] = index + 1,
-                        ["item"] = Person(row.Slug, row.DisplayName)
-                    }).ToArray();
+            Array items = selection.ByFlag
+                ? selection.FlagTeams.Select((team, index) => new ListItem<FlagItem>(index + 1,
+                    new(team.Flag.Name, selectionUrl + "#flag-team-" + team.Flag.Slug))).ToArray()
+                : selection.Snapshot.Rows.Select((row, index) => new ListItem<PersonItem>(index + 1,
+                    new(row.Slug, row.DisplayName))).ToArray();
             subject = new Dictionary<string, object>
             {
                 ["@type"] = "ItemList", ["@id"] = selectionUrl + "#ranking", ["url"] = selectionUrl,
@@ -88,12 +75,36 @@ public sealed class PageStructuredData(AthleteDataService athletes)
         graph.Add(subject);
     }
 
+    // Keep ListItem entries typed so JSON can be written in ranking order without
+    // building a pair of dictionaries for each athlete or team.
+    private readonly struct ListItem<T>(int position, T item)
+    {
+        [JsonPropertyName("@type")] public string Type => "ListItem";
+        [JsonPropertyName("position")] public int Position => position;
+        [JsonPropertyName("item")] public T Item => item;
+    }
+
+    private readonly struct FlagItem(string name, string url)
+    {
+        [JsonPropertyName("@type")] public string Type => "Thing";
+        [JsonPropertyName("name")] public string Name => name;
+        [JsonPropertyName("url")] public string Url => url;
+    }
+
+    private readonly struct PersonItem(string slug, string name)
+    {
+        [JsonPropertyName("@type")] public string Type => "Person";
+        [JsonPropertyName("@id")] public string Id => Url + "#person";
+        [JsonPropertyName("url")] public string Url { get; } = SiteUrl + "/athlete/" + Uri.EscapeDataString(RouteSlug(slug));
+        [JsonPropertyName("name")] public string Name => name;
+    }
+
     public static Dictionary<string, object> Person(string slug, string name)
     {
-        var url = SiteUrl + "/athlete/" + Uri.EscapeDataString(RouteSlug(slug));
+        var person = new PersonItem(slug, name);
         return new Dictionary<string, object>
         {
-            ["@type"] = "Person", ["@id"] = url + "#person", ["url"] = url, ["name"] = name
+            ["@type"] = person.Type, ["@id"] = person.Id, ["url"] = person.Url, ["name"] = person.Name
         };
     }
 

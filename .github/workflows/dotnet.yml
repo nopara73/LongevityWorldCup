@@ -31,7 +31,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
-  TEST_SHARDS: 10
+  # Balance the whole suite in one wave so every job can start after prepare.
+  TEST_SHARDS: 13
   # Let checkout retry when a Git transfer stays below 1 KiB/s for 90 seconds.
   GIT_HTTP_LOW_SPEED_LIMIT: "1024"
   GIT_HTTP_LOW_SPEED_TIME: "90"
@@ -43,7 +44,6 @@ jobs:
     timeout-minutes: 20
     outputs:
       sdk: ${{ steps.repo_sdk.outputs.version }}
-      test-slots: ${{ env.TEST_SHARDS }}
       thumbnail-key: ${{ steps.test_plan.outputs.thumbnail-key }}
       matrix: ${{ steps.test_plan.outputs.matrix }}
       build-artifact: ${{ steps.upload_build.outputs.artifact-id }}
@@ -168,7 +168,7 @@ jobs:
           --discovery .artifacts/ci-tests/discovered.txt \
           --collections "$RUNNER_TEMP/lwc-ci-collections.json" \
           --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
-          --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS" --queued-shards 3
+          --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS"
         echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
         # Hash tracked inputs without rereading hundreds of megabytes of images.
         thumbnails=$(git ls-tree -r HEAD -- global.json Directory.Build.props \
@@ -220,8 +220,6 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # Start the full shards first. Actions dispatches the short batches as slots open.
-      max-parallel: ${{ fromJSON(needs.prepare.outputs.test-slots) }}
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       SHARD: ${{ matrix.shard }}
@@ -250,12 +248,12 @@ jobs:
     - name: Install Playwright Chromium
       run: pwsh LongevityWorldCup.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
     - name: Reuse generated athlete thumbnails
-      # Leave the first short batch cold to exercise rendering the full roster.
-      if: matrix.shard != fromJSON(needs.prepare.outputs.test-slots)
       id: thumbnails
       uses: actions/cache/restore@v6
       continue-on-error: true
       with:
+        # Shard zero always renders the full roster and seeds the cache on a miss.
+        lookup-only: ${{ matrix.shard == 0 }}
         path: LongevityWorldCup.Website/wwwroot/generated/thumbs/athletes/*.webp
         key: ${{ needs.prepare.outputs.thumbnail-key }}
     - name: Test with coverage

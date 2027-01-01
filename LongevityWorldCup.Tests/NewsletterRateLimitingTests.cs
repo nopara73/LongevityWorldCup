@@ -61,7 +61,7 @@ public sealed class NewsletterRateLimitingTests
             factory.UseKestrel(0);
             using var client = factory.CreateClient();
             Assert.Equal(root.FullName, factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath);
-            client.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.1");
+            client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.1");
             const string email = "Reader@example.test";
             var path = Path.Combine(root.FullName, "AppData", "subscriptions.txt");
 
@@ -83,8 +83,14 @@ public sealed class NewsletterRateLimitingTests
 
             using var otherAddress = await client.PostAsJsonAsync("/api/home/subscribe", new { email = "other@example.test" });
             otherAddress.EnsureSuccessStatusCode();
+            for (var i = 0; i < 5; i++)
+            {
+                using var example = await client.PostAsJsonAsync("/api/home/subscribe", new { email = $"sample-{i}@Example.COM" });
+                Assert.Equal(i == 4 ? HttpStatusCode.TooManyRequests : HttpStatusCode.BadRequest, example.StatusCode);
+                if (i == 4) Assert.True(example.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+            }
             using var otherClient = factory.CreateClient();
-            otherClient.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.2");
+            otherClient.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.2");
             using var allowed = await otherClient.PostAsJsonAsync("/api/home/unsubscribe", new { email });
             allowed.EnsureSuccessStatusCode();
             Assert.Equal(["other@example.test"], File.ReadAllLines(path));

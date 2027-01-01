@@ -54,6 +54,7 @@ interface AthleteSelectionControllerOptions extends AthletePictureTargets {
     autocompleteRootSelector?: string | null;
     initialAthlete?: PlayAthlete | null;
     focusConfirmAfterSelection?: boolean;
+    onDirectoryLoaded?: (athletes: PlayAthlete[]) => void;
     onAthleteSelected?: (athlete: PlayAthlete, controller: AthleteSelectionController) => void;
 }
 

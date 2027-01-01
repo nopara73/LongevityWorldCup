@@ -6,15 +6,25 @@ Open:
 /internal/custom-event-designer.html
 ```
 
-Direct queueing is disabled until the server config contains a hash in `CustomEventDesignerSecretHash`.
+Sign in over HTTPS using the Social Post Manager secret. The same operator session opens the designer, image and link previews, and individual events in the [statistics dashboard](AiReferralReporting.md). Queueing a post still requires the secret. To sign out, select the open lock on the dashboard.
 
-To configure it on the Linux server:
+### First setup or recovery
 
-1. Choose a temporary queueing secret.
-2. Enter it in the designer page `Secret` field.
-3. Click `Generate Config Hash`.
-4. Copy the generated hash into `/var/www/LongevityWorldCup/publish/config.json` as `CustomEventDesignerSecretHash`.
-5. Restart the website so the config is reloaded:
+Access stays locked until the server has a valid `CustomEventDesignerSecretHash`. Use a strong, unique secret from your password manager. For first setup, run this in an interactive terminal on a trusted Linux machine. The prompt hides the secret and prints only its salted hash.
+
+```sh
+python3 - <<'PY'
+import base64, getpass, hashlib, secrets
+secret = getpass.getpass("New operator secret: ")
+if not secret or len(secret.encode("utf-16-le")) > 2048 or secret != getpass.getpass("Repeat secret: "):
+    raise SystemExit("Check that the entries match, are filled in and fit the 1024-character limit.")
+salt = secrets.token_bytes(16)
+digest = hashlib.pbkdf2_hmac("sha256", secret.encode(), salt, 210000)
+print("pbkdf2-sha256:210000:" + base64.b64encode(salt).decode() + ":" + base64.b64encode(digest).decode())
+PY
+```
+
+For rotation while signed in, you can also enter the new secret in the designer and click `Generate Config Hash`. Set `CustomEventDesignerSecretHash` in `/var/www/LongevityWorldCup/publish/config.json` to the generated hash. Restarting the website clears existing sessions.
 
 ```sh
 sudo systemctl restart longevityworldcup.service
@@ -22,6 +32,8 @@ sudo systemctl status longevityworldcup.service
 ```
 
 The config stores only the hash. Do not store the plain secret in config, logs, shell history, or documentation.
+
+### Queue a post
 
 Fill in:
 

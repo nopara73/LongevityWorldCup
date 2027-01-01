@@ -72,15 +72,20 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var id = fixture.Service.GetParticipantState(owner, now).Participant.Id;
         SeedDiscussionFeed(fixture, id);
         fixture.Service.SubmitDiscussionReply(new(actor, id, 1, "Try a smaller step.", Guid.NewGuid().ToString("N")), now);
+        fixture.Service.SubmitDiscussionReply(new(actor, id, 1, "A second step.", Guid.NewGuid().ToString("N")), now.AddMilliseconds(500));
         var state = fixture.Service.GetParticipantState(owner, now);
         var unread = state.ReadContext!.Threads.Single(thread => thread.ChallengeDay == 1);
-        Assert.Equal(1, unread.UnreadCount);
+        Assert.Equal(2, unread.UnreadCount);
         var observed = state.ReadContext.ActivityRevision;
         fixture.Service.SubmitDiscussionReply(new(actor, id, 1, "And keep it easy.", Guid.NewGuid().ToString("N")), now.AddSeconds(1));
-        var newer = fixture.Service.GetParticipantState(owner, now).ReadContext!.Threads.Single(thread => thread.ChallengeDay == 1);
-        var allIds = newer.Notifications.Select(notification => notification.Id).Append(Guid.NewGuid().ToString("N")).ToList();
+        var context = fixture.Service.GetParticipantState(owner, now).ReadContext!;
+        var newer = context.Threads.Single(thread => thread.ChallengeDay == 1);
+        var expected = unread.Notifications.Select(notification => notification.Id).Reverse().ToList();
+        var allIds = newer.Notifications.Select(notification => notification.Id).Reverse()
+            .Append(Guid.NewGuid().ToString("N")).Append(expected[0]).ToList();
         var receipt = fixture.Service.MarkDiscussionRead(new(owner, id, 1, null, observed, allIds));
-        Assert.Equal(unread.Notifications.Select(notification => notification.Id), receipt.AcknowledgedIds);
+        Assert.Equal(expected, receipt.AcknowledgedIds);
+        Assert.Equal(context.ActivityRevision + 2, receipt.ReadContext.ActivityRevision);
         Assert.Equal(1, Assert.Single(receipt.ReadContext.Threads).UnreadCount);
         var replay = fixture.Service.MarkDiscussionRead(new(owner, id, 1, null, observed, allIds));
         Assert.Equal(receipt.ReadContext.ActivityRevision, replay.ReadContext.ActivityRevision);
@@ -118,13 +123,16 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var first = fixture.Service.GetDiscussionFeed(new(owner), now);
         Assert.Equal(1, first.Threads[0].Note!.ChallengeDay);
         var notice = first.ReadContext!.Threads.Single(thread => thread.ChallengeDay == 1);
-        fixture.Service.MarkDiscussionRead(new(owner, id, 1, null, first.ReadContext.ActivityRevision,
+        var receipt = fixture.Service.MarkDiscussionRead(new(owner, id, 1, null, first.ReadContext.ActivityRevision,
             notice.Notifications.Select(item => item.Id).ToList()));
         var all = first.Threads.ToList();
         var cursor = first.NextCursor;
         while (cursor is not null) {
+            Assert.Equal(first.ReadContext.ActivityRevision, cursor.ReadSnapshotRevision);
             var page = fixture.Service.GetDiscussionFeed(new(owner, cursor), now.AddMinutes(1));
-            all.AddRange(page.Threads); cursor = page.NextCursor;
+            Assert.Equal(receipt.ReadContext.ActivityRevision, page.ReadContext!.ActivityRevision);
+            all.AddRange(page.Threads);
+            cursor = page.NextCursor;
             Assert.True(all.Count <= 128);
         }
         Assert.Equal(125, all.Count(thread => thread.Note is not null));

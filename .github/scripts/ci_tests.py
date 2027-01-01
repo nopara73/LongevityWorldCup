@@ -13,17 +13,14 @@ import tarfile
 import xml.etree.ElementTree as ET
 
 
-def plan_tests(names, timings, count, revision, class_collections=None, queued=0):
+def plan_tests(names, timings, count, revision, class_collections=None):
     cases = Counter(name.strip() for name in names if name.strip())
     if not cases or count < 1:
         raise ValueError("No tests discovered or invalid shard count")
-    if queued < 0:
-        raise ValueError("Invalid number of queued shards")
     for name in cases:
         if not re.fullmatch(r"[\w.+`]+", name):
             raise ValueError(f"Unsupported fully qualified test name: {name}")
     weights = {}
-    measured = set()
     for name, discovered in cases.items():
         previous = timings.get(name, {})
         if not isinstance(previous, dict):
@@ -31,36 +28,21 @@ def plan_tests(names, timings, count, revision, class_collections=None, queued=0
         seconds = previous.get("seconds")
         if not isinstance(seconds, (float, int)) or not 0 < seconds < 86400:
             seconds = discovered
-        else:
-            measured.add(name)
         weights[name] = max(.001, seconds)
-    shards = [dict(index=i, methods=[], estimatedSeconds=0) for i in range(count + queued)]
-    primary = shards[:count]
+    shards = [dict(index=i, methods=[], estimatedSeconds=0) for i in range(count)]
     # xUnit serializes each named collection within a runner. Balance its work
     # across runners; use total time to break ties and balance ungrouped tests.
     class_collections = class_collections or {}
-    collection_seconds = defaultdict(lambda: [0.0] * len(shards))
+    collection_seconds = defaultdict(lambda: [0.0] * count)
     for name in sorted(cases, key=lambda name: (-weights[name], name)):
         collection = class_collections.get(name.rpartition(".")[0], "")
         loads = collection_seconds[collection]
-        # Give the first slots to finish a small batch of known browser work.
-        # Target 1/8 of a full shard to leave room for the next runner's setup.
-        # Rank by projected load so a long method cannot monopolize a short batch.
-        def finish(shard):
-            i = shard["index"]
-            scale = 1 if i < count else 8
-            return ((loads[i] + weights[name]) * scale,
-                    (shard["estimatedSeconds"] + weights[name]) * scale, i)
-
-        can_queue = name in measured and collection.startswith("Browser workload ")
-        shard = min(shards if can_queue else primary, key=finish)
+        shard = min(shards, key=lambda s: (loads[s["index"]], s["estimatedSeconds"], s["index"]))
         shard["methods"].append(name)
         shard["estimatedSeconds"] += weights[name]
         loads[shard["index"]] += weights[name]
-    if any(not shard["methods"] for shard in primary):
+    if any(not shard["methods"] for shard in shards):
         raise ValueError("An empty shard would hide a discovery/planning error")
-    # With a cold timing cache all work stays in the initial wave.
-    shards = [shard for shard in shards if shard["methods"]]
     return dict(revision=revision, shards=shards, discoveredMethods=len(cases))
 
 
@@ -289,7 +271,6 @@ def main():
     partition.add_argument("--output", type=Path, required=True)
     partition.add_argument("--revision", required=True)
     partition.add_argument("--shards", type=int, default=4)
-    partition.add_argument("--queued-shards", type=int, default=0)
     report = commands.add_parser("aggregate")
     report.add_argument("--plan", type=Path, required=True)
     report.add_argument("--results", type=Path, required=True)
@@ -309,7 +290,7 @@ def main():
                 print("Ignoring unreadable optional timing cache; all discovered tests remain included")
         collections = json.loads(args.collections.read_text(encoding="utf-8-sig")) if args.collections else {}
         plan = plan_tests(args.discovery.read_text(encoding="utf-8-sig").splitlines(),
-                          timings, args.shards, args.revision, collections, args.queued_shards)
+                          timings, args.shards, args.revision, collections)
         write_plan(plan, args.output)
         print(f"Assigned {plan['discoveredMethods']} discovered methods to {len(plan['shards'])} shards")
         measured = sum(name in timings for shard in plan["shards"] for name in shard["methods"])

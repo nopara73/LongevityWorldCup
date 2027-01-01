@@ -26,7 +26,10 @@ public sealed class PublicLeaderboardSnapshot
     private readonly Lazy<FilterChoices> _choices;
     internal IReadOnlyDictionary<string, FlagRouteInfo> FlagRoutes => _choices.Value.FlagRoutes;
     private readonly Lazy<IReadOnlyList<LeaderboardSnapshotRow>> _ultimateRows;
+    private readonly Lazy<IReadOnlyDictionary<string, ProfileRanks>> _profileRanks;
     internal IReadOnlyList<LeaderboardSnapshotRow> UltimateRows => _ultimateRows.Value;
+    internal ProfileRanks ProfileRanksFor(string slug) => _profileRanks.Value[slug];
+    internal PlayProfile.RadarField Radar { get; }
     internal JsonArray ArchivedSource { get; }
     internal ScoredRoster Standings { get; }
     internal IEnumerable<PhenoStatsCalculator.Result> Scores => Standings.Scores.Values;
@@ -69,6 +72,8 @@ public sealed class PublicLeaderboardSnapshot
         // Precision depends on both neighbors, including the athlete immediately
         // outside a preview or podium. Compute it on the complete field once.
         _ultimateRows = new(() => RankedRows(Athletes, "ultimate").AsReadOnly());
+        _profileRanks = new(() => ProfileRanks.Build(Athletes));
+        Radar = new(Athletes);
 
         // Keep just the catalog's fixed fields. User filters, search and column
         // sorting belong to each selection and never become cache keys.
@@ -254,6 +259,9 @@ public sealed class PublicLeaderboardSnapshot
     // Card artwork can reference a profile without a current placement.
     internal JsonObject? FindProfile(string? slug) => _profiles.GetValueOrDefault(AthleteSlug.Normalize(slug));
 
+    internal JsonObject? FindProfileOrArchive(string slug) =>
+        FindProfile(slug) ?? AthleteDataService.FindAthleteBySlug(ArchivedSource, AthleteSlug.Normalize(slug));
+
     // The profile renderer attaches its copy to a new JSON array.
     internal JsonObject? GetArchivedProfile(string slug) =>
         (JsonObject?)AthleteDataService.FindAthleteBySlug(ArchivedSource, slug)?.DeepClone();
@@ -311,8 +319,8 @@ public sealed class PublicLeaderboardSnapshot
             }
 
             var flags = snapshot.DistinctFlagNames().ToArray();
-            FlagRoutes = FlagRouteCatalog.BuildRoutes(flags).ToDictionary(flag => flag.Slug);
-            FlagNames = flags.ToLookup(FlagKey, StringComparer.Ordinal);
+            FlagRoutes = FlagRouteCatalog.IndexRoutes(flags);
+            FlagNames = flags.ToLookup(FlagRouteCatalog.SlugFor, StringComparer.Ordinal);
         }
     }
 
@@ -321,19 +329,19 @@ public sealed class PublicLeaderboardSnapshot
             : values.Where(value => filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     internal bool TryResolveFlag(string value, out FlagRouteInfo flag) =>
-        FlagRoutes.TryGetValue(FlagKey(Uri.UnescapeDataString(value.Trim())), out flag!);
+        FlagRouteCatalog.TryResolve(value, FlagRoutes, out flag);
 
     internal bool IsKnownFilter(string value) =>
         _choices.Value.Categories.Contains(value) || TryResolveFlag(value, out _);
 
-    internal IEnumerable<string> DistinctFlagNames() =>
+    private IEnumerable<string> DistinctFlagNames() =>
         Athletes.Select(a => a.Row.Flag).Concat(Archives.Select(a => a.Flag)).Distinct(StringComparer.Ordinal);
 
     private (HashSet<string>? Names, IReadOnlyList<FlagRouteInfo> Routes) MatchFlags(string[] filters)
     {
         if (filters.Length == 0) return (null, []);
 
-        var requested = filters.Select(FlagKey).ToHashSet(StringComparer.Ordinal);
+        var requested = filters.Select(FlagRouteCatalog.SlugFor).ToHashSet(StringComparer.Ordinal);
         var choices = _choices.Value;
         var selected = choices.FlagRoutes.Values.Where(flag => requested.Contains(flag.Slug)).ToList();
         if (selected.Count == 0) return (null, []);
@@ -342,7 +350,6 @@ public sealed class PublicLeaderboardSnapshot
         return (names, selected.AsReadOnly());
     }
 
-    private static string FlagKey(string value) => FlagRouteCatalog.TryCreate(value, out var route) ? route.Slug : "";
     private static string SelectionKey(HashSet<string> values) => string.Join('|', values.Select(v => v.ToLowerInvariant()).Order(StringComparer.Ordinal));
     private static string GenerationLabel(HashSet<string> values) => values.Count switch
     {

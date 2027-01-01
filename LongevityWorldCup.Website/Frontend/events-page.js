@@ -21,6 +21,18 @@ const eventsPageAssets = document.currentScript.dataset;
         `).join("");
     }
 
+    // Loading rows replace Retry. Keep focus in the feed until a result
+    // arrives or the reader moves elsewhere, without adding a tab stop.
+    function focusFeedItem(target, keepPosition = false) {
+        if (!target) return;
+        if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+            target.tabIndex = -1;
+            target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+        }
+        target.focus({ preventScroll: true });
+        if (!keepPosition) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+
     function setEventsLoadingState(root, preserveExistingRows=false){
         if (root) root.setAttribute('aria-busy', 'true');
         const status = root.querySelector('#eventsStatus');
@@ -32,6 +44,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const tbody = root.querySelector('table tbody');
         if (!tbody) return;
         if (preserveExistingRows && tbody.querySelector('tr.main-row')) return;
+        if (tbody.querySelector('.events-retry-button:focus-visible')) focusFeedItem(root, true);
         if (tbody.closest('.event-board-page')) window.highlightsCalendar?.showLoading();
         if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
@@ -39,7 +52,10 @@ const eventsPageAssets = document.currentScript.dataset;
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
         if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
-        tbody.innerHTML = buildEventSkeletonRows();
+        // Keep the initial rows and their shimmer in place until the first events arrive.
+        if (tbody.rows.length !== 5 || tbody.querySelector('tr:not(.events-skeleton-row)')) {
+            tbody.innerHTML = buildEventSkeletonRows();
+        }
     }
 
     function clearEventsLoadingState(root, message='Events loaded.'){
@@ -49,6 +65,11 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         const status = root.querySelector('#eventsStatus');
         if (status) status.textContent = message;
+        if (document.activeElement === root) {
+            const row = root.querySelector('tr.main-row, .events-empty-row');
+            focusFeedItem(row?.querySelector('a[href]:not([tabindex="-1"]), button:not([disabled])')
+                ?? row ?? root.querySelector('.events-retry-button'));
+        }
     }
 
     function renderEventsLoadError(root, retry){
@@ -228,27 +249,20 @@ const eventsPageAssets = document.currentScript.dataset;
         if(diffDays===1) return withRocket('Yesterday');
         return withRocket(`${diffDays} days ago`);
     }
-    function relativeDayLabelNoIcon(iso,{emptyIfToday=true}={}){
-        const dt=new Date(iso); if(isNaN(dt)) return "";
-        const today=startOfLocalDay(new Date());
-        const thatDay=startOfLocalDay(dt);
-        if(thatDay>=today) return emptyIfToday?"" :"Today";
-        const years=today.getFullYear()-thatDay.getFullYear()-((today.getMonth()<thatDay.getMonth()||(today.getMonth()===thatDay.getMonth()&&today.getDate()<thatDay.getDate()))?1:0);
-        if(years>=1) return years===1?'1 year ago':`${years} years ago`;
-        const months=(today.getFullYear()*12+today.getMonth())-(thatDay.getFullYear()*12+thatDay.getMonth())-(today.getDate()<thatDay.getDate()?1:0);
-        if(months>=1) return months===1?'1 month ago':`${months} months ago`;
-        const diffDays=Math.round((today-thatDay)/86400000);
-        if(diffDays===1) return 'Yesterday';
-        return `${diffDays} days ago`;
+    // Keep compact and full dates on the same Gregorian day, using the
+    // reader's language, digits and year placement in both.
+    function listDateFormatter(formats, historical) {
+        const key = historical ? 'historical' : 'current';
+        return formats[key] ??= new Intl.DateTimeFormat(undefined, {
+            calendar: 'gregory', month: 'short', day: 'numeric', ...(historical ? {year: 'numeric'} : {})
+        });
     }
     function formatListDate(date, formats) {
         if (isNaN(date)) return '';
-        formats.list ??= new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric'});
-        const base = formats.list.format(date).replace(/,/g, '');
-        return date.getFullYear() === formats.currentYear ? base : `${base}, ${date.getFullYear()}`;
+        const historical = date.getFullYear() !== formats.currentYear;
+        const label = listDateFormatter(formats, historical).format(date);
+        return historical ? label : label.replace(/,/g, '');
     }
-    // Chapters use local Gregorian months, with the reader's language and digits.
-    // Keep embedded feeds on their existing date format.
     function formatListDateHtml(iso, compact, formats) {
         const date = new Date(iso);
         if (!iso || isNaN(date)) return '';
@@ -257,11 +271,7 @@ const eventsPageAssets = document.currentScript.dataset;
             html = esc(formatListDate(date, formats));
         } else {
             const historical = date.getFullYear() !== formats.currentYear;
-            const key = historical ? 'historical' : 'current';
-            const formatter = formats[key] ??= new Intl.DateTimeFormat(undefined, {
-                calendar: 'gregory', month: 'short', day: 'numeric', ...(historical ? {year: 'numeric'} : {})
-            });
-            html = formatter.formatToParts(date).map(part => {
+            html = listDateFormatter(formats, historical).formatToParts(date).map(part => {
                 const value = historical ? part.value : part.value.replace(/,/g, '');
                 return `<span class="${part.type === 'day' ? 'event-date-day' : 'event-date-rest'}">${esc(value)}</span>`;
             }).join('');
@@ -278,6 +288,9 @@ const eventsPageAssets = document.currentScript.dataset;
         const [parts,month,full]=stampFormats;
         const day=parts.formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
         return `<time datetime="${esc(iso)}" aria-label="${esc(full.format(date))}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${esc(month.format(date))}</span></time>`;
+    }
+    function yearsWithUnit(value) {
+        return `<span class="event-amount"><strong class="age-years-accent">${esc(value)}</strong> years</span>`;
     }
     function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return `${n}${s[(v-20)%10]||s[v]||s[0]}`;}
     function podiumIcon(n){
@@ -501,22 +514,6 @@ const eventsPageAssets = document.currentScript.dataset;
         return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
     }
 
-    function findServerBadgeOnAthlete(athlete, label){
-        if(!athlete || !label) return null;
-        const map=lowerKeyMap(athlete);
-        const listKey=map["badges"]||map["athletebadges"]||map["awards"]||map["badge"];
-        const list=listKey?athlete[listKey]:null;
-        if(!Array.isArray(list)) return null;
-        const norm=s=>String(s).trim().toLowerCase();
-        const want=norm(label);
-        for(const b of list){
-            const bm=lowerKeyMap(b);
-            const labKey=bm["badgelabel"]||bm["label"]||bm["name"];
-            if(labKey && norm(b[labKey])===want) return b;
-        }
-        return null;
-    }
-
     function findServerBadgeOnAthleteStrict(athlete,label,cat,val,place){
         if(!athlete || !label) return null;
         const map=lowerKeyMap(athlete);
@@ -555,31 +552,6 @@ const eventsPageAssets = document.currentScript.dataset;
         }
 
         return null;
-    }
-
-    function findServerBadgeOnAthleteEx(athlete,label,cat,val,place){
-        if(!athlete) return null;
-        const map=lowerKeyMap(athlete);
-        const listKey=map["badges"]||map["athletebadges"]||map["awards"]||map["badge"];
-        const list=listKey?athlete[listKey]:null;
-        if(!Array.isArray(list)) return null;
-        const norm=s=>String(s||"").trim().toLowerCase();
-        const wantL=norm(label),wantC=norm(cat),wantV=norm(val),wantP=place==null?null:Number(place);
-        let fallback=null;
-        for(const b of list){
-            const bm=lowerKeyMap(b);
-            const labKey=bm["badgelabel"]||bm["label"]||bm["name"];
-            const catKey=bm["leaguecategory"]||bm["category"]||bm["categoryname"]||bm["cat"];
-            const valKey=bm["leaguevalue"]||bm["league"]||bm["value"]||bm["val"];
-            const plcKey=bm["place"]||bm["rank"]||bm["position"];
-            const labOk=labKey?norm(b[labKey])===wantL:false;
-            const catOk=wantC?catKey&&norm(b[catKey])===wantC:true;
-            const valOk=wantV?valKey&&norm(b[valKey])===wantV:true;
-            const plcOk=wantP!=null?plcKey&&Number(b[plcKey])===wantP:true;
-            if(labOk&&catOk&&valOk&&plcOk) return b;
-            if(labOk&&!fallback) fallback=b;
-        }
-        return fallback;
     }
 
     function renderBadgeBubbleForLabel(label, athlete, leagueCategory=null, leagueValue=null, place=null, links=false){
@@ -2311,37 +2283,33 @@ const eventsPageAssets = document.currentScript.dataset;
 
         // Everyone a row names besides its own athlete carries a face.
         let rivalSubject=null;
-        function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
-            const s=String(text);
-            const rx=/slug\[(.+?)\]/g;
-            let out="", last=0, m;
-            while((m=rx.exec(s))!==null){
-                out += esc(s.slice(last, m.index));
-                const raw=m[1];
-                const key=slugifyLocal(normalizeLinkId(raw));
-                const a=athletesIndex.get(key);
-                const name=a?(athleteName(a)||raw):raw;
-                const href=a?makeAthleteUrlFromSlug(raw):"";
+        function renderAthleteName(raw, showRank = true) {
+            const key = slugifyLocal(normalizeLinkId(raw));
+            const athlete = athletesIndex.get(key);
+            const name = athleteName(athlete) || raw;
+            const isSelf = athletePageTargetSlug && key === athletePageTargetSlug;
+            const href = athlete && !isSelf && (linkNames || openLinksInNewTab) ? makeAthleteUrlFromSlug(raw) : "";
+            const label = athlete && rivalSubject && key !== rivalSubject
+                ? withRivalPortrait(name, athletePic(athlete))
+                : esc(name);
+            const attrs = openLinksInNewTab
+                ? ' target="_blank" rel="noopener"'
+                : key ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"` : "";
+            const piece = href
+                ? `<a href="${href}"${attrs}>${label}</a>`
+                : `<span class="athlete-name-text">${label}</span>`;
+            const rank = showRank ? renderCurrentRank(athlete) : "";
+            return `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${rank ? "&nbsp;" : ""}${rank}</span>`;
+        }
 
-                const isSelf = athletePageTargetSlug && key===athletePageTargetSlug;
-                const shouldLink = !!href && !isSelf && (linkNames || openLinksInNewTab);
-                const modalAttrs = (!openLinksInNewTab && key)
-                    ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"`
-                    : "";
-
-                const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
-                const label=a && rivalSubject && key!==rivalSubject ? withRivalPortrait(name, athletePic(a)) : esc(name);
-                const piece=shouldLink
-                    ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
-                    : `<span class="athlete-name-text">${label}</span>`;
-
-                const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
-                const extraSeparator=extra ? "&nbsp;" : "";
-                out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
-                last=rx.lastIndex;
+        function renderTextWithSlugLinks(text, showRank) {
+            const source = String(text);
+            let out = "", last = 0;
+            for (const match of source.matchAll(/slug\[(.+?)\]/g)) {
+                out += esc(source.slice(last, match.index)) + renderAthleteName(match[1], showRank);
+                last = match.index + match[0].length;
             }
-            out += esc(s.slice(last));
-            return out;
+            return out + esc(source.slice(last));
         }
 
         function renderLeagueLink(label, slug){
@@ -2349,17 +2317,15 @@ const eventsPageAssets = document.currentScript.dataset;
             return `<a href="/league/${esc(slug)}" class="event-league-link"${targetAttrs}>${esc(label)}</a>`;
         }
 
-        function renderBadgeWithFrom(label, prevSlug, athletesIndex, linkNames, afterSlugFn, athlete, forceOpen=false, leagueCategory=null, leagueValue=null, place=null){
-            const iconHtml = renderBadgeBubbleForLabel(String(label||"badge"), athlete, leagueCategory, leagueValue, place, allowBadgeClicks);
-            const cls = forceOpen ? "badge-with-from show-from" : "badge-with-from";
-            if(!prevSlug) return `<span class="${cls}">${iconHtml}</span>`;
-            const donorHtml = renderTextWithSlugLinks(`slug[${prevSlug}]`, linkNames, athletesIndex, afterSlugFn);
-            return `<span class="${cls}">${iconHtml}<span class="badge-from"> from ${donorHtml}</span></span>`;
+        function renderSingleBadge(row, athlete, previousSlug) {
+            const icon = renderBadgeBubbleForLabel(String(row.badgeLabel || "badge"), athlete,
+                row.leagueCategory || null, row.leagueValue || null, row.place ?? null, allowBadgeClicks);
+            const from = previousSlug ? `<span class="badge-from"> from ${renderAthleteName(previousSlug)}</span>` : "";
+            return `<span class="badge-with-from show-from">${icon}${from}</span>`;
         }
 
-        const afterNameWithCurrentRankFor = () => (slug, aObj) => {
-            if (!aObj) return "";
-            const placement = getCurrentPlacement(aObj);
+        function renderCurrentRank(athlete) {
+            const placement = getCurrentPlacement(athlete);
             if (!placement) return "";
             const label = `(#${placement})`;
 
@@ -2372,7 +2338,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
 
             return `<span class="placement-link">${esc(label)}</span>`;
-        };
+        }
 
         // A refresh can pick up a new local year, language, or time zone.
         const dateFormats = { currentYear: new Date().getFullYear() };
@@ -2392,10 +2358,16 @@ const eventsPageAssets = document.currentScript.dataset;
             // the event's content or its already decoded portrait.
             const { homepageHighlightSelection, ...content } = r;
             const gainScale = chapters && r.type === EVENT_TYPE.BiologicalAgeImproved ? longestGain : null;
-            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
+            // A new local year can change the homepage date without changing
+            // the story. Keep its focused links, disclosure and decoded portrait.
+            const signature = JSON.stringify([content, homepage ? null : dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
             const retained = existingRows.get(String(r.id));
             const flagged = chapters && r.type === EVENT_TYPE.Joined && !r.crowd;
             if (retained?._feedSignature === signature) {
+                if (homepage) {
+                    const cell = retained.querySelector('.col-date');
+                    if (cell.innerHTML !== dateLabel) cell.innerHTML = dateLabel;
+                }
                 setFeedRowIndex(retained, idx);
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
                 else delete retained.dataset.highlightSelection;
@@ -2484,17 +2456,16 @@ const eventsPageAssets = document.currentScript.dataset;
                 const subject = `<span class="event-crowd">${faces}${more}<span class="visually-hidden">${esc(people.map(m => m.name).join(', '))}</span></span>`;
                 msgHtml = `${subject} <span class="event-crowd-what">${r.type === EVENT_TYPE.Joined ? `joined ${rel}` : 'went Pro'}</span>`;
                 // Keep the roster out of both the DOM and the image loader until first opened.
-                const rank = afterNameWithCurrentRankFor();
                 roster = () => `<ul class="event-crowd-roster">${people.map(m => {
                     const flag = chapters && m.flag ? (window.highlightsFigures?.flag(m.flag) || '') : '';
                     const label = `${crowdFace(m, 'loading="lazy"', false)}<span>${esc(m.name)}</span>`;
                     const profile = linkNames && m.athlete
                         ? `<a class="event-athlete-link" href="${makeAthleteUrlFromSlug(m.slug)}" data-athlete-slug="${esc(m.slug)}">${label}</a>`
                         : `<span class="athlete-name-text">${label}</span>`;
-                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${rank(m.slug, m.athlete)}</span>${flag}</li>`;
+                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${renderCurrentRank(m.athlete)}</span>${flag}</li>`;
                 }).join('')}</ul>`;
             } else if (r.rulingId) {
-                const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
+                const subject = renderAthleteName(r.primarySlug);
                 const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
                 if (r.restoredBadges) {
                     const count = r.restoredBadges.length;
@@ -2508,12 +2479,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     msgHtml = `${subject} returned to ${rank} place${league} after ${ruling}`;
                 }
             } else if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
 
                 const isLost = r.badgeDirection === "lost";
                 const isSolo = !isLost && (r.badgeDirection === "solo" || !!r.isSolo);
@@ -2566,56 +2532,27 @@ const eventsPageAssets = document.currentScript.dataset;
                         if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`, r.linkedGroup && !!sharedDate, eventHref(r));
                     }
                 } else {
-                    if(isSolo){
-                        const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
+                    const bubble = renderSingleBadge(r, a, isSolo || isLost ? null : r.prevSlug);
+                    if (isSolo) {
                         msgHtml = `${nameWithRank} now holds ${bubble} alone`;
-                    } else if(isLost){
-                        const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                        if(r.otherSlug){
-                            const toHtml = renderTextWithSlugLinks(
-                                `slug[${r.otherSlug}]`,
-                                linkNames,
-                                athletesIndex,
-                                afterNameWithCurrentRankFor()
-                            );
-                            msgHtml = `${nameWithRank} lost ${bubble} to ${toHtml}`;
-                        }else{
-                            msgHtml = `${nameWithRank} lost ${bubble}`;
-                        }
+                    } else if (isLost) {
+                        const to = r.otherSlug ? ` to ${renderAthleteName(r.otherSlug)}` : "";
+                        msgHtml = `${nameWithRank} lost ${bubble}${to}`;
+                    } else if (r.prevSlug) {
+                        msgHtml = `${nameWithRank} claims ${bubble}`;
                     } else {
-                        if (r.prevSlug) {
-                            const bubbleWithFrom = renderBadgeWithFrom(r.badgeLabel, r.prevSlug, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                            msgHtml = `${nameWithRank} claims ${bubbleWithFrom}`;
-                        } else {
-                            const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                            msgHtml = `${nameWithRank} adds ${bubble} to the collection`;
-                        }
+                        msgHtml = `${nameWithRank} adds ${bubble} to the collection`;
                     }
                 }
             } else if (r.type === EVENT_TYPE.BecamePro && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 msgHtml = `${nameWithRank} went Pro`;
             } else if (r.type === EVENT_TYPE.TestResultAccepted && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const testDate = r.resultDate ? ` (${esc(formatListDate(new Date(`${r.resultDate}T00:00:00`), dateFormats))})` : "";
                 msgHtml = `${nameWithRank} submitted a new test${testDate}`;
             } else if (r.type === EVENT_TYPE.BiologicalAgeImproved && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const clockNorm = String(r.clockId || "").toLowerCase().replace(/\s+/g,"");
                 const clockText = clockNorm === "bortz" || clockNorm === "bortzage" ? "Bortz Age" : "pheno age";
                 const fromText = Number.isFinite(r.bioAgeFrom)
@@ -2624,14 +2561,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 const toText = Number.isFinite(r.bioAgeTo)
                     ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(r.bioAgeTo)
                     : "?";
-                msgHtml = `${nameWithRank} improved their ${esc(clockText)} from <strong class="age-years-accent">${esc(fromText)}</strong> to <strong class="age-years-accent">${esc(toText)}</strong> years`;
+                msgHtml = `${nameWithRank} improved their ${esc(clockText)} from <strong class="age-years-accent">${esc(fromText)}</strong> to ${yearsWithUnit(toText)}`;
             } else if (r.type === EVENT_TYPE.CrowdAgeTop10Change && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const previousPlaceN = Number.isFinite(r.previousPlace) ? r.previousPlace : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2639,7 +2571,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     ? (previousPlaceN > placeN ? `climbed from ${ordinal(previousPlaceN)} to ${placeText}` : `moved from ${ordinal(previousPlaceN)} to ${placeText}`)
                     : (placeN === 1 ? `took ${placeText} place` : `entered the top 10 at ${placeText}`);
                 const prevHtml = r.prevSlug
-                    ? renderTextWithSlugLinks(`slug[${r.prevSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                    ? renderAthleteName(r.prevSlug)
                     : "";
                 const crowdAgeText = Number.isFinite(r.eventCrowdAge)
                     ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(r.eventCrowdAge)
@@ -2650,7 +2582,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const leagueHtml = renderLeagueLink("Crowd Age", "crowd");
                 if (r.crowdAgeDirection === "lost") {
                     const toHtml = r.otherSlug
-                        ? renderTextWithSlugLinks(`slug[${r.otherSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.otherSlug)
                         : "";
                     msgHtml = toHtml
                         ? `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position to ${toHtml}`
@@ -2658,15 +2590,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 } else {
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
                     msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
-                    measureHtml = `<strong class="age-years-accent">${esc(crowdAgeText)}</strong> years, ${esc(crowdCountText)} guesses`;
+                    measureHtml = `${yearsWithUnit(crowdAgeText)}, <span class="event-amount">${esc(crowdCountText)} guesses</span>`;
                 }
             } else if ((r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change) && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const previousPlaceN = Number.isFinite(r.previousPlace) ? r.previousPlace : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2685,27 +2612,22 @@ const eventsPageAssets = document.currentScript.dataset;
                     : "?";
                 if (r.improvementDirection === "lost") {
                     const toHtml = r.otherSlug
-                        ? renderTextWithSlugLinks(`slug[${r.otherSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.otherSlug)
                         : "";
                     msgHtml = toHtml
                         ? `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position to ${toHtml}`
                         : `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position`;
                 } else {
                     const prevHtml = r.prevSlug
-                        ? renderTextWithSlugLinks(`slug[${r.prevSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.prevSlug)
                         : "";
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
                     msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
-                    measureHtml = `${isPhenoRank ? "age reduction: " : ""}<strong class="age-years-accent">${esc(improvementText)}</strong> years`;
+                    measureHtml = `${isPhenoRank ? "age reduction: " : ""}${yearsWithUnit(improvementText)}`;
                 }
             } else if (r.type === EVENT_TYPE.NewRank && r.primarySlug) {
                 const taken = Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(a);
-                const nameWithCurrentRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithCurrentRank = renderAthleteName(r.primarySlug);
 
                 const takenText = Number.isFinite(taken) ? ordinal(taken) : "?";
                 const iconHtml  = Number.isFinite(taken) ? podiumIcon(taken) : "";
@@ -2715,12 +2637,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 if(r.newRankDirection === "lost"){
                     if(r.otherSlug){
-                        const toHtml = renderTextWithSlugLinks(
-                            `slug[${r.otherSlug}]`,
-                            linkNames,
-                            athletesIndex,
-                            afterNameWithCurrentRankFor()
-                        );
+                        const toHtml = renderAthleteName(r.otherSlug);
                         msgHtml = `${nameWithCurrentRank} lost the ${takenHtml} place to ${toHtml}`;
                     }else{
                         msgHtml = `${nameWithCurrentRank} lost the ${takenHtml} place`;
@@ -2728,12 +2645,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }else{
                     let prevHtml = "";
                     if (r.prevSlug) {
-                        prevHtml = renderTextWithSlugLinks(
-                            `slug[${r.prevSlug}]`,
-                            linkNames,
-                            athletesIndex,
-                            afterNameWithCurrentRankFor()
-                        );
+                        prevHtml = renderAthleteName(r.prevSlug);
                     }
 
                     msgHtml = prevHtml
@@ -2741,12 +2653,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         : `${nameWithCurrentRank} took the ${takenHtml} place`;
                 }
             } else if (r.type === EVENT_TYPE.SeasonFinalResult && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
 
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2773,14 +2680,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const years = ageDiffN !== null
                     ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(ageDiffN))
                     : "?";
-                const yearsHtml = `<strong class="age-years-accent">${esc(years)} years</strong>`;
+                const yearsHtml = `<strong class="event-amount age-years-accent">${esc(years)} years</strong>`;
 
                 msgHtml = seasonText
                     ? `${nameWithRank} finished ${placeHtml} in ${seasonHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
                     : `${nameWithRank} finished ${placeHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`;
             } else if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) {
                 const participantHtml = r.primarySlug
-                    ? renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, null)
+                    ? renderAthleteName(r.primarySlug, false)
                     : `<span class="athlete-name-text">${esc(r.challengeDisplayName || "A participant")}</span>`;
 
                 const placeN = Number.isFinite(r.place) ? r.place : null;
@@ -2830,12 +2737,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         : ``
                 }${chapters && r.headlineUrl ? permalink(r.headlineUrl) : ''}</span>`;
             } else {
-                const tokenHtml = renderTextWithSlugLinks(
-                    r.text,
-                    linkNames,
-                    athletesIndex,
-                    r.type === EVENT_TYPE.Joined ? afterNameWithCurrentRankFor() : null
-                );
+                const tokenHtml = renderTextWithSlugLinks(r.text, r.type === EVENT_TYPE.Joined);
                 msgHtml = r.type === EVENT_TYPE.Joined ? `${tokenHtml} joined ${rel}` : `${tokenHtml}`;
             }
 
@@ -3018,7 +2920,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 row.dataset.eventId === requestedEventId || row._crowdIds?.has(requestedEventId)) : -1;
         if (chapters) {
             // A card opens at the top. Leave distant rows for the same incremental reveal as the calendar.
-            const initialTarget = requested?.group || (sharedDate && location.hash !== '#linked-highlight') ? 0 : requestedIndex + 10;
+            const initialTarget = requested?.group || sharedDate ? 0 : requestedIndex + 10;
             const retainedEnd = units.findLastIndex(unit => previousFeed?.positions.has(unit[0].dataset.eventId));
             const keep = Math.max(FEED_CHUNK, retainedEnd + 1, initialTarget, restoredFeed?.rendered || 0);
             units.slice(0, keep).forEach(unit => {
@@ -3060,8 +2962,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 table._sharedDay = linked?.dataset.day;
                 linkSharedDate(sharedDate, linked, requestedEventId, reveal);
             }
-            if (requested?.group && linked && (!sharedDate || location.hash === '#linked-highlight')
-                && !restoredFeed?.rendered && !timelineRows.length) {
+            // On reload or in a new tab the browser can look for the date link's
+            // fragment before its row or crowd member has rendered.
+            const followLink = sharedDate ? location.hash === '#linked-highlight' : requested?.group;
+            if (followLink && linked && !restoredFeed?.rendered && !timelineRows.length) {
                 // Use the calendar's cancellable batches. Never take back the scroll
                 // position on refresh, Back, or after the reader starts interacting.
                 const pending = table._feedPending;
@@ -3070,8 +2974,18 @@ const eventsPageAssets = document.currentScript.dataset;
                     if (!current()) return;
                     const ready = await reveal(linked, current);
                     if (!ready) return;
-                    linked.focus({ preventScroll: true });
-                    linked.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    const target = markSharedRow(linked, requestedEventId, true);
+                    if (!target) return;
+                    target.focus({ preventScroll: true });
+                    target.scrollIntoView({ block: sharedDate ? 'start' : 'center', behavior: 'instant' });
+                    // On reload the browser can restore an old scroll offset after pageshow,
+                    // leaving the focused highlight off screen if the layout changed.
+                    if (document.readyState !== 'complete' && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+                        window.addEventListener('pageshow', () => requestAnimationFrame(() => {
+                            if (current() && document.activeElement === target)
+                                target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+                        }), { once: true });
+                    }
                 });
             }
         } else {
@@ -3743,11 +3657,15 @@ const eventsPageAssets = document.currentScript.dataset;
             if (live) return;
             delete loadRoot._chapterSnapshot;
             loadRoot.style.removeProperty('min-height');
+            const retry = () => scoped(() => {
+                // Keep the same feed if only its athlete directory failed. A live refresh still reads both.
+                const useSharedEvents = !window.__sharedAthletesRequest && window.__sharedEventsRequest === eventsReq;
+                return window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, { ...options, useSharedEvents });
+            });
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? retry);
             clearEventsLoadingState(loadRoot, 'Events could not load.');
             const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(loadRoot, options?.story?.retry ?? (() => scoped(() =>
-                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };
 

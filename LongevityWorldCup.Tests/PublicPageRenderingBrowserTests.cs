@@ -268,6 +268,12 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("/", new Uri(page.Url).AbsolutePath);
         await Assertions.Expect(page.Locator(".podium [data-athlete-name]:visible")).ToHaveCountAsync(3);
+        Assert.True(await page.Locator(".podium").EvaluateAsync<bool>("""
+            podium => podium.querySelector('.first img.podium-portrait').width >
+                      podium.querySelector('.second img.podium-portrait').width
+            """), "The winner should keep the larger portrait after closing a shared profile.");
+        await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
+        await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         // The homepage board behind a profile that opened with the page keeps its
         // leaders, then shows that athlete between their nearest neighbours.
         // Closing lands on their row.
@@ -288,12 +294,32 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     public async Task DataFailure_DoesNotEraseThePublicLeaderboard()
     {
         await using var context = await NewContextAsync(Browser, App, new());
-        await context.RouteAsync("**/api/data/athletes", route => route.AbortAsync());
+        var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await fail.Task;
+            await route.AbortAsync();
+        });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/league/pheno");
+        try
+        {
+            await page.GotoAsync("/league/pheno");
+            await Assertions.Expect(page.Locator("tbody[data-server-rendered]")).ToHaveAttributeAsync("data-hydrating", "true");
+            await page.Locator("label[for=group-flags]").ClickAsync();
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('group') === 'flags'");
+        }
+        finally
+        {
+            fail.TrySetResult();
+        }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard could not load.");
         Assert.True(await page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").CountAsync() > 10);
-        await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
+        var retry = page.Locator(".leaderboard-retry-button");
+        await Assertions.Expect(retry).ToBeInViewportAsync();
+        await context.UnrouteAsync("**/api/data/athletes");
+        await retry.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(page.Locator(".flag-team > summary").First).ToBeFocusedAsync();
     }
 
     [Theory]

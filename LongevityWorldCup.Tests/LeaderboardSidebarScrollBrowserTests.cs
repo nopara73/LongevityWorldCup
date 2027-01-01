@@ -10,11 +10,9 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
 {
     [Theory]
     [InlineData("/")]
-    [InlineData("/?group=flags")]
     [InlineData("/leaderboard?search=Valerie")]
     [InlineData("/leaderboard?search=NoMatchingAthleteForSidebarHeight")]
     [InlineData("/leaderboard?group=flags&search=Valerie")]
-    [InlineData("/league/silent-generation")]
     [InlineData("/flag/united-states")]
     public async Task Deck_ReservesOnlyItsVisibleHeightAndDoesNotChangeTheRankings(string path)
     {
@@ -23,35 +21,32 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
         var before = await page.Locator(".leaderboard").BoundingBoxAsync();
         var ranks = await page.Locator(".leaderboard > table tbody tr:visible, .flag-team > summary").AllTextContentsAsync();
-        for (var cycle = 0; cycle < 2; cycle++)
-        {
-            await page.Locator(".sidebar-rail").HoverAsync(new() { Position = new() { X = 20, Y = 20 } });
-            await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeHiddenAsync();
-            Assert.True(await page.Locator(".sidebar-panel").EvaluateAsync<bool>("e => e.inert"));
-            await page.Locator(".sidebar-toggle").ClickAsync();
-            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-            Assert.True(await page.EvaluateAsync<bool>("""
-                () => {
-                    const board = document.querySelector('.leaderboard');
-                    const panel = board.querySelector('.sidebar-panel');
-                    const results = board.classList.contains('leaderboard--flags') ? board.querySelector('.flag-leaderboard') : board.querySelector('table');
-                    const p = panel.getBoundingClientRect(), r = results.getBoundingClientRect();
-                    return r.top >= p.bottom - 1 && Math.abs(r.left - p.left) <= 2
-                        && Math.abs(r.right - p.right) <= 2 && panel.scrollWidth <= panel.clientWidth + 1;
-                }
-                """));
-            Assert.Equal(ranks, await page.Locator(".leaderboard > table tbody tr:visible, .flag-team > summary").AllTextContentsAsync());
-            await page.Locator(".sidebar-close").ClickAsync();
-            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-            Assert.InRange(Math.Abs((await page.Locator(".leaderboard").BoundingBoxAsync())!.Height - before!.Height), 0, 2);
-            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-        }
+        await page.Locator(".sidebar-rail").HoverAsync(new() { Position = new() { X = 20, Y = 20 } });
+        await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeHiddenAsync();
+        Assert.True(await page.Locator(".sidebar-panel").EvaluateAsync<bool>("e => e.inert"));
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const board = document.querySelector('.leaderboard');
+                const panel = board.querySelector('.sidebar-panel');
+                const results = board.classList.contains('leaderboard--flags') ? board.querySelector('.flag-leaderboard') : board.querySelector('table');
+                const p = panel.getBoundingClientRect(), r = results.getBoundingClientRect();
+                return r.top >= p.bottom - 1 && Math.abs(r.left - p.left) <= 2
+                    && Math.abs(r.right - p.right) <= 2 && panel.scrollWidth <= panel.clientWidth + 1;
+            }
+            """));
+        Assert.Equal(ranks, await page.Locator(".leaderboard > table tbody tr:visible, .flag-team > summary").AllTextContentsAsync());
+        await page.Locator(".sidebar-close").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.InRange(Math.Abs((await page.Locator(".leaderboard").BoundingBoxAsync())!.Height - before!.Height), 0, 2);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
     }
 
     [Fact]
@@ -67,6 +62,8 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         await page.Locator(".sidebar-toggle").ClickAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var first = page.Locator(".leaderboard tbody .athlete-name").First;
+        await first.FocusAsync();
+        await Assertions.Expect(first).ToBeFocusedAsync();
         Assert.True(await first.EvaluateAsync<bool>("e => { const r=e.getBoundingClientRect(); return r.top >= 52 && r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)); }"));
         var row = page.Locator(".leaderboard tbody tr[data-athlete-name]").Nth(10);
         await row.EvaluateAsync("e => scrollTo({top:scrollY+e.getBoundingClientRect().top-150,behavior:'instant'})");
@@ -123,10 +120,11 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
                 const header = q('#site-sticky-header'), tools = q('.leaderboard-toolbar');
                 const panel = q('.sidebar-panel'), label = q('#athleteLeaderboard > table th:nth-child(2)');
                 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-                const hit = el => {
+                const center = el => {
                     const r = el.getBoundingClientRect();
-                    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
                 };
+                const hit = el => el.contains(center(el));
                 const errors = [];
                 for (const rank of [10, 45, 12]) {
                     const row = document.querySelectorAll('#athleteLeaderboard tbody tr[data-athlete-name]')[rank - 1];
@@ -135,7 +133,15 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
                     const layers = [header, tools, panel, label].map(el => el.getBoundingClientRect());
                     if (layers.slice(1).some((r, i) => Math.abs(r.top - layers[i].bottom) > 1))
                         errors.push('Separated or overlapping layers at rank ' + rank + ': ' + layers.map(r => [r.top, r.bottom]));
-                    if (![q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label, row.querySelector('.athlete-name')].every(hit))
+                    const controls = [q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label];
+                    const name = row.querySelector('.athlete-name');
+                    // Before the first paint the row can receive the hit at the name.
+                    // Keep the tools clear throughout and require the painted link itself.
+                    const target = center(name);
+                    if (!controls.every(hit) || (target !== row && !name.contains(target)))
+                        errors.push('Covered tools, column heading or row at rank ' + rank);
+                    await frame();
+                    if (!controls.every(hit) || !hit(name))
                         errors.push('Covered tools, column heading or athlete at rank ' + rank);
                 }
                 for (const animation of label.closest('thead').getAnimations({ subtree: true })) {

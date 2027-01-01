@@ -1,0 +1,41 @@
+{
+  "Name": "Blaize also Balázs Tóth",
+  "DisplayName": null,
+  "MediaContact": "hello@nodietxp.com",
+  "DateOfBirth": {
+    "Year": 1987,
+    "Month": 6,
+    "Day": 10
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-02-20",
+      "AlbGL": 46,
+      "CreatUmolL": 91,
+      "GluMmolL": 4.7,
+      "CrpMgL": 0.11,
+      "LymPc": 38.3,
+      "McvFL": 94,
+      "RdwPc": 12.4,
+      "AlpUL": 39,
+      "Wbc1000cellsuL": 4.7,
+      "NeutrophilPc": 49.7,
+      "MonocytePc": 9.9,
+      "Rbc10e12L": 5,
+      "MchPg": 32,
+      "UreaMmolL": 7.5,
+      "CystatinCMgL": 0.7,
+      "Hba1cMmolMol": 34,
+      "CholesterolMmolL": 3.5,
+      "ApoA1GL": 1.37,
+      "AltUL": 23,
+      "GgtUL": 15,
+      "ShbgNmolL": 45.1,
+      "VitaminDNmolL": 71.9
+    }
+  ],
+  "Division": "Open",
+  "Flag": "Hungary",
+  "Why": "Hey, it's Blaize, eating psychologist, chasing a longevity protocol for a hectic life: family meals, little sleep, high stress, little exercise. A sleepless year on my webpage: aging clocks, meals, genes. Obese kid, anorexia, bodybuilding, research.",
+  "PersonalLink": "https://nodietxp.com/blaize-longevity-gameplan/"
+}

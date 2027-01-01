@@ -262,6 +262,29 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
     }
 }
 
+/* Keep the ranking choices in reach on short phones. The shared layout
+   lets touch.ts keep the podium in place until a press ends. */
+body.home-page { --home-layout: regular; }
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
+    body.home-page { --home-layout: compact; }
+    @media (max-height: 709px) { body.home-page { --home-layout: short; } }
+}
+
+@container style(--home-layout: compact) or style(--home-layout: short) {
+    body.home-page header[role="banner"] {
+        padding-top: max(var(--lwc-space-2), env(safe-area-inset-top, 0px));
+        padding-bottom: var(--lwc-space-2);
+    }
+
+    html body main.homepage-main {
+        margin-top: var(--lwc-space-2);
+    }
+
+    html body main.homepage-main .podium {
+        margin-bottom: var(--lwc-space-2);
+    }
+}
+
 /* A soft light falls on the champion's step; the medal rings take the stage colour. */
 @media (min-width: 769px) and (min-height: 481px), (min-width: 933px) {
     html body main.homepage-main .podium {
@@ -276,13 +299,17 @@ html body main.homepage-main .podium-score .age-reduction {
     font-variant-numeric: tabular-nums;
 }
 
-/* On a laptop, let the first rows share the screen with the podium.
-   Restore the extra space gradually between 768 and 1024px of height. */
+/* Share the first screen with the standings. Tighten the gaps a little
+   faster from 768 down to 720px, then stop to protect the tap targets. */
 @media (min-width: 933px) {
-    :root { --home-room: clamp(0px, (100svh - 768px) / 16, 16px); }
+    /* Direct profiles share this podium without the home-page header. */
+    body {
+        --home-height-difference: calc(var(--home-height, 100svh) - 768px);
+        --home-room: clamp(-6px, min(var(--home-height-difference) / 8, var(--home-height-difference) / 16), 16px);
+    }
     body.home-page header[role="banner"] {
         --banner-pad: calc(var(--space-3) + .75 * var(--home-room));
-        min-height: 84px;
+        min-height: calc(84px + 1.5 * var(--home-room));
         padding-top: max(var(--banner-pad), env(safe-area-inset-top, 0px));
         padding-bottom: var(--banner-pad);
     }
@@ -293,10 +320,12 @@ html body main.homepage-main .podium-score .age-reduction {
 
     html body main.homepage-main .podium {
         padding-top: calc(var(--lwc-space-4) + var(--home-room) / 2);
+        margin-bottom: calc(var(--home-gap) + min(0px, var(--home-room)));
     }
 
     html body main.homepage-main .leaderboard-controls .leaderboard-view-switcher .view-badge { min-height: 52px; }
     html body main.homepage-main .leaderboard-controls-status { padding-block: var(--lwc-space-1); }
     html body main.homepage-main .leaderboard { --leaderboard-head-height: calc(54px + var(--home-room)); }
     html body main.homepage-main #athleteLeaderboard > table > thead th { padding-block: 0; }
+    html body main.homepage-main #athleteLeaderboard > table > thead th.sponsor-th { padding-inline: var(--lwc-space-2); }
 }

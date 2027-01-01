@@ -384,6 +384,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
     }
 
     interface ParticipantState {
+        replyMediaWaitSeconds?: number;
         systemDiscussionPosts?: DiscussionSystemPost[];
         discussionSnapshot?: DiscussionFeedSnapshot | null;
         readContext?: DiscussionReadContext | null;
@@ -686,7 +687,6 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
     const REQUEST_TIMEOUT_MS = 65000;
     const CHECK_IN_RECOVERY_WINDOW_MS = 30000;
     const CHECK_IN_RECOVERY_DELAYS_MS = [0, 1000, 3000, 6000, 10000];
-    const CALL_ACTIVE_WINDOW_MS = 90 * 60 * 1000;
     const ANSWERS: readonly AnswerOption[] = [
         { tone: "no", label: "No", value: 0 },
         { tone: "somewhat", label: "Somewhat", value: 1 },
@@ -750,6 +750,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     let publicState: PublicState | null = null;
     let participantState: ParticipantState | null = null;
+    let replyMediaTimer = 0;
     let pointerGesture = false;
     const pendingPointerBlurClosers = new Set<() => void>();
     let stateAcceptanceGeneration = 0;
@@ -930,14 +931,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function requiredButton(id: string): HTMLButtonElement {
         return requiredElement(id, HTMLButtonElement);
-    }
-
-    function isHTMLElement(value: EventTarget | null): value is HTMLElement {
-        return value instanceof HTMLElement;
-    }
-
-    function isButton(value: EventTarget | null): value is HTMLButtonElement {
-        return value instanceof HTMLButtonElement;
     }
 
     function isParticipantTab(value: string | undefined): value is ParticipantTab {
@@ -1525,13 +1518,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const token = accessToken;
         try {
             const state = token ? await postJson(`${API}/participant`, { token }) : null;
-            const notes = state ? participantDiscussionThreads(state) : publicDiscussionThreads(await getJson(`${API}/state`));
+            const board = state?.public ?? await getJson(`${API}/state`);
+            const notes = state ? participantDiscussionThreads(state) : publicDiscussionThreads(board);
             const readContexts: DiscussionReadContext[] = state?.readContext ? [state.readContext] : [];
             const unavailable: ParticipantNote[] = [];
             // A newly answered or edited old request may fall outside the bounded state window.
             const returned = new Set(notes.map(discussionPermalink));
-            const missing = Array.from(discussionFeedNotes.values())
-                .filter(note => (discussionNeedsAdvice(note) || discussionUnreadPriority(note)) && !returned.has(discussionPermalink(note)));
+            const removed = removedDiscussionAuthor(board);
+            const missing: ParticipantNote[] = [];
+            const cached = new Map([...discussionFeedNotes, ...discussionFeedUpdates]);
+            for (const [key, note] of cached) {
+                if (returned.has(key)) continue;
+                if (removed(note)) unavailable.push(note);
+                else if (discussionNeedsAdvice(note) || discussionUnreadPriority(note)) missing.push(note);
+            }
             for (let start = 0; start < missing.length; start += 4) {
                 await Promise.all(missing.slice(start, start + 4).map(async note => {
                     try {
@@ -1549,6 +1549,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // A reply or check-in accepted while this request was pending is newer than its snapshot.
             if (generation !== discussionFeedGeneration || acceptedGeneration !== stateAcceptanceGeneration ||
                 token !== accessToken || discussionMutation) return;
+            const removedReplies = pruneRemovedDiscussionReplies(removed);
             const priorities = new Map(Array.from(discussionFeedNotes, ([key, note]) => [key, discussionUnreadPriority(note)]));
             if (!hasUnpublishedDiscussionWork()) discussionReadHolds.clear();
             readContexts.forEach(acceptDiscussionReadContext);
@@ -1607,7 +1608,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 }
             }
             if (reorder) reconcileAdviceFeedOrder();
-            if (queueDiscussionFeedUpdates(notes) || unavailable.length || reorder) renderNotes(currentDiscussionNotes(), !!participantState);
+            if (queueDiscussionFeedUpdates(notes) || unavailable.length || removedReplies || reorder) renderNotes(currentDiscussionNotes(), !!participantState);
             else updateDiscussionFeedControls();
         } catch { /* A background refresh must not interrupt reading or drafts. */ }
         finally { discussionFeedRefreshing = false; }
@@ -1922,6 +1923,46 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         } catch { /* The live feed still works when session storage is unavailable. */ }
     }
 
+    // The feed is paginated, but the board includes every confirmed participant, even resting ones.
+    // A missing thread alone may just have moved to an older page.
+    function removedDiscussionAuthor(board: PublicState) {
+        const participants = new Set(board.leaderboard.map(row => row.participantId));
+        return (item: ParticipantNote | DiscussionReply) => !!board.discussionSnapshot &&
+            !("kind" in item && item.kind === "announcement") && !participants.has(item.participantId);
+    }
+
+    // An older thread can survive its reply author. Also clear any quoted preview
+    // and earlier reply pages, which have their own cache outside the saved feed.
+    function pruneRemovedDiscussionReplies(removed: (reply: DiscussionReply) => boolean): boolean {
+        const deleted = new Set<string>();
+        const threads = new Set([...discussionFeedNotes.values(), ...discussionFeedUpdates.values(),
+            ...(linkedDiscussionThread ? [linkedDiscussionThread] : [])]);
+        const check = (reply: DiscussionReply) => { if (removed(reply)) deleted.add(reply.id); };
+        for (const note of threads) {
+            note.replies?.forEach(check);
+            note.advice?.replies.forEach(check);
+        }
+        for (const page of discussionReplyCache.values()) page.byId.forEach(check);
+        if (!deleted.size) return false;
+
+        for (const id of deleted) reconcileDiscussionReplyReference(id, null);
+        const keep = (reply: DiscussionReply) => !deleted.has(reply.id);
+        for (const note of threads) {
+            const page = discussionReplyCache.get(discussionThreadKey(note.participantId, note.challengeDay, note.systemPostId));
+            const affected = new Set(note.replies?.filter(removed).map(reply => reply.id));
+            page?.byId.forEach(reply => { if (!keep(reply)) affected.add(reply.id); });
+            if (affected.size) {
+                note.replyCount = Math.max(0, effectiveDiscussionReplyCount(note) - affected.size);
+                if (note.replies) note.replies = note.replies.filter(keep);
+            }
+            if (note.advice) note.advice.replies = note.advice.replies.filter(keep);
+        }
+        for (const page of discussionReplyCache.values()) {
+            for (const id of deleted) if (page.byId.delete(id)) page.latestKnownReplyCount--;
+        }
+        return true;
+    }
+
     function restoreDiscussionFeedPosition(owner: string): void {
         try {
             const saved = JSON.parse(sessionStorage.getItem(DISCUSSION_FEED_STORAGE_KEY) || "null") as {
@@ -1932,9 +1973,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             } | null;
             if (!saved || saved.owner !== owner || !saved.savedAt || Date.now() - saved.savedAt > 30 * 60_000 ||
                 !Array.isArray(saved.notes) || !Array.isArray(saved.order) || !saved.rankedAt) return;
-            for (const note of saved.notes.filter(isParticipantNote)) discussionFeedNotes.set(discussionPermalink(note), note);
+            const board = participantState?.public ?? publicState;
+            if (!board) return;
+            const removed = removedDiscussionAuthor(board);
+            for (const note of saved.notes.filter(isParticipantNote))
+                if (!removed(note)) discussionFeedNotes.set(discussionPermalink(note), note);
             if (Array.isArray(saved.updates))
-                for (const note of saved.updates.filter(isParticipantNote)) discussionFeedUpdates.set(discussionPermalink(note), note);
+                for (const note of saved.updates.filter(isParticipantNote))
+                    if (!removed(note)) discussionFeedUpdates.set(discussionPermalink(note), note);
+            pruneRemovedDiscussionReplies(removed);
             discussionFeedOrder = saved.order.filter(key => typeof key === "string" && discussionFeedNotes.has(key));
             compactDiscussion = saved.compact === true;
             for (const [key, visible] of Object.entries(saved.replyVisibility || {}))
@@ -2309,6 +2356,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             (state.systemDiscussionPosts || []).map(systemDiscussionThread)
         ]);
         participantState = state;
+        window.clearTimeout(replyMediaTimer);
+        if (state.replyMediaWaitSeconds) {
+            replyMediaTimer = window.setTimeout(() => {
+                if (participantState !== state) return;
+                state.replyMediaWaitSeconds = 0;
+                updateDiscussionDraftControls();
+            }, state.replyMediaWaitSeconds * 1000);
+        }
         if (discussionReadOwner !== state.participant.id) {
             discussionReadOwner = state.participant.id;
             discussionReadRevision = -1;
@@ -3695,7 +3750,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             <div class="lmx-name lmx-sticky-heading" role="columnheader">Participant</div>
             <div class="lmx-number lmx-sticky-heading" role="columnheader">Score</div>
             <div class="lmx-cell-strip lmx-header-days" role="presentation">${dayHeaders}</div>
-        </div>${rows || emptyBoardRow(visibleDays, leaderboardRows.inactive)}<div id="lmxDayCursor" class="lmx-day-cursor" aria-hidden="true"></div>`;
+        </div>${rows || emptyBoardRow(leaderboardRows.inactive, "board")}<div id="lmxDayCursor" class="lmx-day-cursor" aria-hidden="true"></div>`;
         animateBoardRows(board, before);
     }
 
@@ -3862,7 +3917,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         board.innerHTML = `<div class="lmx-board-row lmx-roster-row header" role="row">
             <div class="lmx-name lmx-sticky-heading" role="columnheader">Participant</div>
             <div class="lmx-cell-strip lmx-header-days" role="presentation">${dayHeaders}</div>
-        </div>${rows || emptyRosterRow(visibleDays, leaderboardRows.inactive)}`;
+        </div>${rows || emptyBoardRow(leaderboardRows.inactive, "roster")}`;
     }
 
     function leaderboardDayWindow(state: PublicState): LeaderboardDayWindow {
@@ -4135,22 +4190,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     // An empty board is one message across the board, not a row of blank day boxes.
-    function emptyBoardRow(days: DaySummary[], hiddenInactive: LeaderboardRow[]): string {
+    function emptyBoardRow(hiddenInactive: LeaderboardRow[], layout: "board" | "roster"): string {
+        const roster = layout === "roster";
         const hasHiddenInactive = hiddenInactive.length > 0 && !showInactiveLeaderboard;
         const message = hasHiddenInactive ? "No active participants" : "No one has joined yet";
-        return `<div class="lmx-board-row lmx-empty-row" role="row">
-            <div class="lmx-name" role="cell" aria-colspan="3">
-                <span class="lmx-empty-name">${esc(message)}</span>
-                ${hasHiddenInactive ? restingFacesHtml(hiddenInactive) : ""}
-            </div>
-        </div>`;
-    }
-
-    function emptyRosterRow(days: DaySummary[], hiddenInactive: LeaderboardRow[]): string {
-        const hasHiddenInactive = hiddenInactive.length > 0 && !showInactiveLeaderboard;
-        const message = hasHiddenInactive ? "No active participants" : "No one has joined yet";
-        return `<div class="lmx-board-row lmx-roster-row lmx-empty-row" role="row">
-            <div class="lmx-name" role="cell" aria-colspan="2">
+        return `<div class="lmx-board-row${roster ? " lmx-roster-row" : ""} lmx-empty-row" role="row">
+            <div class="lmx-name" role="cell" aria-colspan="${roster ? 2 : 3}">
                 <span class="lmx-empty-name">${esc(message)}</span>
                 ${hasHiddenInactive ? restingFacesHtml(hiddenInactive) : ""}
             </div>
@@ -8610,10 +8655,32 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
+    const replyMediaHint = "Photos and links unlock here 24 hours after you confirm your email.";
+
+    function replyMediaLocked(draft: DiscussionDraft): boolean {
+        return !!participantState?.replyMediaWaitSeconds && draft.postParticipantId !== participantState.participant.id;
+    }
+
+    function hasBlockedReplyMedia(draft: DiscussionDraft): boolean {
+        if (!replyMediaLocked(draft)) return false;
+        if (draft.photos?.length) return true;
+        // Mirror ReplyLink on the server for immediate feedback while typing.
+        const body = draft.body.trim();
+        if (body === draft.originalBody) return false;
+        return /(?:^|[^\p{L}\p{N}_@])(?:(?:https?:|ftp:)?\/\/|www\.|mailto:)[^\s<>"']/iu.test(body)
+            || /(?:^|[^\p{L}\p{N}_@])[\p{L}\p{N}][\p{L}\p{N}-]{0,62}\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?:$|[^\p{L}\p{N}_-])/iu.test(body)
+            || /(?:^|[^\p{L}\p{N}_@])(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/u.test(body);
+    }
+
     function wireDiscussionDraftPhotos(composer: HTMLElement, draft: DiscussionDraft): void {
         const input = composer.querySelector<HTMLInputElement>("[data-reply-photos]")!;
+        const explainLock = () => {
+            if (!replyMediaLocked(draft)) return false;
+            updateControlText(composer.querySelector<HTMLElement>("[data-reply-media-hint]")!, replyMediaHint);
+            return true;
+        };
         const add = (files: File[]) => {
-            if (discussionMutation === draft.key) return;
+            if (discussionMutation === draft.key || explainLock()) return;
             const active = document.activeElement;
             const selection = selectDiscussionPhotos(draft.photos || [], files, MAX_NOTE_PHOTOS - keptReplyPhotos(draft).length);
             draft.photos = selection.photos;
@@ -8624,7 +8691,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (active?.matches("[data-reply-photo-button]:disabled")) focusPhotoAction(composer);
             else revealActionCardFocus(composer);
         };
-        composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => input.click());
+        composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => {
+            if (!explainLock()) input.click();
+        });
         input.addEventListener("change", () => { add(Array.from(input.files || [])); input.value = ""; });
         // Enlarging text can move an open reply below the viewport without a
         // window resize. Watch just the focused caption, never the thread.
@@ -8638,7 +8707,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (event.target instanceof HTMLButtonElement &&
                 event.target.matches(".lmx-note-photo-remove, .lmx-note-photo, .lmx-discussion-add-photo")) revealActionCardFocus(composer);
         });
-        wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key);
+        wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key && !explainLock());
         renderDiscussionPhotoPreviews(composer, draft);
     }
 
@@ -8678,7 +8747,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return !edited?.isAdvice || !!edited.isDeleted;
     }
 
-    function discussionDraftCanSubmit(draft: DiscussionDraft): boolean {
+    function discussionDraftCanSubmit(draft: DiscussionDraft, mediaBlocked = hasBlockedReplyMedia(draft)): boolean {
+        if (mediaBlocked) return false;
         if (unavailableDiscussionThreads.has(discussionPermalink({ participantId: draft.postParticipantId,
             challengeDay: draft.challengeDay, systemPostId: draft.systemPostId }))) return false;
         const advice = Array.from(discussionFeedNotes.values()).find(note => isDiscussionDraftThread(note, draft))?.advice;
@@ -8939,10 +9009,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             <div class="lmx-mention-field">
                 <textarea id="${inputId}" data-character-limit="${discussionCharacterLimit(draft.originalBody)}" rows="3" ${simpleAdvice ? 'aria-label="Your advice"' : 'placeholder="Write a reply or mention @Name"'}
                     data-mention-input role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
-                    aria-expanded="false" aria-controls="${inputId}-mentions" aria-describedby="${inputId}-count"></textarea>
+                    aria-expanded="false" aria-controls="${inputId}-mentions" aria-describedby="${inputId}-count ${inputId}-media"></textarea>
                 <div id="${inputId}-mentions" class="lmx-mention-options" role="listbox" aria-label="Mention a participant" hidden></div>
             </div>
             ${editing ? editableSavedPhotosHtml(savedPhotos, inputId, draft.removedPhotoNames) : ""}
+            <div class="lmx-photo-feedback" id="${inputId}-media" data-reply-media-hint role="status"></div>
             ${photoPicker ? '<div class="lmx-note-photo-grid pending" data-reply-photo-previews></div><div class="lmx-photo-feedback" data-reply-photo-feedback role="status" aria-live="polite"></div>' : ""}
             <div class="lmx-status" role="status" aria-live="polite"></div>
             ${simpleAdvice ? "" : '<button class="lmx-discussion-replies-toggle" type="button" data-advice-retarget hidden>Move draft to the active conversation</button>'}
@@ -9187,10 +9258,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         count.title = characterAllowanceDescription(characterLimit);
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${characterLimit} characters`);
         count.classList.toggle("over-limit", over > 0);
-        if (textarea.getAttribute("aria-invalid") !== String(over > 0)) textarea.setAttribute("aria-invalid", String(over > 0));
+        const mediaBlocked = hasBlockedReplyMedia(draft);
+        updateControlText(composer.querySelector<HTMLElement>("[data-reply-media-hint]")!, mediaBlocked ? replyMediaHint : "");
+        const invalid = String(over > 0 || mediaBlocked);
+        if (textarea.getAttribute("aria-invalid") !== invalid) textarea.setAttribute("aria-invalid", invalid);
         count.classList.toggle("at-limit", length >= characterLimit);
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
-        const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft);
+        const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft, mediaBlocked);
         if (submit.disabled !== disabled) submit.disabled = disabled;
         const discard = composer.querySelector<HTMLButtonElement>("[data-reply-action='discard']");
         const cannotDiscard = discussionMutation === draft.key || !discussionDraftHasChanges(draft);
@@ -9221,8 +9295,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         updateButtonBusy(submit, pending);
         const kept = keptReplyPhotos(draft).length;
         const full = kept + (draft.photos?.length || 0) >= MAX_NOTE_PHOTOS;
+        const picker = composer.querySelector<HTMLButtonElement>("[data-reply-photo-button]");
+        if (picker) {
+            const locked = replyMediaLocked(draft);
+            picker.title = locked ? replyMediaHint : "Add photos (or paste or drop an image)";
+            picker.setAttribute("aria-label", locked ? replyMediaHint : "Add photos");
+            picker.querySelector("i")!.className = locked ? "fas fa-lock" : "fas fa-image";
+            composer.querySelector<HTMLInputElement>("[data-reply-photos]")!.disabled = locked || pending || full;
+        }
         composer.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo], [data-toggle-photo]").forEach(control => { control.disabled = pending; });
-        composer.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-reply-photo-button], [data-reply-photos], [data-removed] [data-toggle-photo]")
+        composer.querySelectorAll<HTMLButtonElement>("[data-reply-photo-button], [data-removed] [data-toggle-photo]")
             .forEach(control => { control.disabled = pending || full; });
         const status = composer.querySelector<HTMLElement>(".lmx-status")!;
         status.textContent = archived ? "This conversation is now archived. Your draft is kept. Review it before moving to the active conversation."
@@ -10667,17 +10749,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return input?.dataset.athleteName || input?.value.trim() || "";
     }
 
-    function setAthleteSelectorValue(id: string, value: string): void {
-        const selector = athleteSelectors.get(id);
-        if (selector) {
-            selector.setValue(value);
-            return;
-        }
-
-        const input = optionalInput(id);
-        if (input) input.value = value || "";
-    }
-
     function normalizeAthleteSlug(value: unknown): string {
         let raw = String(value || "").trim();
         if (!raw) return "";
@@ -11070,6 +11141,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     async function requestJson(url: string, options: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
+        if (options.method === "POST" && ["signup", "resend", "edit", "profile-picture", "check-in",
+            "discussion/post/edit", "discussion/replies", "discussion/replies/edit"].some(action => url === API + "/" + action)) {
+            const ticket = await window.formTicket(url);
+            options = { ...options, headers: { ...options.headers, ...ticket } };
+        }
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = controller
             ? window.setTimeout(() => controller.abort(), timeoutMs)
@@ -11620,12 +11696,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return formatDateLabel(value);
     }
 
-    function formatWeekday(value: string): string {
-        const date = parseIsoDate(value);
-        if (!date) return value || "";
-        return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(date);
-    }
-
     function parseIsoDate(value: string | undefined): Date | null {
         const parts = String(value || "").split("-").map(Number);
         if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
@@ -11647,35 +11717,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return date.toISOString().slice(0, 10);
     }
 
-    function formatDateTime(value: string, timeZoneId: string): string {
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return value || "";
-        const options: Intl.DateTimeFormatOptions = {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            timeZoneName: "short"
-        };
-        const timeZone = normalizeDisplayTimeZone(timeZoneId);
-        if (timeZone) options.timeZone = timeZone;
-        return new Intl.DateTimeFormat("en-US", options).format(date);
-    }
-
     function getParticipantTimeZone(): string {
         return participantState?.participant?.timeZoneId || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    }
-
-    function normalizeDisplayTimeZone(timeZoneId: string): string | null {
-        const value = String(timeZoneId || "").trim();
-        if (!value) return null;
-        try {
-            new Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date());
-            return value;
-        } catch {
-            return null;
-        }
     }
 
     function setStatus(id: string, message: string, isError: boolean): void {

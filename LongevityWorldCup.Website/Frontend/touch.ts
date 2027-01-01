@@ -329,7 +329,8 @@ interface Window {
 
     function holdViewportTap(hit: Element): void {
         const target = hit.closest<HTMLElement>(
-            "button, a[href], label, summary, [role=button], [role=tab], [role=option], .rank-td, tr[data-athlete-name]"
+            "button, a[href], label, summary, [role=button], [role=tab], [role=option], .rank-td, tr[data-athlete-name]," +
+            " .podium-item[data-athlete-name], .homepage-main #athleteSearch"
         );
         if (!target) return;
 
@@ -357,6 +358,8 @@ interface Window {
         const bottom = sheet?.getBoundingClientRect().bottom ?? 0;
         const width = window.innerWidth;
         const initialHeight = window.innerHeight;
+        const homeLayout = document.body.classList.contains("home-page")
+            ? getComputedStyle(document.body).getPropertyValue("--home-layout") : "";
         const pageTop = window.scrollY;
         let frame = 0;
         let timeout = 0;
@@ -393,6 +396,12 @@ interface Window {
                 // including room for height-relative spacing above the tap.
                 // A shorter viewport can lift the dock over the pressed link.
                 if (!surface && !athleteSearch) {
+                    // At the top of the homepage there's no room to scroll back
+                    // when the podium changes height or moves the contact links.
+                    if (homeLayout) {
+                        holdStyle(document.body, "--home-layout", homeLayout);
+                        holdStyle(document.body, "--home-height", `${initialHeight}px`);
+                    }
                     if (editing) holdStyle(root, "padding-bottom", `${innerHeight}px`);
                     else if (pageTop > 0) holdStyle(root, "padding-bottom", `max(0px, 100dvh - ${initialHeight}px)`);
                     if (root.classList.contains("flow-action-dock-ready")) {
@@ -538,7 +547,7 @@ interface Window {
     function growTargets(): void {
         if (!coarse.matches) return;
         const scope = document.querySelector("dialog:modal") ?? document;
-        const orderedRows = scope.querySelector(".leaderboard--ordered > table > tbody");
+        const standings = scope.querySelector("#athleteLeaderboard > table");
         const skippedMonths = new Set<Element>();
         if (scope === document && feedHitAreas) {
             feedHitAreas.disconnect();
@@ -559,7 +568,7 @@ interface Window {
             if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) return;
             // Measuring links inside a skipped row forces the browser to lay
             // out that athlete and its controls immediately after every sort.
-            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
+            if (standings?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
             const month = skippedMonths.size ? element.closest("tbody") : null;
             if (month && skippedMonths.has(month)) return;
             const rect = element.getBoundingClientRect();

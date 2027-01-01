@@ -302,7 +302,7 @@ public sealed class SocialMessageBuilderTests
             sampleForBasis: MatureSample,
             getBestDomainWinnerSlug: _ => "siim_land");
 
-        Assert.StartsWith("Siim Land currently has the strongest Bortz immune profile.", xMessage);
+        Assert.StartsWith("Siim Land is #1 for Bortz immune score.", xMessage);
         Assert.StartsWith("Siim Land currently has the strongest Bortz immune profile.", threadsMessage);
         Assert.EndsWith("https://longevityworldcup.com/athlete/siim-land?ctx=domain-immune", xMessage, StringComparison.Ordinal);
         Assert.EndsWith("https://longevityworldcup.com/athlete/siim-land?ctx=domain-immune", threadsMessage, StringComparison.Ordinal);
@@ -327,7 +327,7 @@ public sealed class SocialMessageBuilderTests
             sampleForBasis: MatureSample,
             getBestDomainWinnerSlug: _ => "siim_land");
 
-        Assert.StartsWith("Siim Land currently has the strongest inflammation profile in the Longevity World Cup field.", xMessage);
+        Assert.StartsWith("Siim Land is #1 for inflammation score.", xMessage);
         Assert.StartsWith("Siim Land currently has the strongest inflammation profile in the Longevity World Cup field.", threadsMessage);
         Assert.EndsWith("https://longevityworldcup.com/athlete/siim-land?ctx=domain-inflammation", xMessage, StringComparison.Ordinal);
         Assert.EndsWith("https://longevityworldcup.com/athlete/siim-land?ctx=domain-inflammation", threadsMessage, StringComparison.Ordinal);

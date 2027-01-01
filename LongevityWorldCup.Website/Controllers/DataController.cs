@@ -234,14 +234,14 @@ namespace LongevityWorldCup.Website.Controllers
         /// Chronological age in years at the measurement date.
         /// </summary>
         /// <example>45.5</example>
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double ChronologicalAge { get; init; }
 
         /// <summary>
         /// Biological age result in years from the selected clock.
         /// </summary>
         /// <example>38.2</example>
-        [Range(0, 300)]
+        [Range(0.0, 300)]
         public double BiologicalAge { get; init; }
 
         /// <summary>
@@ -274,7 +274,7 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>Chronological age in years at the biomarker measurement date.</summary>
         /// <example>45.5</example>
         [Required]
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double? ChronologicalAge { get; init; }
 
         /// <summary>Albumin in g/L.</summary>
@@ -310,13 +310,13 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>Lymphocyte percentage.</summary>
         /// <example>25.5</example>
         [Required]
-        [Range(0, 100)]
+        [Range(0.0, 100)]
         public double? LymPc { get; init; }
 
         /// <summary>Mean corpuscular volume in fL.</summary>
         /// <example>96.7</example>
         [Required]
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double? McvFL { get; init; }
 
         /// <summary>Red cell distribution width percentage.</summary>
@@ -373,7 +373,7 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>Chronological age in years at the biomarker measurement date.</summary>
         /// <example>45.5</example>
         [Required]
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double? ChronologicalAge { get; init; }
 
         /// <summary>Albumin in g/L.</summary>
@@ -415,7 +415,7 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>HbA1c in mmol/mol.</summary>
         /// <example>34</example>
         [Required]
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double? Hba1cMmolMol { get; init; }
 
         /// <summary>C-reactive protein in mg/L. Must be greater than 0 because the clock applies a logarithm.</summary>
@@ -439,7 +439,7 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>Mean corpuscular volume in fL.</summary>
         /// <example>96.7</example>
         [Required]
-        [Range(1, 300)]
+        [Range(1.0, 300)]
         public double? McvFL { get; init; }
 
         /// <summary>Red cell distribution width percentage.</summary>
@@ -457,19 +457,19 @@ namespace LongevityWorldCup.Website.Controllers
         /// <summary>Monocyte percentage.</summary>
         /// <example>7.2</example>
         [Required]
-        [Range(0, 100)]
+        [Range(0.0, 100)]
         public double? MonocytePc { get; init; }
 
         /// <summary>Neutrophil percentage.</summary>
         /// <example>58.1</example>
         [Required]
-        [Range(0, 100)]
+        [Range(0.0, 100)]
         public double? NeutrophilPc { get; init; }
 
         /// <summary>Lymphocyte percentage.</summary>
         /// <example>25.5</example>
         [Required]
-        [Range(0, 100)]
+        [Range(0.0, 100)]
         public double? LymPc { get; init; }
 
         /// <summary>Alanine aminotransferase in U/L. Must be greater than 0 because the clock applies a logarithm.</summary>

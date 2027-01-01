@@ -23,7 +23,15 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
 
         Assert.True(top3Slugs.Count >= 3);
 
-        await AssertPngCanvasAsync(await images.BuildNewRankImageAsync(top3Slugs[0], top3Slugs[1]));
+        var field = athletes.GetPublicLeaderboard();
+        await AssertPngCanvasAsync(await images.BuildLeaderImageAsync(field));
+        var insights = XInsight.Facts(field).ToList();
+        Assert.NotEmpty(insights);
+        foreach (var fact in insights)
+        {
+            Assert.Contains(fact.Url, fact.Message);
+            await AssertPngCanvasAsync(await images.BuildInsightImageAsync(fact));
+        }
         await AssertPngCanvasAsync(await images.BuildSingleAthleteImageAsync(top3Slugs[0]));
         await AssertPngCanvasAsync(await images.BuildAthleteCountMilestoneImageAsync(100));
         await AssertPngCanvasAsync(await images.BuildTop3LeaderboardPodiumImageAsync(top3Slugs));
@@ -72,7 +80,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         using var published = await images.RenderToStreamAsync($"{title}\n\n{content}", directory.NameForX);
         Assert.NotNull(published);
 
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new { title, content, platform = "x" });
         response.EnsureSuccessStatusCode();
         Assert.Equal(published.ToArray(), await response.Content.ReadAsByteArrayAsync());
@@ -187,7 +195,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         const string raw = "slug[zhivko_gichev] rank[3] prev[siim_land]";
         var item = new EventItem("podium", EventType.NewRank, raw, DateTime.UtcNow, 1, true);
         var caption = InstagramPost.HighlightText(item, _ => "@zhivkogichev");
-        Assert.StartsWith("@zhivkogichev is now #3 overall in the Longevity World Cup.", caption);
+        Assert.Equal("@zhivkogichev is now #3 overall.", caption);
         var visual = InstagramVisual.ForEvent(EventType.NewRank, raw, caption, _ => "Zhivko Gichev");
         var url = await images.RenderAsync(visual, null);
         CaptureInstagram(InstagramImagePath(url), "zhivko-overall-podium");
@@ -243,7 +251,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         Assert.Equal(leader.Stats.BortzRankResult ?? leader.Stats.PhenoRankResult, card.Featured.Result);
         Assert.Equal(leader.IsPro ? "Bortz" : "Pheno", card.Featured.Clock);
 
-        using var client = sharedFactory.CreateClient();
+        using var client = sharedFactory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image",
             new { platform = "instagram", instagramResultSlug = leader.Row.RouteSlug });
         response.EnsureSuccessStatusCode();
@@ -263,7 +271,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     [Fact]
     public async Task InstagramPreview_UsesThePortraitRendererWithoutPublishingAnEvent()
     {
-        using var client = sharedFactory.CreateClient();
+        using var client = sharedFactory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new
         {
             title = "LWC is now on [Mastodon](https://mastodon.social/@longevityworldcup)", content = "", platform = "instagram"

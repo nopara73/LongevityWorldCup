@@ -1,11 +1,14 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LongevityWorldCup.Website.Controllers;
 
 [ApiController]
+[EnableRateLimiting(PublicWorkLimits.Images)]
 [Route("og/highlight")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class HighlightOgController(HighlightCatalog catalog, HighlightOgImageService images) : ControllerBase

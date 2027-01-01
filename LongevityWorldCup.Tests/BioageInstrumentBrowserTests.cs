@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // The calculators read as one instrument: a top band carrying the step track,
-// full-width biomarker rows, and a result whose bands meet the card edges.
+// biomarker rows spanning each group, and a result whose bands meet the card edges.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class BioageInstrumentBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -42,7 +42,8 @@ public sealed class BioageInstrumentBrowserTests(
     [InlineData("/bortz-age", 390, 844)]
     [InlineData("/pheno-age", 1440, 900)]
     [InlineData("/bortz-age", 768, 1024)]
-    public async Task BiomarkerRows_AreFullWidthRulesWithoutEmptyCardTail(string path, int width, int height)
+    [InlineData("/bortz-age", 1440, 900)]
+    public async Task BiomarkerRows_FillTheirGroupWithoutEmptyCardTail(string path, int width, int height)
     {
         var page = await OpenAsync(path, width, height, ColorScheme.Light);
         await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
@@ -54,17 +55,24 @@ public sealed class BioageInstrumentBrowserTests(
             () => {
                 const form = document.querySelector('form.bioageform');
                 const box = form.getBoundingClientRect();
-                const inner = box.width - parseFloat(getComputedStyle(form).borderLeftWidth) - parseFloat(getComputedStyle(form).borderRightWidth);
                 const rows = [...form.querySelectorAll('#lwc-step-2 .biomarker-card')];
-                const widest = Math.min(...rows.map(row => row.getBoundingClientRect().width));
+                const desktop = matchMedia('(min-width: 850px)').matches;
+                const gap = Math.max(...rows.map(row => {
+                    const group = desktop ? row.closest('fieldset') : form;
+                    return Math.abs(row.getBoundingClientRect().width - group.clientWidth);
+                }));
+                const columns = new Set(rows.map(row => Math.round(row.getBoundingClientRect().left))).size;
+                const dock = document.getElementById('lwcStepTwoActions').getBoundingClientRect();
+                const bottom = Math.max(...rows.map(row => row.getBoundingClientRect().bottom));
                 const sideBorders = Math.max(...rows.map(row => parseFloat(getComputedStyle(row).borderLeftWidth) + parseFloat(getComputedStyle(row).borderRightWidth)));
-                const actions = document.getElementById('lwcStepTwoActions');
-                const end = form.contains(actions) ? actions.getBoundingClientRect().bottom : rows.at(-1).getBoundingClientRect().bottom;
-                return [widest, inner, sideBorders, box.bottom - end];
+                const end = form.contains(document.getElementById('lwcStepTwoActions')) ? Math.max(dock.bottom, bottom) : bottom;
+                return [gap, columns, sideBorders, box.bottom - end, bottom - dock.top];
             }
             """);
         var scenario = $"{path} {width}x{height}";
-        Assert.True(Math.Abs(layout[0] - layout[1]) <= 1, $"{scenario}: biomarker rows ({layout[0]}px) should run edge to edge of the card ({layout[1]}px).");
+        Assert.True(layout[0] <= 1, $"{scenario}: biomarker rows should fill their group (gap {layout[0]}px).");
+        Assert.Equal(width < 850 ? 1 : path == "/pheno-age" ? 2 : 3, layout[1]);
+        if (width == 1440) Assert.True(layout[4] <= 1, $"{scenario}: the dock covers the last measurement.");
         Assert.Equal(0, layout[2]);
         Assert.True(layout[3] <= 40, $"{scenario}: the card ends {layout[3]}px below its last row or action band.");
     }

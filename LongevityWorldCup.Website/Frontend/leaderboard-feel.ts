@@ -34,6 +34,16 @@ function initializeLeaderboardFeel(): void {
         return parseFloat(getComputedStyle(root).getPropertyValue("--site-sticky-height")) || 52;
     }
 
+    // In official order, the pinned rank heading can take the reader
+    // back to the first match without resetting any controls.
+    const rankButton = head.querySelector<HTMLButtonElement>('th[data-order-key="rank"] button');
+    const rankLabel = rankButton?.getAttribute("aria-label");
+    rankButton?.addEventListener("click", event => {
+        if (event.defaultPrevented || board.dataset["headStuck"] !== "true" || board.classList.contains("leaderboard--ordered")) return;
+        event.preventDefault();
+        window.scrollBy({ top: Math.floor(table.getBoundingClientRect().top - stickyTop()), behavior: "instant" });
+    });
+
     // Condense the column headings only while they are pinned.
     let headFrame = 0;
 
@@ -48,6 +58,13 @@ function initializeLeaderboardFeel(): void {
             // is a block and must grow when the score wraps onto a second line.
             head.style.height = stuck && getComputedStyle(head).display === "table-header-group" ? `${headHeight}px` : "";
             board!.dataset["headStuck"] = String(stuck);
+        }
+        if (rankButton && rankLabel) {
+            const jump = stuck && !board!.classList.contains("leaderboard--ordered");
+            if (jump && !rankButton.dataset.lwcTip) rankButton.dataset.lwcTip = "Back to first result";
+            if (!jump && rankButton.dataset.lwcTip) delete rankButton.dataset.lwcTip;
+            const label = jump ? "Rank, back to first result" : rankLabel;
+            if (rankButton.getAttribute("aria-label") !== label) rankButton.setAttribute("aria-label", label);
         }
     }
 
@@ -68,23 +85,24 @@ function initializeLeaderboardFeel(): void {
 
     // Move the underline between sort columns and animate direction changes.
     let primary = head.querySelector<HTMLElement>("th[data-order-level='1']");
-    let primaryBox = primary?.getBoundingClientRect() ?? null;
     let primaryDirection = primary?.dataset["orderDirection"] ?? "";
 
     function glideHead(): void {
         const next = head.querySelector<HTMLElement>("th[data-order-level='1']");
         const nextDirection = next?.dataset["orderDirection"] ?? "";
-        const before = primary?.getBoundingClientRect() ?? null;
         const was = primary;
         const wasDirection = primaryDirection;
         primary = next;
         primaryDirection = nextDirection;
-        primaryBox = next?.getBoundingClientRect() ?? null;
-        if (!moving() || !next || !primaryBox || typeof next.animate !== "function") return;
+        if (!moving() || !next || typeof next.animate !== "function") return;
 
         const arrow = next.querySelector<SVGElement>(".order-indicator svg");
         if (was !== next) {
-            if (before && was && was.isConnected) {
+            // Only a jump between two visible columns needs their geometry.
+            // Reading it on direction changes would lay out the whole board.
+            if (was?.isConnected) {
+                const before = was.getBoundingClientRect();
+                const primaryBox = next.getBoundingClientRect();
                 const dx = before.left - primaryBox.left;
                 const sx = before.width / Math.max(1, primaryBox.width);
                 try {

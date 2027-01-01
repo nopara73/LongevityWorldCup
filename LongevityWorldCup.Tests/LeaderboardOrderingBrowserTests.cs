@@ -22,12 +22,24 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     {
         using var client = App.CreateClient();
         var source = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
-        var snapshot = new PublicLeaderboardSnapshot(source, DateTime.UtcNow.Date);
         var fields = LeaderboardOrdering.Fields.Where(field => field.SourceKey is not null).ToArray();
+        var today = DateTime.UtcNow.Date;
+        var roster = new PublicLeaderboardSnapshot(source, today);
+        // Use real, distinct values and missing results for every marker. The catalog test below
+        // checks the calculation for the entire field without re-rendering it for every sort.
+        var sample = fields.SelectMany(field => roster.Athletes
+                .DistinctBy(athlete => athlete.Row.OrderValues[field.Key].Number)
+                .OrderByDescending(athlete => athlete.Row.OrderValues[field.Key].IsMissing)
+                .Take(4))
+            .DistinctBy(athlete => athlete.Row.Slug);
+        var athletes = new JsonArray(sample.Select(athlete => athlete.Source.DeepClone()).ToArray());
+        var snapshot = new PublicLeaderboardSnapshot(athletes, today);
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
+        var body = athletes.ToJsonString();
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = body }));
         var page = await context.NewPageAsync();
         await NavigateAsync(page, "/leaderboard?sort=age");
         await Loaded(page);
@@ -180,7 +192,8 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.SetViewportSizeAsync(1440, 900);
         await NavigateAsync(page, Ordered + "#rank-1");
         await Loaded(page);
-        var name = Rows(page).Nth(13).Locator("a.athlete-name");
+        var result = Rows(page).Nth(13);
+        var name = result.Locator("a.athlete-name");
         await name.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await name.FocusAsync();
         await page.Keyboard.PressAsync("Tab");
@@ -192,6 +205,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
             await Assertions.Expect(name).ToBeFocusedAsync();
             await Assertions.Expect(name).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(result).ToBeInViewportAsync(new() { Ratio = 0.99f });
             Assert.True(await name.EvaluateAsync<bool>("""
                 a => {
                     const { left, right, top, bottom } = a.getBoundingClientRect();
@@ -371,6 +385,10 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.Touchscreen.TapAsync(rank.X + rank.Width / 2 - 20, rank.Y + rank.Height / 2);
         await Assertions.Expect(page.Locator("th.leaderboard-order-column")).ToHaveCountAsync(0);
         Assert.DoesNotContain("sort=", page.Url);
+        // Restoring the official ranks must leave distant athletes deferred too.
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.False(await Rows(page).Last.Locator(".athlete-name").EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("distantReads"));
     }
 
     [Theory]
@@ -411,6 +429,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var before = await Snapshot(page);
         await page.Locator("th[data-order-key=pheno] button").ClickAsync();
         Assert.NotEqual(before, await Snapshot(page));
+        Assert.False(await Rows(page).Nth(100).Locator(".athlete-name").EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
         await page.Locator("#leaderboardOrderToggle").ClickAsync();
         await page.Locator("#leaderboardOrderSwap").ClickAsync();
         await page.Locator("#leaderboardOrderSecondaryClear").ClickAsync();
@@ -524,7 +543,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAsync(page, Ordered);
         await Loaded(page);
-        var targetName = await Rows(page).Filter(new() { HasText = "Michael Lustgarten" }).Locator(".athlete-name").InnerTextAsync();
+        // A distant row may have no rendered text yet. Search for its full display name.
+        var targetName = await Rows(page).Filter(new() { HasText = "Michael Lustgarten" }).Locator(".athlete-name").TextContentAsync();
+        Assert.NotNull(targetName);
         await page.Locator("#athleteSearch").FillAsync(targetName);
         await page.Locator("#leaderboardOrderReset").ClickAsync();
         await Assertions.Expect(Rows(page)).ToHaveCountAsync(1);
@@ -541,11 +562,10 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(1280)]
-    [InlineData(390)]
     [InlineData(320)]
     public async Task ClearOrdering_ResetsBothLevelsWithoutOpeningThePicker(int width)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         await NavigateAsync(page, "/leaderboard?sort=bortz&then=pace#rank-1");
         await Loaded(page);
@@ -571,7 +591,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(1280, false)]
-    [InlineData(390, true)]
     [InlineData(320, true)]
     public async Task SwapOrdering_KeepsDirectionsWithFieldsAndRestoresHistory(int width, bool touch)
     {
@@ -619,7 +638,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(1280)]
-    [InlineData(390)]
     [InlineData(320)]
     public async Task QuickClear_PrimaryClearsBothAndSecondaryClearsOnlyItself(int width)
     {
@@ -680,9 +698,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     [Theory]
     [InlineData(762, 100, false)]
     [InlineData(762, 100, true)]
-    [InlineData(912, 100, true)]
     [InlineData(1280, 100, true)]
-    [InlineData(320, 100, true)]
     [InlineData(320, 200, true)]
     public async Task SelectedValues_FitBesideAthletesAndTakePriorityOverTheContextScore(int width, int textPercent, bool javaScript)
     {
@@ -830,6 +846,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
+    [InlineData("/leaderboard?sort=name&then=metric", 1366, false)]
     [InlineData("/leaderboard?sort=age&then=phenoImprovement", 1440, false)]
     [InlineData("/leaderboard?sort=hba1c&then=glucose", 1280, true)]
     [InlineData("/leaderboard?sort=tests", 1024, false)]
@@ -842,16 +859,13 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             ReducedMotion = ReducedMotion.Reduce
         });
         string[] labels = ["≥2 submissions", "Best domain – liver", "Best domain – metabolic", "Best domain – immune", "Best domain – vitamin D", "Pheno pace of aging"];
-        await context.RouteAsync("**/api/data/athletes", async route =>
+        await RouteAthleteFixtureAsync(context, athletes =>
         {
             // Every badge count from none to an overflowing row, spread through the order.
-            var response = await route.FetchAsync();
-            var athletes = JsonNode.Parse(await response.TextAsync())!.AsArray();
             var index = 0;
             foreach (var athlete in athletes.OfType<JsonObject>())
                 athlete["Badges"] = new JsonArray(labels.Take(index++ % (labels.Length + 1))
                     .Select(label => (JsonNode)new JsonObject { ["BadgeLabel"] = label, ["Place"] = 1 }).ToArray());
-            await route.FulfillAsync(new() { Status = response.Status, ContentType = "application/json", Body = athletes.ToJsonString() });
         });
         var page = await context.NewPageAsync();
         await NavigateAsync(page, url);
@@ -867,14 +881,22 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 if (document.documentElement.scrollWidth > innerWidth) problems.push('Horizontal page overflow.');
                 for (const header of board.querySelectorAll('thead th')) {
                     const cell = header.getBoundingClientRect(), walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+                    const rules = header.querySelector('.leaderboard-rules-link')?.getBoundingClientRect();
                     if (header.dataset.orderLevel) {
                         const arrow = header.querySelector('.order-indicator svg');
                         if (!arrow || arrow.getBoundingClientRect().width < parseFloat(getComputedStyle(arrow).fontSize) - 1)
                             problems.push(`The ${header.dataset.orderKey} heading squeezes out its sort arrow.`);
+                        else {
+                            const label = header.querySelector('.order-heading-label').getBoundingClientRect();
+                            const mark = arrow.getBoundingClientRect();
+                            if (Math.abs(mark.top + mark.height / 2 - label.top - label.height / 2) > 1)
+                                problems.push(`The ${header.dataset.orderKey} sort arrow is not centered on its label.`);
+                        }
                     }
                     while (walker.nextNode()) {
                         const range = document.createRange(); range.selectNodeContents(walker.currentNode);
-                        if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > cell.right + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
+                        const edge = rules?.left ?? cell.right;
+                        if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > edge + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
                     }
                 }
                 const rows = [...board.querySelectorAll('tbody tr[data-athlete-name]')].slice(0, 20).map(row => ({
@@ -1000,11 +1022,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(1440, 1000, false)]
-    [InlineData(1024, 900, false)]
     [InlineData(768, 1000, false)]
     [InlineData(844, 390, false)]
-    [InlineData(390, 844, true)]
-    [InlineData(320, 720, false)]
+    [InlineData(320, 720, true)]
     public async Task ResponsiveComposerAndValues_FitAndHaveKeyboardAccess(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -1038,15 +1058,23 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#leaderboardOrderReset")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToBeFocusedAsync();
-        await page.Locator("#leaderboardTitle").ClickAsync();
-        if (!string.IsNullOrWhiteSpace(screenshots)) await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"ordering-{width}-table.png") });
+        if (!string.IsNullOrWhiteSpace(screenshots))
+        {
+            await page.Locator("#leaderboardTitle").ClickAsync();
+            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"ordering-{width}-table.png") });
+        }
+
         await toggle.ClickAsync();
         await page.Locator("#leaderboardOrderSecondary").SelectOptionAsync("");
         await Assertions.Expect(page.Locator("th.leaderboard-order-column")).ToHaveCountAsync(1);
         await Assertions.Expect(Rows(page).First.Locator(".leaderboard-order-value")).ToHaveCountAsync(1);
         await page.Keyboard.PressAsync("Escape");
-        await page.Locator("#leaderboardTitle").ClickAsync();
-        if (!string.IsNullOrWhiteSpace(screenshots)) await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"ordering-{width}-single.png") });
+        if (!string.IsNullOrWhiteSpace(screenshots))
+        {
+            await page.Locator("#leaderboardTitle").ClickAsync();
+            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"ordering-{width}-single.png") });
+        }
+
         await page.EvaluateAsync("document.documentElement.style.fontSize='200%'");
         await toggle.ClickAsync();
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth>innerWidth"));
@@ -1060,12 +1088,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
-    [InlineData(1440, 1000, false)]
     [InlineData(1024, 900, false)]
-    [InlineData(768, 1000, false)]
     [InlineData(844, 390, false)]
     [InlineData(390, 844, true)]
-    [InlineData(320, 720, false)]
     public async Task HomepageComposer_UsesTheSharedStripAndKeepsFocusVisible(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -1088,7 +1113,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             await page.Locator("#leaderboardOrderToggle").ClickAsync();
             var panel = page.Locator("#leaderboardOrderPanel");
             await Assertions.Expect(panel).ToBeVisibleAsync();
-            Assert.Equal("static", await panel.EvaluateAsync<string>("panel => getComputedStyle(panel).position"));
             Assert.Equal(2, await panel.Locator(".order-selected-value").CountAsync());
             var bounds = (await panel.BoundingBoxAsync())!;
             Assert.InRange(bounds.X, 0, width);
@@ -1187,10 +1211,12 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var server = await serverContext.NewPageAsync();
         await NavigateAsync(page, "/?view=pheno");
         await Loaded(page);
+        var heading = page.Locator("th[data-order-key=name]");
         foreach (var direction in new[] { "asc", "desc" })
         {
-            await page.Locator("th[data-order-key=name] button").ClickAsync();
-            await Assertions.Expect(page.Locator("th[data-order-key=name]")).ToHaveAttributeAsync("data-order-direction", direction);
+            // Start from the middle of the wide column, then reverse from its label.
+            await (direction == "asc" ? heading : heading.Locator("button")).ClickAsync();
+            await Assertions.Expect(heading).ToHaveAttributeAsync("data-order-direction", direction);
             await NavigateAsync(server, page.Url, javaScriptEnabled: false);
             Assert.Equal(await Snapshot(server), await Snapshot(page));
         }

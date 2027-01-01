@@ -95,6 +95,22 @@ public sealed partial class LongevitymaxxingChallengeService
         return command;
     }
 
+    // Rows arrive in revision order. A null source means the opening itself is unread.
+    private static Dictionary<LongevitymaxxingDiscussionThreadKey, string?> FirstUnreadSources(
+        SqliteConnection sqlite, string viewer)
+    {
+        var sources = new Dictionary<LongevitymaxxingDiscussionThreadKey, string?>();
+        using var command = CreateDiscussionNotificationQuery(sqlite, viewer);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var key = NotificationThread(reader);
+            if (sources.ContainsKey(key)) continue;
+            sources.Add(key, reader.IsDBNull(4) ? null : reader.GetString(4));
+        }
+        return sources;
+    }
+
     public LongevitymaxxingDiscussionSearchPage SearchDiscussion(LongevitymaxxingDiscussionSearchRequest request)
     {
         if (request.Filter is not ("all" or "mine" or "unread" or "advice") || request.Offset < 0 || request.Query?.Length > 100)
@@ -104,8 +120,7 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantId(sqlite, request.AccessToken);
             if (viewer is null && request.Filter is "mine" or "unread") throw new UnauthorizedAccessException("Sign in to view your discussions.");
-            var unread = viewer is null ? [] : ReadDiscussionNotifications(sqlite, viewer)
-                .GroupBy(ThreadKey).ToDictionary(group => group.Key, group => group.First().ReplyId);
+            var unread = viewer is null ? [] : FirstUnreadSources(sqlite, viewer);
 
             if (request.Filter == "unread" && unread.Count == 0) return new LongevitymaxxingDiscussionSearchPage([], 0);
             var search = new DiscussionSearchScope(request.Filter, viewer);

@@ -849,12 +849,14 @@ button:hover {
         --feed-pad-x: 20px;
     }
 
-    #events-root-index .events-board tr.main-row:first-child {
+    #events-root-index .events-board tr.main-row:first-child,
+    #events-root-index .events-board tr.events-skeleton-row:first-child {
         --event-rail-y: 100%;
         --event-rail-h: 50%;
     }
 
-    #events-root-index .events-board tr.main-row:not(:has(~ tr.main-row)) {
+    #events-root-index .events-board tr.main-row:not(:has(~ tr.main-row)),
+    #events-root-index .events-board tr.events-skeleton-row:last-child {
         --event-rail-h: 50%;
     }
 
@@ -924,8 +926,9 @@ button:hover {
         white-space: nowrap;
     }
 
-    #events-root-index .events-board td.event-message .event-message-cell .event-measurement {
-        white-space: nowrap;
+    #events-root-index .event-measurement {
+        display: inline-block;
+        max-width: 100%;
     }
 
 /* modifier so we don't mess with the table board */
@@ -1383,6 +1386,121 @@ button:hover {
 
 main > .main-container .leaderboard {
     min-height: 0;
+}
+
+/* Give each loading portrait and headline the space its update will use. */
+#events-root-index .events-board tr.events-skeleton-row {
+    @media (max-width: 991px) {
+        /* Narrower lines and larger type both increase text wrapping. */
+        height: clamp(3rem, 8rem - max(60px, 16vw), 6.5rem);
+    }
+
+    & .events-skeleton-avatar {
+        width: var(--event-avatar-size);
+        height: var(--event-avatar-size);
+    }
+
+    & .event-message-cell {
+        display: flex;
+        flex-flow: column nowrap;
+        justify-content: center;
+        align-items: start;
+        gap: 0.5rem;
+    }
+
+    & .events-skeleton-line,
+    &:nth-child(odd) .event-message-cell::after {
+        flex: none;
+        width: 88%;
+        height: 0.75rem;
+    }
+
+    &:nth-child(even) .events-skeleton-line {
+        width: 66%;
+    }
+
+    &:nth-child(odd) .event-message-cell::after {
+        content: "";
+        width: 44%;
+        border-radius: 999px;
+        background: var(--lwc-surface-muted);
+    }
+}
+
+@media (min-width: 992px) {
+    #events-root-index .events-board table:has(.events-skeleton-row) {
+        height: 100%;
+
+        /* Share the height of the paired Swag card among the rows. */
+        & thead {
+            height: 1px;
+        }
+    }
+}
+
+@media screen {
+    /* Give the first headline of the day its local date. A portrait spans
+       both lines, so the timeline still lines up across days. */
+    #events-root-index .events-board table:has(.main-row) {
+        &, & > thead, & > thead > tr, & > thead th, & > tbody {
+            display: block;
+        }
+
+        & > colgroup {
+            display: none;
+        }
+
+        & tr.main-row {
+            position: relative;
+            display: grid;
+            grid-template-columns: var(--event-avatar-column) minmax(0, 1fr);
+            align-items: center;
+        }
+
+        & td.col-avatar {
+            grid-area: 1 / 1 / 3 / 2;
+        }
+
+        & td.event-message {
+            grid-area: 2 / 2;
+        }
+
+        & td.col-date {
+            grid-area: 1 / 2;
+            width: auto;
+        }
+
+        /* Repeated stamps belong to their rows but need no extra line. */
+        & tr:not(.day-start) td.col-date {
+            height: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        & tr.day-start td.col-date:not(:empty) {
+            display: block;
+            padding: 0.5rem var(--feed-pad-x) 0.1rem 0;
+            line-height: normal;
+            text-align: left;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+
+        /* Center the disclosure on the whole row, including its date. */
+        & tr.day-start .event-message-cell {
+            position: static;
+            padding-top: 0;
+            min-height: 0;
+        }
+
+        & tr.day-start .custom-event-expander {
+            right: var(--event-avatar-inset);
+        }
+
+        & tr.day-start:has(.custom-event-expander) td.col-date {
+            padding-right: calc(var(--event-avatar-inset) + 44px);
+        }
+    }
 }
 
 @media (max-width: 420px) {
@@ -1949,16 +2067,20 @@ html body main.homepage-main .lwc-merch-copy {
     text-align: left;
 }
 
+/* Highlights and Swag share a row on desktop. Keep both card sizes
+   here so they can appear before the shelf decorations load. */
+.lwc-merch-mobile-dots[inert] { visibility: hidden; }
+
 html body main.homepage-main .lwc-merch-grid {
-    gap: var(--lwc-space-3);
+    gap: var(--lwc-space-4, 1rem);
 }
 
 html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) {
     gap: var(--lwc-space-2);
-    padding: 0 0 var(--lwc-space-3);
+    padding: 0 0 var(--lwc-space-3, .75rem);
     overflow: hidden;
     border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md);
+    border-radius: var(--lwc-radius-lg, 12px);
     background: var(--lwc-surface);
     box-shadow: none;
 }
@@ -1975,8 +2097,8 @@ html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) .lwc-
 }
 
 html body main.homepage-main .lwc-merch-item-copy {
-    gap: 0.15rem;
-    padding: 0 var(--lwc-space-2);
+    gap: .4rem;
+    padding: 0 var(--lwc-space-3, .75rem);
 }
 
 html body main.homepage-main .lwc-merch-item-title {
@@ -1988,6 +2110,19 @@ html body main.homepage-main .lwc-merch-item-price {
     color: var(--lwc-muted);
     font-size: var(--lwc-type-xs);
     font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    padding: .1rem .5rem;
+    max-width: 100%;
+    white-space: normal;
+}
+
+/* Line up the price tags beneath names of different lengths. Enlarged
+   digits can use part of the padding on either side of a name. */
+.lwc-merch-grid .lwc-merch-item-copy { flex-grow: 1; }
+html body main.homepage-main .lwc-merch-item .lwc-merch-item-price {
+    margin-top: auto;
+    max-width: calc(100% + 1rem);
+    padding-inline: min(.5rem, 8%);
 }
 
 @media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {

@@ -95,13 +95,15 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
         await rows.Nth(4).EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
-        var names = await rows.EvaluateAllAsync<string[]>("rows => rows.slice(0, 8).map(row => row.dataset.athleteName)");
+        var targetRow = rows.Nth(4);
+        var targetKey = await targetRow.GetAttributeAsync("data-athlete-name");
+        var displayName = await targetRow.Locator("a.athlete-name").InnerTextAsync();
 
         await rows.Nth(3).Locator("a.athlete-name").ClickAsync();
         await WaitForProfileAsync(page);
         var scrolled = await page.EvaluateAsync<double>("() => window.__motion.source.scrollY");
         await page.Keyboard.PressAsync("ArrowRight");
-        await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[4]);
+        await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(displayName);
         await WaitForProfileAsync(page);
         await page.WaitForFunctionAsync("() => document.getElementById('athlete-profile').getAnimations().every(a => a.playState !== 'running')");
 
@@ -111,11 +113,11 @@ public sealed class AthleteBrowseMotionBrowserTests(
 
         // The profile returned to the stepped-to athlete's row, which stayed in view.
         Assert.Equal(scrolled, await page.EvaluateAsync<double>("() => scrollY"), 1.0);
-        var target = await page.Locator($"{Rows}[data-athlete-name=\"{names[4]}\"]").BoundingBoxAsync();
+        var target = await targetRow.BoundingBoxAsync();
         Assert.NotNull(target);
         Assert.DoesNotContain(await ReadAnimationsAsync(page), entry => entry.Copy is not null);
 
-        Assert.Equal(names[4], await page.EvaluateAsync<string?>("() => document.activeElement?.closest('tr')?.dataset.athleteName ?? null"));
+        Assert.Equal(targetKey, await page.EvaluateAsync<string?>("() => document.activeElement?.closest('tr')?.dataset.athleteName ?? null"));
         Assert.Equal("athlete-name", await page.EvaluateAsync<string?>("() => document.activeElement?.className ?? null"));
     }
 
@@ -134,6 +136,30 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         await Assertions.Expect(link).ToBeFocusedAsync();
         Assert.Equal(top, await link.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), 1.0);
+    }
+
+    [Theory]
+    [InlineData("/leaderboard", "#rank-37")]
+    [InlineData("/leaderboard?group=flags", "#flag-team-sweden")]
+    public async Task SharedStandings_BackFromAnAthleteKeepsTheVisibleLinkInPlace(string path, string fragment)
+    {
+        await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: true);
+        var page = await context.NewPageAsync();
+        await NavigateToLeaderboardAsync(page, path + fragment);
+        var target = page.Locator(fragment);
+        var link = target.Locator("a.athlete-name, a.flag-athlete-link").First;
+        await link.EvaluateAsync("link => link.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        var top = await link.EvaluateAsync<double>("link => link.getBoundingClientRect().top");
+        await link.TapAsync();
+        await WaitForProfileAsync(page);
+
+        // WebKit can follow the fragment in the locked background on Back.
+        await target.EvaluateAsync("row => row.scrollIntoView({ block: 'start', behavior: 'instant' })");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.EndsWith(fragment, page.Url);
+        Assert.Equal(top, await link.EvaluateAsync<double>("link => link.getBoundingClientRect().top"), 1.0);
     }
 
     [Fact]
@@ -169,7 +195,9 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
         await rows.Nth(1).ScrollIntoViewIfNeededAsync();
-        var names = await rows.EvaluateAllAsync<string[]>("rows => rows.slice(0, 20).map(row => row.dataset.athleteName)");
+        var names = await rows.Locator("a.athlete-name").AllTextContentsAsync();
+        var targetRow = rows.Nth(16);
+        var targetKey = await targetRow.GetAttributeAsync("data-athlete-name");
 
         await rows.Nth(1).Locator("a.athlete-name").ClickAsync();
         await WaitForProfileAsync(page);
@@ -189,12 +217,11 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
 
-        var row = page.Locator($"{Rows}[data-athlete-name=\"{names[16]}\"]");
-        var box = await row.BoundingBoxAsync();
+        var box = await targetRow.BoundingBoxAsync();
         Assert.NotNull(box);
         Assert.True(box!.Y >= 844 * 0.15 && box.Y + box.Height <= 844 * 0.9,
             $"The athlete on screen at close should be in view, not at y={box.Y:0}.");
-        Assert.Equal(names[16], await page.EvaluateAsync<string?>("() => document.activeElement?.closest('tr')?.dataset.athleteName ?? null"));
+        Assert.Equal(targetKey, await page.EvaluateAsync<string?>("() => document.activeElement?.closest('tr')?.dataset.athleteName ?? null"));
 
         var motion = await page.EvaluateAsync<JsonElement>(
             """
@@ -216,7 +243,7 @@ public sealed class AthleteBrowseMotionBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
-        var names = await rows.EvaluateAllAsync<string[]>("rows => rows.slice(0, 4).map(row => row.dataset.athleteName)");
+        var names = await rows.Locator("a.athlete-name").AllTextContentsAsync();
         await rows.Nth(1).Locator("a.athlete-name").ClickAsync();
         await WaitForProfileAsync(page);
         foreach (var (key, name) in new[] { ("ArrowRight", names[2]), ("ArrowLeft", names[1]) })
@@ -242,7 +269,7 @@ public sealed class AthleteBrowseMotionBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
-        var names = await rows.EvaluateAllAsync<string[]>("rows => rows.slice(0, 4).map(row => row.dataset.athleteName)");
+        var names = await rows.Locator("a.athlete-name").AllTextContentsAsync();
         await rows.Nth(1).Locator("a.athlete-name").TapAsync();
         await WaitForProfileAsync(page);
 

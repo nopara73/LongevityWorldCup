@@ -23,7 +23,7 @@ internal sealed record InstagramPlacement(int Place, string Leaderboard)
 internal sealed record InstagramVisual(
     string Headline, string Details, string? Platform, string? Address, string? VideoId,
     IReadOnlyList<string> AthleteSlugs, CustomEventArtwork? Artwork = null, InstagramPlacement? Placement = null,
-    InstagramAthleteCard? IndividualResult = null)
+    InstagramAthleteCard? IndividualResult = null, InstagramSnapshot? Snapshot = null, long? DonationSats = null)
 {
     internal static InstagramVisual ForCustom(string rawText, Func<string, string>? resolveName = null)
     {
@@ -42,6 +42,8 @@ internal sealed record InstagramVisual(
 
     internal static InstagramVisual ForEvent(EventType type, string rawText, string message, Func<string, string> resolveName)
     {
+        if (type == EventType.DonationReceived && DonationReceivedPost.TryGetAmountSatoshis(rawText, out var sats))
+            return new("", "", null, null, null, [], DonationSats: sats);
         if (EventHelpers.TryExtractSlug(rawText, out var slug)
             && InstagramPlacement.FromEvent(type, rawText) is { } placement)
             return new(resolveName(slug), "", null, null, null, [slug], Placement: placement);

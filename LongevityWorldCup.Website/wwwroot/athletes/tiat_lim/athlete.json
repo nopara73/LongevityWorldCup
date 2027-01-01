@@ -55,7 +55,39 @@
 	  "GgtUL": 20,
 	  "ShbgNmolL": 35.9,
 	  "VitaminDNmolL": 147.2
-	}
+	},
+    {
+      "Date": "2026-12-05",
+      "AlbGL": 46,
+      "CreatUmolL": 119,
+      "GluMmolL": 5.1,
+      "CrpMgL": 4.12,
+      "LymPc": 36.7,
+      "McvFL": 95,
+      "RdwPc": 11.7,
+      "AlpUL": 73,
+      "Wbc1000cellsuL": 6.0,
+      "NeutrophilPc": 52.2,
+      "MonocytePc": 7.8,
+      "Rbc10e12L": 5.2,
+      "MchPg": 31,
+      "UreaMmolL": 6.87,
+      "CystatinCMgL": 0.75,
+      "Hba1cMmolMol": 39.89085,
+      "CholesterolMmolL": 4.93,
+      "ApoA1GL": 1.6,
+      "GgtUL": 19,
+      "ShbgNmolL": 28.9,
+      "VitaminDNmolL": 144.8
+    },
+    {
+      "Date": "2026-12-26",
+      "GluMmolL": 5.9,
+      "CrpMgL": 0.35,
+      "Hba1cMmolMol": 38.79795,
+      "CholesterolMmolL": 4.76,
+      "AltUL": 22
+    }
   ],
   "Division": "Men's",
   "Flag": "Singapore",

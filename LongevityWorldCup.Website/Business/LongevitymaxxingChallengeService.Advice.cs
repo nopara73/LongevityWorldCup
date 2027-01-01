@@ -135,6 +135,7 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var authorId = RequireParticipantId(request.AccessToken);
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
+        CheckDiscussionText(authorId, request.Story, now);
         var day = 0;
         _db.Run(sqlite =>
         {
@@ -165,6 +166,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var authorId = RequireParticipantId(request.AccessToken);
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var story = request.Story?.Trim() ?? "";
+        if (target == "published") CheckDiscussionText(authorId, story, now);
         var affectedDay = 0;
         var ranks = target == "published" ? GetStandings(now).Leaderboard
             .Where(row => row.Rank > 0)

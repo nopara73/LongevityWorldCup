@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadA)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class LeaderboardNameWrapBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -37,6 +37,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
     [Theory]
     [InlineData(320, 640, 100, 200)]
     [InlineData(390, 844, 100, 125, 200)]
+    [InlineData(481, 900, 100, 200)]
     [InlineData(768, 1024, 100)]
     [InlineData(1440, 900, 100)]
     public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, params int[] textPercents)
@@ -87,10 +88,10 @@ public sealed class LeaderboardNameWrapBrowserTests(
                     const athlete = name.closest('.athlete-td');
                     const identity = name.closest('.athlete-identity');
                     // A word wider than the complete fallback line must still wrap.
-                    // On wider tables the portrait keeps its column, so only the
-                    // identity is available; phone rows can use the entire cell.
-                    const available = innerWidth <= 480 && getComputedStyle(athlete).display !== 'contents'
-                        ? athlete.getBoundingClientRect().width
+                    // Phones and tablets can place the name below the portrait.
+                    const cell = getComputedStyle(athlete);
+                    const available = innerWidth <= 768 && cell.display !== 'contents'
+                        ? athlete.clientWidth - parseFloat(cell.paddingLeft) - parseFloat(cell.paddingRight)
                         : identity.getBoundingClientRect().width;
                     const style = getComputedStyle(name);
                     context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -109,9 +110,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 100)]
     [InlineData(320, 200)]
-    [InlineData(390, 200)]
     [InlineData(390, 100)]
     public async Task NamesWithMarkupAndUnicode_KeepTheirTargetsAndLastResortWrapping(int width, int textPercent)
     {

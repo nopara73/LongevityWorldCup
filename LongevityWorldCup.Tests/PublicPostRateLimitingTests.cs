@@ -1,7 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
+using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -9,11 +13,55 @@ namespace LongevityWorldCup.Tests;
 public sealed class PublicPostRateLimitingTests
 {
     [Fact]
+    public async Task BlockedMailboxesCannotSubmitOrRequestLinksButCanUnsubscribe()
+    {
+        using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        const string email = "visitor+signup@Maildrop.CC";
+        const string wrapped = "Test <mailto:" + email + ".?subject=Test>";
+        var requests = new (string path, object body, string error)[]
+        {
+            ("home/subscribe", new { email }, "Enter a deliverable email address."),
+            ("longevitymaxxing/signup", new { email = wrapped, displayName = "Test", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/signup", new { email = "visitor@BwMyGa.com.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/resend", new { email = "test@YOPmail.com" }, "Valid email is required."),
+            ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
+            ("application/application", new { name = "Test", mediaContact = "mailto:test@MAILINATOR.com" }, "Media contact is invalid."),
+            ("application/application", new { name = "Test", accountEmail = "test@sharklasers.com", biomarkers = Array.Empty<object>(), proofPics = Array.Empty<string>() }, "Account email is invalid."),
+            ("longevitymaxxing/signup", new { email = "test@mailto.plus", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required.")
+        };
+        foreach (var (path, body, error) in requests)
+        {
+            using var response = await client.PostAsJsonAsync("/api/" + path, body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(error, await response.Content.ReadAsStringAsync());
+        }
+        using var unsubscribe = await client.PostAsJsonAsync("/api/home/unsubscribe", new { email });
+        Assert.Equal(HttpStatusCode.OK, unsubscribe.StatusCode);
+        Assert.True(SubmissionEmail.IsBlocked("visitor@maildrop\u3002cc"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@mailnesia.com"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@discardmail.com"));
+        foreach (var address in new[]
+        {
+            "leop@example.test", "a82b47@privaterelay.appleid.com", "random.alias@private.icloud.com",
+            "words.42@icloud.com", "alias@mozmail.com", "tag+signup@simplelogin.com",
+            "maildrop.cc@domain.test", "visitor@notmaildrop.cc", "visitor@maildrop.cc.example.test",
+            "visitor@private.mailinator.com", "visitor@bücher.example",
+            "visitor@discardmail.de", "visitor@spambog.de", "visitor@bwmyga.com.example.test"
+        })
+            Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
+    }
+
+    [Fact]
     public async Task SubmissionBudgetsAreSeparateAndSignupSharesItsLimitWithResend()
     {
         using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        foreach (var (path, count) in new[] { ("application/application", 10), ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30) })
+        foreach (var (path, count) in new[]
+        {
+            ("application/application", 10), ("application/submission-report", 30),
+            ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30)
+        })
         {
             for (var i = 0; i <= count; i++)
             {
@@ -29,6 +77,53 @@ public sealed class PublicPostRateLimitingTests
         }
         using var status = await client.PostAsync("/api/application/submission-status", new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.NotEqual(HttpStatusCode.TooManyRequests, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChallengePausesOnlyRepeatedDisposableSignupsOrFailuresAcrossMultipleActions()
+    {
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var factory = new TestWebApplicationFactory(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock)));
+        async Task<int> Post(string ip, string path, string email = "visitor@example.com")
+        {
+            // A one-character name fails validation before any mail can be sent.
+            var body = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
+                email, displayName = "X", timeZoneId = "UTC", token = "expired", accessToken = "expired"
+            });
+            var result = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+                context.Request.Scheme = "https";
+                context.Request.Host = new HostString("localhost");
+                context.Request.Path = "/api/longevitymaxxing/" + path;
+                context.Request.Method = "POST";
+                context.Request.ContentType = "application/json";
+                context.Request.ContentLength = body.Length;
+                context.Request.Body = new MemoryStream(body);
+            });
+            if (result.Response.StatusCode == 429) Assert.NotEmpty(result.Response.Headers.RetryAfter.ToString());
+            return result.Response.StatusCode;
+        }
+
+        const string first = "192.0.2.40", second = "192.0.2.41";
+        foreach (var email in new[] { "one@guerrillamailblock.com", "two@sharklasers.com", "three@yopmail.com", "ONE@guerrillamailblock.com" })
+            Assert.Equal(400, await Post(first, "signup", email));
+        Assert.Equal(429, await Post(first, "signup", "Visitor <mailto:four@MAILDROP.CC>"));
+        Assert.Equal(400, await Post(first, "signup"));
+        Assert.Equal(400, await Post(second, "signup", "four@maildrop.cc"));
+
+        for (var i = 0; i < 6; i++) Assert.Equal(401, await Post(second, "participant"));
+        Assert.Equal(400, await Post(second, "signup"));
+        Assert.Equal(401, await Post(second, "confirm"));
+        Assert.Equal(429, await Post(second, "signup"));
+        Assert.Equal(429, await Post(second, "check-in"));
+        Assert.Equal(401, await Post(second, "participant"));
+        Assert.Equal(400, await Post(first, "signup"));
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(400, await Post(first, "signup", "four@maildrop.cc"));
+        Assert.Equal(401, await Post(second, "check-in"));
     }
 
     [Fact]
@@ -55,8 +150,13 @@ public sealed class PublicPostRateLimitingTests
         foreach (var path in new[] { "/.env", "/.git/config", "/appsettings.json" })
             Assert.Equal(404, await Request(path));
         Assert.Equal(400, await Request(submit, true));
-        Assert.Equal(404, await Request("/.git/HEAD"));
+        Assert.Equal(404, await Request("/AppData/subscriptions.txt"));
         Assert.Equal(429, await Request(submit, true));
+        foreach (var path in new[] { "/api/application/submission-report",
+                     "/api/home/subscribe", "/api/web-push/subscribe" })
+            Assert.Equal(429, await Request(path, true));
+        Assert.Equal(400, await Request("/api/home/unsubscribe", true));
+        Assert.Equal(400, await Request("/api/web-push/unsubscribe", true));
         Assert.Equal(200, await Request("/api/data/flags"));
         Assert.Equal(400, await Request(submit, true, "192.0.2.31"));
     }

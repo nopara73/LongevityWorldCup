@@ -23,7 +23,7 @@ public sealed partial class BadgeFamilyBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/play");
         var results = await page.EvaluateAsync<string[]>("""
-            () => [['S25', 20], ['S26', 10], ['S26', 11], ['S27', 20]].map(([BadgeLabel, Place]) => {
+            () => [['S25', 20], ['S26', 10], ['S26', 11], ['S27', 20], ['S26', 4.5]].map(([BadgeLabel, Place]) => {
                 const badge = { BadgeLabel, Place, LeagueCategory: 'Global' };
                 const row = document.createElement('div');
                 row.className = 'badge-section';
@@ -32,7 +32,7 @@ public sealed partial class BadgeFamilyBrowserTests(
                 return title + '/' + window.proDiscounts.weightForBadge(badge);
             })
             """);
-        Assert.Equal(["LWC25 · Top 20/60", "LWC26 · Top 10/70", "/0", "/0"], results);
+        Assert.Equal(["LWC25 · Top 20/60", "LWC26 · Top 10/70", "/0", "/0", "/0"], results);
     }
 
     [Fact]

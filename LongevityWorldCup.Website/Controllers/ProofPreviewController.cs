@@ -1,12 +1,15 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Net.Http.Headers;
 
 namespace LongevityWorldCup.Website.Controllers;
 
 [ApiController]
+[EnableRateLimiting(PublicWorkLimits.Proofs)]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Route("api/proof-previews")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]

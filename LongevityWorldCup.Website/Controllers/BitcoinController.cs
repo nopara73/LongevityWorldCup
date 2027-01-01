@@ -21,6 +21,7 @@ namespace LongevityWorldCup.Website.Controllers
         public async Task<IActionResult> GetBtcUsd(CancellationToken ct)
         {
             var usdRate = await _btc.GetBtcUsdAsync(ct);
+            if (usdRate is null) return PrizeDataUnavailable();
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.BitcoinUsdCacheControl, PublicGetCacheHeaders.BitcoinUsdMaxAgeSeconds);
             return Ok(new { btcToUsdRate = usdRate });
         }
@@ -29,8 +30,16 @@ namespace LongevityWorldCup.Website.Controllers
         public async Task<IActionResult> GetTotalReceived(CancellationToken ct)
         {
             var totalReceivedSatoshis = await _btc.GetTotalReceivedSatoshisAsync(ct);
+            if (totalReceivedSatoshis is null) return PrizeDataUnavailable();
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.BitcoinTotalReceivedCacheControl, PublicGetCacheHeaders.BitcoinTotalReceivedMaxAgeSeconds);
             return Ok(new { totalReceivedSatoshis });
+        }
+
+        private IActionResult PrizeDataUnavailable()
+        {
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers.RetryAfter = "30";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
         [HttpGet("donation-address")]

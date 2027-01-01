@@ -402,7 +402,7 @@
         }
     }
 
-    function updateCenterAndFallback(bioAge: number, chronoAge: number, useBortz: boolean): void {
+    function updateCenterAndFallback(bioAge: number, chronoAge: number): void {
         var diff = bioAge - chronoAge;
         // True minus signs, matching every other figure on the site.
         var diffText = (diff > 0 ? '+' : diff < 0 ? '−' : '') + Math.abs(diff).toFixed(1) + ' years';
@@ -996,7 +996,7 @@
             // The web takes the chosen clock's colour, so set it before the chart redraws.
             if (canvas) canvas.dataset.clock = useBortz ? 'bortz' : 'pheno';
             applyRadarData(reading.data);
-            updateCenterAndFallback(reading.bio, reading.chrono, useBortz === true);
+            updateCenterAndFallback(reading.bio, reading.chrono);
             if (select) select.value = String(index);
             resultTimeline?.mark(index);
             if ((index === 0 && document.activeElement === earlier)
@@ -1657,7 +1657,6 @@
         visualizationContainer.style.border = '2px solid rgba(246,244,237,.5)';
         visualizationContainer.innerHTML = '';
         var difference = bioAge - chronoAge;
-        var diff = difference.toFixed(1);
         var text = (difference > 0 ? '+' : difference < 0 ? '−' : '') + Math.abs(difference).toFixed(1) + ' yrs';
         visualizationContainer.innerHTML = '<span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--light-text-color);font-weight:bold;">' + text + '</span>';
     }

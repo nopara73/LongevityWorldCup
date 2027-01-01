@@ -433,8 +433,12 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(read).ToHaveAttributeAsync("aria-pressed", "true");
         await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync($"1 of {total} viewed · 2 new");
         await Assertions.Expect(page.Locator(".am-ring .am-unread")).ToHaveCountAsync(2);
+        // A reload rebuilds both the filtered collection and the button it returns to.
+        await page.ReloadAsync();
+        await Assertions.Expect(read).ToHaveAttributeAsync("aria-pressed", "true");
         await page.Locator(".am-shelf [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-ring")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
     }
 
@@ -533,12 +537,30 @@ public sealed class AthleteMediaBrowserTests(
     {
         await using var context = await ContextAsync(320);
         var page = await context.NewPageAsync();
-        await page.RouteAsync("**/assets/athlete-media.json*", r => r.FulfillAsync(new() { Status = 503 }));
+        const string catalog = "**/assets/athlete-media.json*";
+        var directoryRequests = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath == "/api/data/athletes") Interlocked.Increment(ref directoryRequests);
+        };
+        await page.RouteAsync(catalog, r => r.FulfillAsync(new() { Status = 503 }));
         await page.GotoAsync("/stories");
         var retry = page.Locator("#am-status button");
         await Assertions.Expect(retry).ToBeVisibleAsync();
-        await page.UnrouteAsync("**/assets/athlete-media.json*");
-        await retry.ClickAsync();
+        await page.UnrouteAsync(catalog);
+        // A successful response can still be missing the title needed to render a card.
+        await page.RouteAsync(catalog, r => r.FulfillAsync(new()
+        {
+            Json = new[] { new { id = "incomplete", source = "Test", format = "article", kind = "read",
+                credits = new { martin_helstab = "by" }, url = "https://example.org/report" } }
+        }), new() { Times = 1 });
+        await retry.PressAsync("Enter");
+        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await retry.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".am-card").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#am-directory")).ToBeFocusedAsync();
+        Assert.Equal(1, directoryRequests);
+        await Assertions.Expect(page.Locator(".am-dialog")).ToHaveCountAsync(1);
         await page.Locator("#am-filters [data-refine]").ClickAsync();
         await page.Locator("#am-refine [data-filter=by]").ClickAsync();
         await page.Locator("#athlete-media input").FillAsync("Klaus Townsend");

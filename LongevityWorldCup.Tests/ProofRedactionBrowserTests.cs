@@ -531,6 +531,104 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReloadDuringRedaction_KeepsOtherPagesAndReappliesEveryMaskOnReattachment(bool interruptWrite)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        var files = await ReportsAsync(page, pdf: false);
+        await UploadAsync(page, files);
+        var original = await SourcesAsync(page);
+        // Start from a recovered draft with one mask already baked into the image.
+        await page.Locator(".proof-page-preview").First.ClickAsync();
+        await ReadyAsync(page);
+        await DrawAsync(page, 700, 900, 160, 80);
+        await SavedAsync(page);
+        await RefreshProofsAsync();
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        await page.Locator(".proof-page-preview").First.ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            interruptWrite => {
+                if (!interruptWrite) {
+                    HTMLCanvasElement.prototype.toBlob = () => { window.paused = true; };
+                    return;
+                }
+                // The replacement is ready but the old record with the same page count is still on disk.
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    if (this.transaction.db.name !== 'lwc-proof-keep') return put.call(this, value, key);
+                    this.transaction.addEventListener('complete', event => event.stopImmediatePropagation(), { once: true });
+                    window.paused = true;
+                    return this.get(key);
+                };
+            }
+            """, interruptWrite);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.WaitForFunctionAsync("() => window.paused");
+        await Assertions.Expect(page.Locator("#proofPicInput")).ToBeDisabledAsync();
+
+        await RefreshProofsAsync();
+        Assert.Equal([original[1]], await SourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+        await UploadAsync(page, [files[0]]);
+        var attached = await SourcesAsync(page);
+        Assert.Equal(original[1], attached[0]);
+        AssertFlattened(original[0], attached[1]);
+        using var masked = Image.Load<Rgba32>(Convert.FromBase64String(attached[1].Split(',')[1]));
+        Assert.Equal(new Rgba32(0, 0, 0, 255), masked[780, 940]);
+
+        async Task RefreshProofsAsync()
+        {
+            await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        }
+    }
+
+    [Fact]
+    public async Task UndoDuringSave_RestoresOnlyFlattenedPixelsToThePageAndDraft()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, [(await ReportsAsync(page, false))[0]]);
+        var original = (await SourcesAsync(page)).Single();
+        var preview = page.Locator(".proof-page-preview");
+        await preview.ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const encode = HTMLCanvasElement.prototype.toBlob;
+                const gate = new Promise(resolve => window.finishEncoding = resolve);
+                HTMLCanvasElement.prototype.toBlob = async function(...args) {
+                    await gate;
+                    encode.apply(this, args);
+                };
+                const keep = window.keepProofPages;
+                window.snapshots = [];
+                window.keepProofPages = (scope, pages, ...args) => {
+                    window.snapshots.push(...pages);
+                    return keep(scope, pages, ...args);
+                };
+            }
+            """);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.Locator(".proof-review-close").ClickAsync();
+        await page.Locator(".proof-page-remove").ClickAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        Assert.Empty(await SourcesAsync(page));
+        Assert.Empty(await page.EvaluateAsync<string[]>("window.snapshots"));
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
+        await page.EvaluateAsync("window.finishEncoding()");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        var restored = (await SourcesAsync(page)).Single();
+        AssertFlattened(original, restored);
+        Assert.Equal(restored, await preview.Locator("img").GetAttributeAsync("src"));
+        Assert.Equal([restored], await page.EvaluateAsync<string[]>("window.snapshots"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RemovingLastPageDuringSave_KeepsRetryReachableAndReuploadRedacted(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -551,16 +649,17 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await DrawAsync(page, 50, 170, 600, 170);
         await page.Locator(".proof-review-close").ClickAsync();
         await page.Locator(".proof-page-remove").ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-review-feedback")).ToBeFocusedAsync();
+        var restore = page.Locator(".proof-page-restore");
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Saving hidden areas…");
         await page.EvaluateAsync("window.failSave()");
         var retry = page.Locator(".proof-save-retry");
-        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await page.EvaluateAsync("window.restoreEncoder()");
         await retry.PressAsync("Enter");
         await SavedAsync(page);
-        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
-        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await UploadAsync(page, [file]);
         AssertFlattened(original, (await SourcesAsync(page)).Single());
     }

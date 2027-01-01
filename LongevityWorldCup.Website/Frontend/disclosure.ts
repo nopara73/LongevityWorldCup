@@ -299,6 +299,19 @@ interface Window {
         if (details.matches(SKIP) || details.closest(SKIP)) return;
         event.preventDefault();
         toggle(details);
+        if (!details.open || !details.classList.contains("flag-team")) return;
+
+        // Reveal the roster only when the first athlete would be cut off.
+        // Keep the summary within reach even when the whole list cannot fit.
+        const roster = details.querySelector(".flag-team-athletes");
+        const first = roster?.querySelector<HTMLElement>("li");
+        if (!roster || !first) return;
+        const box = roster.getBoundingClientRect();
+        if (box.top + first.offsetTop + first.offsetHeight <= window.innerHeight) return;
+        const top = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)
+            + (parseFloat(getComputedStyle(summary).scrollMarginTop) || 0);
+        const move = Math.min(box.bottom - window.innerHeight, summary.getBoundingClientRect().top - top);
+        if (move > 0) window.scrollBy({ top: move, behavior: reduced.matches ? "instant" : "smooth" });
     });
 
     // ------------------------------------------------- reveal-more toggles

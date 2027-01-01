@@ -77,13 +77,18 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void SubmissionConfirmation_TurnsTheRawCheckoutUrlIntoOneButton()
     {
-        var html = Submission(checkoutLink: CheckoutUrl).Html;
+        var email = SubmissionConfirmationEmail.Create(SubmissionKind.Application, "Ada", CheckoutUrl, labId: "lab123");
+        var html = email.Html;
 
         Assert.Contains($"<a href=\"{CheckoutUrl}\" class=\"lwc-email-action-link\"", html);
-        Assert.Contains(">If you haven&#39;t paid yet,</span> complete your payment here&nbsp;&rarr;</font></a>", html);
+        Assert.Contains(">Complete payment&nbsp;&rarr;</font></a>", html);
+        Assert.Contains("Already paid? You&#39;re all set.", html);
         Assert.DoesNotContain($">{CheckoutUrl}<", html);
         Assert.DoesNotContain($"{CheckoutUrl}<br", html);
-        Assert.Contains("If you haven't paid yet, complete your payment here:\n" + CheckoutUrl, Submission(checkoutLink: CheckoutUrl).Text.Replace("\r\n", "\n"));
+        Assert.Contains($"Complete payment\n{CheckoutUrl}\nAlready paid? You're all set.", email.Text.ReplaceLineEndings("\n"));
+        var footer = html.IndexOf("class=\"lwc-email-foot\"", StringComparison.Ordinal);
+        Assert.True(footer >= 0 && html.IndexOf("Lab ID: lab123", StringComparison.Ordinal) > footer);
+        Assert.Contains("Lab ID: lab123", email.Text);
     }
 
     [Fact]

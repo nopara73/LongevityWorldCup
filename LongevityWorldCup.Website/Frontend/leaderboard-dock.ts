@@ -254,6 +254,9 @@
         // Native sticky surfaces share these measurements. Until they exist,
         // the full board retains its ordinary in-flow controls and filters.
         if (!main!.classList.contains("has-dock-layout")) main!.classList.add("has-dock-layout");
+        if (window.lwcInitialJump && !window.lwcInitialJump.aborted && location.hash.startsWith("#rank-")) {
+            document.dispatchEvent(new Event("lwc:standings-layout"));
+        }
     }
 
     function scheduleLayout(): void {

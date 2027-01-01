@@ -25,6 +25,8 @@ class ReleaseTests(unittest.TestCase):
         self.live, self.published = self.root / "live", self.root / "published"
         for directory in release.OWNED_WEB_DIRS:
             write(self.live, f"wwwroot/{directory}/retired", "retired")
+        write(self.live, "wwwroot/internal/lab-review.html", "obsolete sign-in")
+        write(self.published, "wwwroot/internal/site-statistics.html", "current tools")
         self.upload = write(self.live, "wwwroot/generated/photo", "upload").stat()
         write(self.live, "wwwroot/assets/content-images/legacy", "host artwork")
         write(self.live, "AppData/subscriptions.txt", "original")
@@ -55,6 +57,8 @@ class ReleaseTests(unittest.TestCase):
 
         self.assertEqual((self.live / "app.dll").read_text(), "new")
         self.assertEqual((self.live / "wwwroot/css/main.css").read_text(), "new style")
+        self.assertFalse((self.live / "wwwroot/internal/lab-review.html").exists())
+        self.assertEqual((self.live / "wwwroot/internal/site-statistics.html").read_text(), "current tools")
         self.assertEqual((self.live / "wwwroot/assets/content-images/legacy").read_text(), "host artwork")
         self.assertEqual((self.live / "config.json").read_text(), "rotated")
         self.assertEqual((self.live / "config.json").stat().st_mode & 0o777, 0o600)

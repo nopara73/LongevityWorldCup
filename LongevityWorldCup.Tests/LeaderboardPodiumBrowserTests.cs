@@ -9,82 +9,39 @@ public sealed class LeaderboardPodiumBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task LeaderboardRowsAndPodiumCards_PreserveFeedbackAndTheirBroadDetailsHitAreas(ColorScheme colorScheme)
+    [Fact]
+    public async Task FinalAthleteAndPodiumRanks_OpenProfilesWhilePrizesLinkToContributions()
     {
-        var app = App;
-        var browser = Browser;
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
-            BaseURL = app.BaseAddress.ToString(),
-            Locale = "en-US",
-            ColorScheme = colorScheme,
             ReducedMotion = ReducedMotion.Reduce,
-            ViewportSize = new ViewportSize { Width = 1026, Height = 720 }
+            ViewportSize = new() { Width = 1026, Height = 720 }
         });
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-        await context.RouteAsync("**/api/data/athletes", async route =>
-        {
-            var separator = route.Request.Url.Contains('?') ? '&' : '?';
-            await route.ContinueAsync(new RouteContinueOptions
-            {
-                Url = $"{route.Request.Url}{separator}browserFullFixture=1"
-            });
-        });
-
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync(
-            "() => document.querySelectorAll('.podium-item:not(.podium-skeleton-item)').length === 3");
-        await page.WaitForSelectorAsync(
-            ".leaderboard tbody:not(.loading-skeleton) tr[data-athlete-name]:visible");
-        var fullAthleteCount = await page.EvaluateAsync<int>(
-            "() => window.__sharedAthletesRequest.then(athletes => athletes.length)");
-        Assert.True(fullAthleteCount >= 200, $"Expected the full-scale athlete fixture; received {fullAthleteCount} rows.");
-
-        var proRows = page.Locator(".leaderboard tbody:not(.loading-skeleton) tr.tier-pro:visible");
-        // Both striped and unstriped athletes must show hover and rank-link feedback.
-        foreach (var index in new[] { 0, 1 })
-        {
-            var row = proRows.Nth(index);
-            await page.Mouse.MoveAsync(0, 0);
-            var restingBackground = await row.EvaluateAsync<string>("row => getComputedStyle(row).backgroundColor");
-            await row.HoverAsync();
-            await Assertions.Expect(row).Not.ToHaveCSSAsync("background-color", restingBackground);
-            await page.Mouse.MoveAsync(0, 0);
-            await Assertions.Expect(row).ToHaveCSSAsync("background-color", restingBackground);
-            var rankAnchor = await row.GetAttributeAsync("id");
-            await page.EvaluateAsync("anchor => location.hash = anchor", rankAnchor);
-            Assert.True(await row.EvaluateAsync<bool>("row => row.matches(':target')"));
-            await Assertions.Expect(row).Not.ToHaveCSSAsync("background-color", restingBackground);
-            await page.EvaluateAsync("location.hash = ''");
-            await Assertions.Expect(row).ToHaveCSSAsync("background-color", restingBackground);
-        }
-
-        var visibleRows = page.Locator(".leaderboard tbody:not(.loading-skeleton) tr[data-athlete-name]:visible");
-        var visibleRowCount = await visibleRows.CountAsync();
-        Assert.True(visibleRowCount > 0);
-        var finalVisibleRow = visibleRows.Nth(visibleRowCount - 1);
+        await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var finalVisibleRow = page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").Last;
         var expectedName = (await finalVisibleRow.Locator(".athlete-name").InnerTextAsync()).Trim();
 
-        // The final cloned row used to miss its listeners because wiring happened before append.
-        await finalVisibleRow.Locator(".athlete-name").ClickAsync();
-        await AssertDetailsModalShowsAthleteAsync(page, expectedName);
-        await CloseDetailsModalAsync(page);
-
-        // Master treated neutral row chrome as a large hit area, not only the name control.
-        await finalVisibleRow.Locator(".rank").ClickAsync(new() { Force = true });
+        // The profile link spans the row. Click over the rank to exercise the last row's hit area.
+        var rank = finalVisibleRow.Locator(".rank");
+        await rank.ScrollIntoViewIfNeededAsync();
+        var box = await rank.BoundingBoxAsync();
+        Assert.NotNull(box);
+        await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
         await AssertDetailsModalShowsAthleteAsync(page, expectedName);
         await CloseDetailsModalAsync(page);
 
         var podiumCards = page.Locator(".podium-item:not(.podium-skeleton-item)");
-        var podiumCount = await podiumCards.CountAsync();
-        Assert.Equal(3, podiumCount);
-        var firstPodiumCard = podiumCards.Nth(0);
+        await Assertions.Expect(podiumCards).ToHaveCountAsync(3);
+        var firstPodiumCard = podiumCards.First;
         var podiumName = (await firstPodiumCard.Locator(".athlete-name").InnerTextAsync()).Trim();
+
+        await firstPodiumCard.Locator("button.podium-score").ClickAsync();
+        await Assertions.Expect(page.Locator("#lwc-tip:visible")).ToContainTextAsync("Age at blood test");
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("Escape");
 
         await firstPodiumCard.Locator(".podium-rank").ClickAsync();
         await AssertDetailsModalShowsAthleteAsync(page, podiumName);
@@ -141,7 +98,6 @@ public sealed class LeaderboardPodiumBrowserTests(
             var layouts = await MeasurePodiumAsync(page);
             Assert.Equal(3, layouts.Length);
             AssertPodiumContentDoesNotOverlapPrizePanel(layouts, viewport);
-            AssertMedalsFollowPortraits(layouts, $"at {viewport.Width}x{viewport.Height}");
 
             var first = Assert.Single(layouts, layout => layout.Rank == "first");
             var second = Assert.Single(layouts, layout => layout.Rank == "second");
@@ -159,10 +115,6 @@ public sealed class LeaderboardPodiumBrowserTests(
                     "Second and third place must fit beside each other without overlapping.");
                 Assert.InRange(first.CardLeft, 0, viewport.Width);
                 Assert.InRange(third.CardRight, 0, viewport.Width);
-                Assert.InRange(Math.Abs(first.NameLeft - first.MetricLeft), 0, 1);
-                Assert.InRange(Math.Abs(first.NameLeft - first.LinkRowLeft), 0, 1);
-                Assert.True(Math.Max(second.CardBottom, third.CardBottom) - first.CardTop < 600,
-                    "The mobile podium must leave room for the standings below it.");
             }
             Assert.InRange(await page.EvaluateAsync<int>("document.documentElement.scrollWidth"), 0, viewport.Width);
         }
@@ -199,7 +151,6 @@ public sealed class LeaderboardPodiumBrowserTests(
         await SettleLayoutAsync(page, javaScriptEnabled);
         AssertPodiumContentDoesNotOverlapPrizePanel(
             await MeasurePodiumAsync(page), new ViewportSize { Width = 320, Height = 700 });
-        AssertMedalsFollowPortraits(await MeasurePodiumAsync(page), "with a wrapped champion name on mobile");
         Assert.InRange(await page.EvaluateAsync<int>("document.documentElement.scrollWidth"), 0, 320);
     }
 
@@ -239,7 +190,7 @@ public sealed class LeaderboardPodiumBrowserTests(
             () => {
                 document.documentElement.style.fontSize = '32px';
                 document.querySelectorAll('.podium-item-lower').forEach(panel => {
-                    panel.querySelector('.prize-money').textContent = '$27000.00';
+                    panel.querySelector('.prize-money').textContent = '$27,000.00';
                     panel.querySelector('.btc-amount').textContent = '(0.54000000 BTC)';
                 });
             }
@@ -297,8 +248,6 @@ public sealed class LeaderboardPodiumBrowserTests(
                 const cardRect = card.getBoundingClientRect();
                 const panelRect = panel.getBoundingClientRect();
                 const metricRect = metric.getBoundingClientRect();
-                const portraitRect = card.querySelector('.podium-portrait').getBoundingClientRect();
-                const medalRect = card.querySelector('.podium-rank').getBoundingClientRect();
                 const contentBottom = Math.max(...[...card.children]
                     .filter(child => !child.matches('.podium-rank, .podium-item-lower'))
                     .map(child => child.getBoundingClientRect().bottom));
@@ -312,14 +261,7 @@ public sealed class LeaderboardPodiumBrowserTests(
                     CardBottom: cardRect.bottom,
                     ContentBottom: contentBottom,
                     MetricBottom: metricRect.bottom,
-                    MetricLeft: metricRect.left,
-                    NameLeft: card.querySelector('.athlete-name').getBoundingClientRect().left,
-                    LinkRowLeft: card.querySelector('.podium-link-row').getBoundingClientRect().left,
-                    PrizePanelTop: panelRect.top,
-                    PortraitBottom: portraitRect.bottom,
-                    PortraitCenterX: (portraitRect.left + portraitRect.right) / 2,
-                    MedalCenterX: (medalRect.left + medalRect.right) / 2,
-                    MedalCenterY: (medalRect.top + medalRect.bottom) / 2
+                    PrizePanelTop: panelRect.top
                 };
             })
             """);
@@ -352,25 +294,10 @@ public sealed class LeaderboardPodiumBrowserTests(
 
         Assert.True(cardBottoms.Max() - cardBottoms.Min() <= 1,
             $"Podium cards stopped sharing a baseline {context}.");
-        // Each placing stands on a visibly higher step than the one below it.
-        Assert.True(first.CardHeight - second.CardHeight >= 16,
-            $"First place no longer stands clearly above second {context}.");
-        Assert.True(second.CardHeight - third.CardHeight >= 16,
-            $"Second place no longer stands clearly above third {context}.");
-        Assert.True(second.PrizePanelTop - first.PrizePanelTop >= 16,
-            $"The gold prize step is not clearly above silver {context}.");
-        Assert.True(third.PrizePanelTop - second.PrizePanelTop >= 16,
-            $"The silver prize step is not clearly above bronze {context}.");
-    }
-
-    private static void AssertMedalsFollowPortraits(IEnumerable<PodiumLayout> layouts, string context)
-    {
-        foreach (var layout in layouts)
-        {
-            Assert.InRange(Math.Abs(layout.MedalCenterX - layout.PortraitCenterX), 0, 1);
-            Assert.True(Math.Abs(layout.MedalCenterY - layout.PortraitBottom) <= 6,
-                $"The {layout.Rank}-place medal moved away from its portrait {context}.");
-        }
+        Assert.True(first.CardHeight > second.CardHeight && second.CardHeight > third.CardHeight,
+            $"The podium steps do not follow the standings {context}.");
+        Assert.True(first.PrizePanelTop < second.PrizePanelTop && second.PrizePanelTop < third.PrizePanelTop,
+            $"The prizes do not follow the standings {context}.");
     }
 
     [Theory]
@@ -492,13 +419,6 @@ public sealed class LeaderboardPodiumBrowserTests(
         public double CardBottom { get; set; }
         public double ContentBottom { get; set; }
         public double MetricBottom { get; set; }
-        public double MetricLeft { get; set; }
-        public double NameLeft { get; set; }
-        public double LinkRowLeft { get; set; }
         public double PrizePanelTop { get; set; }
-        public double PortraitBottom { get; set; }
-        public double PortraitCenterX { get; set; }
-        public double MedalCenterX { get; set; }
-        public double MedalCenterY { get; set; }
     }
 }

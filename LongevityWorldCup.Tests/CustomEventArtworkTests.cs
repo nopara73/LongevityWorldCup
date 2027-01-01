@@ -218,7 +218,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
         foreach (var (x, y) in new[] { (20, 20), (150, 200), (800, 250), (1000, 300) })
             Assert.Contains(original[x, y], new[] { attachment[x, y + 97], attachment[x, y + 98] });
 
-        var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         using var response = await client.PostAsync("/api/custom-event-preview/image",
             System.Net.Http.Json.JsonContent.Create(new { Title = "[Coming from the Rejuvenation Olympics?](" + Url + ")", Content = Body, Platform = "x" }));
         response.EnsureSuccessStatusCode();
@@ -262,7 +262,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     [Fact]
     public async Task TelegramLaunchPreview_RendersThePlatformMark()
     {
-        var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         using var response = await client.PostAsync("/api/custom-event-preview/image",
             System.Net.Http.Json.JsonContent.Create(new
             {

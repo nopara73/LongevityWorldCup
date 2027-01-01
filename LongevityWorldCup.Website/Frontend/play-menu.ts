@@ -716,14 +716,7 @@
         if (panelName === 'selection') {
             const hydrated = athleteSelection.hydrateStoredAthleteSelection(activePlayPanelName === 'start');
             const flags = window.installPlayAssets('playFlags').catch(() => {});
-            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).then(rows => {
-                if (rows.length) {
-                    window.__sharedAthletesRequest = Promise.resolve(rows);
-                    delete window.getPlayProfile;
-                    selected = null;
-                    renderRememberedCrest();
-                }
-            }, () => {});
+            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).catch(() => {});
             void flags.then(athleteSelection.refreshAthleteFlags);
             if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
                 // Let a quick preview settle, but never stack the list and image
@@ -792,7 +785,7 @@
     // this read, starting its comparison alongside the dialog on first activation.
     const publicData = window as typeof window & {
         initializeSharedPageData(): void;
-        fetchPublicJson<T>(path: string, options?: { force: boolean }): Promise<T>;
+        fetchPublicJson<T>(path: string, options?: PublicJsonOptions): Promise<T>;
     };
     interface Selection {
         key: string;
@@ -807,7 +800,7 @@
         const key = portrait ? 'portrait=' + encodeURIComponent(portrait) : 'name=' + encodeURIComponent(name);
         if (!refresh && selected?.key === key) return selected.request;
         publicData.initializeSharedPageData();
-        const request = publicData.fetchPublicJson<PlayAthlete[]>('/api/data/athletes/selected?' + key, { force: refresh });
+        const request = publicData.fetchPublicJson<PlayAthlete[]>('/api/data/athletes/selected?' + key, { force: refresh, expectRows: true });
         selected = { key, request, rows: [] };
         request.then(rows => {
             if (selected?.request !== request) return;
@@ -826,6 +819,23 @@
         return selected ? window.resolveRememberedAthlete(selected.rows) : requireAthleteSelection().getSavedAthlete();
     }
 
+    // Ranking the selected athlete alone would award first place. Retry an
+    // incomplete comparison before following the regular profile link.
+    function isProfileComparison(value: unknown): boolean {
+        if (!value || typeof value !== 'object' || !('count' in value && 'ranks' in value && 'peers' in value)) return false;
+        const { count, ranks, peers } = value;
+        if (typeof count !== 'number' || !Number.isSafeInteger(count) ||
+            !ranks || typeof ranks !== 'object' || !('ultimate' in ranks)) return false;
+
+        return Object.values(ranks).every(rank => typeof rank === 'number' && Number.isSafeInteger(rank) && rank > 0 && rank <= count)
+            && Array.isArray(peers) && peers.every(peer => {
+                if (!peer || !Number.isFinite(peer.age) || (!peer.pheno && !Number.isFinite(peer.wbc))) return false;
+                const values = peer.pheno ?? peer.bortz;
+                // Include the age and the full set of inputs for the selected clock.
+                return Array.isArray(values) && values.length >= (peer.pheno ? 10 : 22) && values.every(Number.isFinite);
+            });
+    }
+
     function dashboardAthlete(name: string, refresh: boolean): Promise<PlayAthlete[]> {
         if (refresh) delete window.__sharedAthletesRequest;
         const request = readSelectedAthlete(name, refresh);
@@ -833,7 +843,10 @@
         if (current?.request === request) {
             window.getPlayProfile = () => {
                 if (current.profile) return current.profile;
-                const comparison = publicData.fetchPublicJson('/api/data/athlete-comparison?name=' + encodeURIComponent(name), { force: refresh });
+                const comparison = publicData.fetchPublicJson('/api/data/athlete-comparison?name=' + encodeURIComponent(name), {
+                    force: refresh,
+                    validate: isProfileComparison
+                });
                 current.profile = Promise.all([request, comparison]).then(([rows, context]) =>
                     rows.filter(row => row.Name === name).map(row => ({ ...row, playComparison: context })));
                 current.profile.catch(() => { delete current.profile; });
@@ -1296,6 +1309,14 @@
                 titleElement: selectionTitle,
                 frameElement: selectionPicture,
                 autocompleteRootSelector: '.play-autocomplete-container',
+                // A retry or a restored page can finish the lookup after the first request failed.
+                onDirectoryLoaded: rows => {
+                    if (!rows.length) return;
+                    window.__sharedAthletesRequest = Promise.resolve(rows);
+                    delete window.getPlayProfile;
+                    selected = null;
+                    renderRememberedCrest();
+                },
                 onAthleteSelected: () => {
                     // A pick the visitor just made turns the card over to the new face.
                     if (!wasRecentPlayInteraction() || prefersReducedPlayMotion()) return;

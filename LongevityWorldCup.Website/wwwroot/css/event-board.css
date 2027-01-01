@@ -419,7 +419,8 @@
 }
 
 .donation-amount{color:var(--secondary-color,#087685);font-weight:700}
-.age-years-accent{color:#4caf50;font-weight:700}
+.event-amount{display:inline-block;max-width:100%}
+.age-years-accent{color:var(--event-gain,var(--lwc-success,var(--events-header-action)));font-weight:700}
 .donation-gift-avatar{
     width:24px;height:24px;border-radius:50%;
     background:var(--donation-gift,#10b981);

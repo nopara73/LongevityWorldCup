@@ -13,6 +13,51 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Theory]
     [InlineData(390)]
     [InlineData(1280)]
+    public async Task ReplyMedia_FirstDayKeepsTextAndUnlocksAnOpenEdit(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ReducedMotion = ReducedMotion.Reduce, ViewportSize = new() { Width = width, Height = 844 },
+            IsMobile = width < 500, HasTouch = width < 500
+        });
+        var state = DiscussionWorkspaceState();
+        state["replyMediaWaitSeconds"] = 120;
+        foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
+            notes[1]!["participantId"] = "p1";
+        var page = await OpenDiscussionPolishAsync(context, state);
+        var own = DiscussionThread(page, "p1", 22);
+        await own.Locator("[data-discussion-reply]").ClickAsync();
+        await Assertions.Expect(own.Locator("[data-reply-photos]")).ToBeEnabledAsync();
+        var other = DiscussionThread(page, "p7", 5);
+        await other.Locator("[data-discussion-reply]").ClickAsync();
+        var draft = other.Locator("[data-discussion-draft]");
+        var body = draft.Locator("textarea");
+        var hint = draft.Locator("[data-reply-media-hint]");
+        await Assertions.Expect(draft.Locator("[data-reply-photos]")).ToBeDisabledAsync();
+        await draft.Locator("[data-reply-photo-button]").ClickAsync();
+        await Assertions.Expect(hint).ToContainTextAsync("24 hours");
+        await body.FillAsync("Great! I walked 3.5 km.");
+        await Assertions.Expect(hint).ToBeEmptyAsync();
+        await TransferDiscussionPhotosAsync(draft, "paste", "walk.png");
+        await TransferDiscussionPhotosAsync(draft, "drop", "walk.png");
+        await Assertions.Expect(draft.Locator("[data-reply-photo-previews] img")).ToHaveCountAsync(0);
+        await Assertions.Expect(draft.Locator("[data-reply-submit]")).ToBeEnabledAsync();
+        await body.FillAsync("See [walk](https://example.org)");
+        await Assertions.Expect(draft.Locator("[data-reply-submit]")).ToBeDisabledAsync();
+        await Assertions.Expect(hint).ToBeVisibleAsync();
+        await other.Locator("[data-discussion-reply-id='r6'] [data-discussion-reply-edit]").ClickAsync();
+        await body.FillAsync("Try www.example.org");
+        await Assertions.Expect(draft.Locator("[data-reply-edit-submit]")).ToBeDisabledAsync();
+        await page.Clock.FastForwardAsync(121000);
+        await Assertions.Expect(draft.Locator("[data-reply-edit-submit]")).ToBeEnabledAsync();
+        await Assertions.Expect(draft.Locator("[data-reply-photos]")).ToBeEnabledAsync();
+        await Assertions.Expect(hint).ToBeEmptyAsync();
+        await Assertions.Expect(body).ToHaveValueAsync("Try www.example.org");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
     public async Task SavedPhotos_EditRemarksAndRemoveAnAttachmentOnThePost(int width)
     {
         await using var context = await NewContextAsync(Browser, App, new() {
@@ -511,7 +556,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             for (const name of names) transfer.items.add(new File([bytes], name, {type: name.endsWith('.png') ? 'image/png' : 'text/plain', lastModified: 123}));
             if (kind === 'drop') {
                 target.dispatchEvent(new DragEvent('dragenter', {dataTransfer:transfer, bubbles:true, cancelable:true}));
-                if (!target.classList.contains('is-photo-drop-target')) throw new Error('No drop feedback');
+                const locked = !!target.querySelector('[data-reply-photos]:disabled');
+                if (target.classList.contains('is-photo-drop-target') === locked) throw new Error('Unexpected drop feedback');
                 target.dispatchEvent(new DragEvent('drop', {dataTransfer:transfer, bubbles:true, cancelable:true}));
                 if (target.classList.contains('is-photo-drop-target')) throw new Error('Drop feedback was not cleared');
             } else target.querySelector('textarea').dispatchEvent(new ClipboardEvent('paste', {clipboardData:transfer, bubbles:true, cancelable:true}));

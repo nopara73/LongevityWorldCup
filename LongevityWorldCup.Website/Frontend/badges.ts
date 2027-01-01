@@ -75,10 +75,6 @@ interface RenderedBadgeItem {
     readonly html: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function canonicalizeBadgeLabel(label: unknown): string {
     const normalized = String(label || '')
         .replace(/â€“/g, '-')
@@ -889,7 +885,7 @@ const overflowStash = new WeakMap<HTMLElement, readonly StashedBadge[]>();
 /* =========================
    Public API
    ========================= */
-function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean, guess: unknown) {
+function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean, guess: unknown, exact?: boolean) {
     const items: RenderedBadgeItem[] = [];
     const nameLinks: RenderedBadgeItem[] = [];
 
@@ -916,9 +912,12 @@ function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean
         items.push(item);
     });
 
+    // A birthday must not change the result for this portrait. Only older
+    // guesses without a recorded result need the age comparison.
     const chrono = athlete.chronologicalAge ?? athlete.ChronoAge;
-    const perfectGuess = guess != null && Number.isFinite(chrono) && !!getAthleteProfileSlug(athlete)
-        && parseInt(String(guess), 10) === parseInt(String(chrono), 10);
+    const perfectGuess = guess != null && !!getAthleteProfileSlug(athlete)
+        && (exact === true || (exact == null && Number.isFinite(chrono)
+            && parseInt(String(guess), 10) === parseInt(String(chrono), 10)));
     if (perfectGuess) {
         items.push({
             order: 1.194,
@@ -938,8 +937,8 @@ function overflowLabel(athlete: BadgeAthlete, count: number): string {
     return `Open ${name} profile to view ${count} more badges`;
 }
 
-function badgeSearchParts(athlete: BadgeAthlete, guess: unknown): string[] {
-    const { items, nameLinks } = describeAthleteBadges(athlete, true, guess);
+function badgeSearchParts(athlete: BadgeAthlete, guess: unknown, exact?: boolean): string[] {
+    const { items, nameLinks } = describeAthleteBadges(athlete, true, guess, exact);
     const overflow = items.length > 4 ? items.slice(3) : [];
     const visible = overflow.length ? items.slice(0, 3) : items;
     const text = [...nameLinks, ...visible].flatMap(item => [item.searchText, item.ariaLabel || '']);
@@ -957,7 +956,7 @@ window.setBadges = function (athlete, athleteCell, guess) {
     const nameLinksContainer = athleteCell?.classList?.contains('athlete-td')
         ? athleteCell.querySelector<HTMLElement>('.athlete-name-links') : null;
     const saved = guess === undefined ? window.LwcGuessState?.get(athlete) : guess;
-    const { items, nameLinks, perfectGuess } = describeAthleteBadges(athlete, !!nameLinksContainer, saved?.value);
+    const { items, nameLinks, perfectGuess } = describeAthleteBadges(athlete, !!nameLinksContainer, saved?.value, saved?.exact);
     if (nameLinksContainer) nameLinksContainer.innerHTML = nameLinks.map(item => item.html).join('');
     if (perfectGuess) window.proDiscounts?.setPerfectGuessMarker?.();
     const isModalStrip =

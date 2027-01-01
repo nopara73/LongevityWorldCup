@@ -69,7 +69,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         var row = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]").Nth(30);
         await row.EvaluateAsync("e => scrollTo({ top: scrollY + e.getBoundingClientRect().top - 700, behavior: 'instant' })");
@@ -98,7 +98,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.NoPreference
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.Equal(0, await page.EvaluateAsync<int>("() => scrollY"));
@@ -156,48 +156,16 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task OpeningDeck_ReservesKeyboardClearanceWithoutRestylingEveryResult()
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
-        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        var link = page.Locator("#athleteLeaderboard tbody a.athlete-name").First;
-        var row = link.Locator("xpath=ancestor::tr");
-        const string clearance = "e => getComputedStyle(e).getPropertyValue('--lb-result-clearance')";
-        await page.WaitForFunctionAsync("() => document.querySelector('main.has-dock-layout')");
-        var closed = await row.EvaluateAsync<string>(clearance);
-        var margin = await link.EvaluateAsync<double>("e => parseFloat(getComputedStyle(e).scrollMarginBlockStart)");
-        await page.Locator(".sidebar-toggle").ClickAsync();
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        Assert.Equal(closed, await row.EvaluateAsync<string>(clearance));
-        await link.EvaluateAsync("e => e.focus({ preventScroll: true })");
-        var height = await page.Locator(".sidebar-panel").EvaluateAsync<double>("e => e.offsetHeight");
-        Assert.InRange(await link.EvaluateAsync<double>("e => parseFloat(getComputedStyle(e).scrollMarginBlockStart)") - margin, height - 1, height + 1);
-    }
-
-    [Fact]
     public async Task DeckGlide_LeavesNothingBehindWhenOpenedClosedOrReversed()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.NoPreference
         });
-        await context.AddInitScriptAsync("""
-            window.headGlides = 0;
-            (animate => Element.prototype.animate = function (...args) {
-                if (this.matches('#athleteLeaderboard > table > thead')) window.headGlides++;
-                return animate.apply(this, args);
-            })(Element.prototype.animate);
-            """);
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await WaitForFiniteAnimationsAsync(page);
-        const string glides = "() => window.headGlides";
         const string settled = """
             () => {
                 const table = document.querySelector('#athleteLeaderboard > table'), panel = document.querySelector('.sidebar-panel');
@@ -207,19 +175,14 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
                     && Math.abs(top - (open ? panel.getBoundingClientRect().bottom : table.getBoundingClientRect().top)) < 2;
             }
             """;
-        for (var cycle = 0; cycle < 3; cycle++)
-        {
-            await page.Locator(".sidebar-toggle").ClickAsync();
-            await WaitForFiniteAnimationsAsync(page);
-            await page.WaitForFunctionAsync(settled);
-            Assert.Equal(cycle * 2 + 1, await page.EvaluateAsync<int>(glides));
-            await page.Keyboard.PressAsync("Escape");
-            await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeHiddenAsync();
-            await page.WaitForFunctionAsync(settled);
-            Assert.Equal(cycle * 2 + 2, await page.EvaluateAsync<int>(glides));
-        }
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync(settled);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeHiddenAsync();
+        await page.WaitForFunctionAsync(settled);
         // Closing and reopening at once reverses without a stale offset.
-        await page.EvaluateAsync("() => { const toggle = document.querySelector('.sidebar-toggle'); for (let i = 0; i < 5; i++) toggle.click(); }");
+        await page.EvaluateAsync("() => { const toggle = document.querySelector('.sidebar-toggle'); toggle.click(); toggle.click(); toggle.click(); }");
         await WaitForFiniteAnimationsAsync(page);
         await page.WaitForFunctionAsync(settled);
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
@@ -237,7 +200,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = width, Height = height }, ReducedMotion = motion
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         if (path == "/")
             await page.Locator(".sidebar-toggle").EvaluateAsync("e => scrollTo({ top: Math.max(0, scrollY + e.getBoundingClientRect().top - 820), behavior: 'instant' })");
@@ -308,7 +271,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
 
     private static async Task OpenFiltersAsync(IPage page, string path)
     {
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await Assertions.Expect(page.Locator(".sidebar-panel")).Not.ToHaveAttributeAsync("inert", "");

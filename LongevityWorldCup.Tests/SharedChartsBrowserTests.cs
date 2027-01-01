@@ -66,7 +66,10 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
     [Fact]
     public async Task FocusedSvgChart_PreservesNativeModifiedPageNavigation()
     {
-        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce });
+        // On Linux, Chromium can finish a keyboard scroll without moving if its first
+        // animation frame arrives late. Keep native key handling but scroll instantly here.
+        await using var browser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, Args = ["--disable-smooth-scrolling"] });
+        await using var context = await browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce });
         var page = await NewSvgChartPageAsync(context);
         await page.EvaluateAsync("""
             () => {

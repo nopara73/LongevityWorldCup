@@ -89,7 +89,6 @@
         if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         if (pending) return;
-        void window.getPlayProfile?.().catch(() => {});
         const href = link.href;
         link.setAttribute('aria-busy', 'true');
 
@@ -104,6 +103,9 @@
         };
         const request = { link, timer: window.setTimeout(() => finish(false), 10000) };
         pending = request;
+        // A failed comparison already exhausted its retry. Replaying the click
+        // while the assets load would start the same request again.
+        void window.getPlayProfile?.().catch(() => finish(false));
         void prepare().then(() => finish(true), () => finish(false));
     }, { signal });
 })();

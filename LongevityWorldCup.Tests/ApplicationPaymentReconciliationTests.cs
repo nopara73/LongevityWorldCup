@@ -470,21 +470,31 @@ public sealed class ApplicationPaymentReconciliationTests
         using var client = factory.CreateClient();
         var store = factory.Services.GetRequiredService<ApplicationPaymentStore>();
         var config = new FixtureConfig();
-        store.Register(config, Request("order-1"), DateTimeOffset.UtcNow);
+        var order = Request("order-1");
+        order = order with { Metadata = new Dictionary<string, object?>(order.Metadata) { ["submissionId"] = "receipt-1" } };
+        store.Register(config, order, DateTimeOffset.UtcNow);
         store.AttachInvoice("order-1", "invoice-1");
         await Task.WhenAll(Enumerable.Range(0, 12).Select(async i =>
         {
-            var invoiceId = i % 2 == 0 ? "invoice-1" : "historical-paid";
+            var invoiceId = i % 4 == 1 ? "historical-paid" : "invoice-1";
             using var response = await client.PostAsJsonAsync("/api/application/payment-status", new PaymentStatusRequest
             {
+                SubmissionId = (i % 4) switch { 2 => "another-receipt", 3 => null, _ => "receipt-1" },
                 InvoiceId = invoiceId, AccountEmail = "spoof@example.test", ApplicantName = "Spoof", SubmissionType = "edit"
             });
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            if (i % 4 != 0)
+            {
+                Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
+                return;
+            }
             response.EnsureSuccessStatusCode();
             var status = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
             Assert.True(status.GetProperty("isPaid").GetBoolean());
             Assert.False(status.GetProperty("notificationSent").GetBoolean());
         }));
         Assert.Equal(0, mail.Attempts);
+        Assert.Equal(3, provider.LookupCalls);
         Assert.Null(store.GetByInvoice("historical-paid"));
         Assert.Equal("Applicant Ada", store.GetByInvoice("invoice-1")!.ApplicantName);
         Assert.Equal("athlete@example.test", store.GetByInvoice("invoice-1")!.AccountEmail);
@@ -493,7 +503,8 @@ public sealed class ApplicationPaymentReconciliationTests
         var now = DateTimeOffset.UtcNow.AddMinutes(2);
         var lease = store.TryClaim("order-1", now)!;
         store.Save(lease, lease.Payment with { State = "Sent", PaidInvoice = Paid }, now);
-        using var completed = await client.PostAsJsonAsync("/api/application/payment-status", new PaymentStatusRequest { InvoiceId = "invoice-1" });
+        using var completed = await client.PostAsJsonAsync("/api/application/payment-status",
+            new PaymentStatusRequest { InvoiceId = "invoice-1", SubmissionId = "receipt-1" });
         var completion = await completed.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         Assert.True(completion.GetProperty("alreadyNotified").GetBoolean());
         Assert.Equal(0, mail.Attempts);

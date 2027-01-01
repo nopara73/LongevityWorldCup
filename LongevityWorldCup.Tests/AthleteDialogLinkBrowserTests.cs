@@ -568,7 +568,8 @@ public sealed class AthleteDialogLinkBrowserTests(
             michael["ProfileImageId"] = ProfileImageA;
             michael["DateOfBirth"] = new JsonObject
             {
-                ["Year"] = 1976,
+                // The guess was exact at 50. It stays exact after a birthday.
+                ["Year"] = DateTime.UtcNow.Year - 52,
                 ["Month"] = 1,
                 ["Day"] = 1
             };

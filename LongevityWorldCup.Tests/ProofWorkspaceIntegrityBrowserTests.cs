@@ -21,7 +21,7 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
         await UploadAsync(page, files);
         var original = await SourcesAsync(page);
         await page.Locator(".proof-page-remove").Nth(17).ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-page-remove").Nth(17)).ToBeFocusedAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Restore proof page 18", Exact = true })).ToBeFocusedAsync();
         await UploadAsync(page, [files[17]]);
         var reordered = original.Where((_, index) => index != 17).Append(original[17]).ToArray();
         Assert.Equal(reordered, await SourcesAsync(page));
@@ -257,10 +257,11 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             """));
         await remove.ClickAsync(new() { Position = new() { X = 1, Y = 1 } });
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
-        await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-page-restore")).ToBeFocusedAsync();
+        await page.Locator(".proof-page-remove").FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
-        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-page-restore").Last).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".proof-review-dialog")).ToBeHiddenAsync();
     }
 

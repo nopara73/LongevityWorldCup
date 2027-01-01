@@ -354,6 +354,18 @@ public sealed class ApplicationPaymentPolicyTests
         Assert.Equal(expectedPercent, ApplicationPaymentPolicy.WeightForBadge(badge));
     }
 
+    [Theory]
+    [InlineData(1.0, 100)]
+    [InlineData(1.5, 0)]
+    [InlineData(4.5, 0)]
+    [InlineData(double.MaxValue, 0)]
+    public void BadgeDiscountRequiresAWholePlace(double place, int expectedPercent)
+    {
+        var badge = new JsonObject { ["BadgeLabel"] = "S26", ["Place"] = place };
+
+        Assert.Equal(expectedPercent, ApplicationPaymentPolicy.WeightForBadge(badge));
+    }
+
     private static Dictionary<string, string?> ExistingAthleteFields(
         string? personalLink,
         IReadOnlyList<BiomarkerData> biomarkers)

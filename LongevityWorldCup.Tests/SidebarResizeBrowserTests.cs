@@ -109,6 +109,13 @@ public sealed class SidebarResizeBrowserTests(PlaywrightBrowserFixture browserFi
         await Assertions.Expect(page.Locator("#showLeaderboardResults")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(clear).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+
+        await page.SetViewportSizeAsync(1440, 900);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await rail.FocusAsync();
+        await Assertions.Expect(rail).ToBeFocusedAsync();
     }
 
     [Fact]

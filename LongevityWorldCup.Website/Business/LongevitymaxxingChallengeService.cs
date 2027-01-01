@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Http;
@@ -124,6 +123,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             discussion.Threads.Where(thread => thread.Note is not null).Select(thread => thread.Note!).ToList(),
             BuildGardenState(byDay))
         {
+            ReplyMediaWaitSeconds = ReplyMediaWaitSeconds(participant, now),
             PendingAdvicePrompt = GetPendingAdvicePrompt(participant.Id),
             SystemDiscussionPosts = discussion.Threads.Where(thread => thread.SystemPost is not null).Select(thread => thread.SystemPost!).ToList(),
             DiscussionSnapshot = DiscussionSnapshot(discussion), ReadContext = discussion.ReadContext
@@ -391,6 +391,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var author = RequireParticipantByAccessToken(request.AccessToken);
+        CheckDiscussionText(author.Id, request.Body, now);
         var systemPostId = NormalizeOptionalSystemDiscussionPostId(request.SystemPostId);
         var postParticipantId = (request.PostParticipantId ?? "").Trim();
         if (systemPostId is null && (string.IsNullOrWhiteSpace(postParticipantId) || request.ChallengeDay < 1))
@@ -433,6 +434,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
             // An accepted reply stays replayable if the allowance falls or new names now match its text.
             NormalizeDiscussionReply(body, characterLimit, photos.Count > 0);
+            CheckReplyMedia(author, postAuthorId, now, body, photos.Count > 0);
             var mentionedParticipants = ResolveMentionedParticipants(body, author.Id,
                 GetMentionCandidates(sqlite, transaction, body));
             if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
@@ -563,6 +565,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingDiscussionReply SaveDiscussionReplyEdit(LongevitymaxxingDiscussionReplyEditRequest request,
         string replyId, ParticipantRecord author, DateTimeOffset now, IReadOnlyList<DiscussionPhotoUpload> uploads)
     {
+        CheckDiscussionText(author.Id, request.Body, now);
         var characterLimit = GetCharacterAllowance(author, now).Limit;
         return _db.Run(sqlite =>
         {
@@ -585,6 +588,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 else if (original != reply.Body) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
             }
             body = NormalizeDiscussionReply(body, Math.Max(characterLimit, reply.Body.Length), retained.Count > 0);
+            CheckReplyMedia(author, reply.PostParticipantId, now, body == reply.Body ? "" : body, added.Count > 0);
             if (string.Equals(reply.Body, body, StringComparison.Ordinal) && removed.Count == 0 && added.Count == 0)
             {
                 transaction.Commit();
@@ -1152,7 +1156,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
     private static string RequireSystemDiscussionPostAuthorId(
         SqliteConnection sqlite,
-        SqliteTransaction transaction,
+        SqliteTransaction? transaction,
         string systemPostId)
     {
         using var cmd = sqlite.CreateCommand();
@@ -1298,6 +1302,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
         var participant = RequireParticipantByAccessToken(request.AccessToken);
+        CheckDiscussionText(participant.Id, request.Note, now);
         var values = ValidateAnswers(request.Sleep, request.Exercise, request.Nutrition, request.Vices);
         var checkIns = GetCheckInsFor([participant.Id]);
         checkIns.TryGetValue(participant.Id, out var byDay);
@@ -1526,6 +1531,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingParticipantState SaveDiscussionPostEdit(LongevitymaxxingDiscussionPostEditRequest request, ParticipantRecord author,
         DateTimeOffset now, IReadOnlyList<DiscussionPhotoUpload> uploads)
     {
+        CheckDiscussionText(author.Id, request.Note, now);
         var limit = GetCharacterAllowance(author, now).Limit;
         _db.Run(sqlite =>
         {
@@ -2174,6 +2180,13 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     PRIMARY KEY (ParticipantId, ChallengeDay, Kind)
                 );
 
+                CREATE TABLE IF NOT EXISTS LongevitymaxxingHeldText (
+                    Id INTEGER PRIMARY KEY,
+                    ParticipantId TEXT NOT NULL REFERENCES LongevitymaxxingParticipants(Id) ON DELETE CASCADE,
+                    HeldAtUtc TEXT NOT NULL,
+                    Body TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS LongevitymaxxingChallengeStartEmailLog (
                     ParticipantId TEXT PRIMARY KEY,
                     SentAtUtc TEXT NOT NULL
@@ -2765,6 +2778,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private static string NormalizeDisplayName(string displayName)
     {
         var normalized = (displayName ?? "").Trim();
+        if (LooksLikeProbe(normalized))
+            throw new InvalidOperationException("Choose a different display name.");
         if (normalized.Length is < 2 or > 80)
             throw new InvalidOperationException("Display name must be 2 to 80 characters.");
         return normalized;
@@ -2776,10 +2791,10 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private static string PublicDisplayName(string displayName)
         => HasEmailShapedDisplayName(displayName) ? "Participant" : displayName;
 
-    private string ResolveSignupDisplayName(string? requestedDisplayName, string? athleteSlug, AthleteProfile? athleteProfile)
+    private string ResolveSignupDisplayName(string? requestedDisplayName, string? athleteSlug)
     {
-        if (!string.IsNullOrWhiteSpace(athleteSlug) && athleteProfile is not null)
-            return NormalizeDisplayName(athleteProfile.DisplayName);
+        if (FindAthleteDisplayName(athleteSlug) is { } athleteName)
+            return NormalizeDisplayName(athleteName);
 
         var name = NormalizeDisplayName(requestedDisplayName ?? "");
         if (HasEmailShapedDisplayName(name))
@@ -2873,59 +2888,32 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
     private void EnsureDisplayNameDoesNotMatchAthlete(string displayName)
     {
+        if (_athletes is null) return;
         var canonical = CanonicalDisplayName(displayName);
-        var athletes = _athletes?.GetAthletesSnapshot();
-        if (athletes is null)
-            return;
-
-        foreach (var athlete in athletes.OfType<JsonObject>())
+        foreach (var athlete in _athletes.GetActiveIdentities())
         {
-            if (IsAthleteNameMatch(athlete, canonical))
+            if (CanonicalDisplayName(athlete.DisplayName) == canonical || CanonicalDisplayName(athlete.Name) == canonical)
                 throw new InvalidOperationException("That username is already used by a Longevity athlete.");
         }
     }
 
-    private AthleteProfile? ResolveAthleteProfile(string? athleteSlug)
+    private string? FindAthleteDisplayName(string? normalizedSlug)
     {
-        if (string.IsNullOrWhiteSpace(athleteSlug))
-            return null;
+        if (_athletes is null || normalizedSlug is null) return null;
 
-        var athletes = _athletes?.GetAthletesSnapshot();
-        if (athletes is null)
-            return null;
-
-        foreach (var athlete in athletes.OfType<JsonObject>())
+        foreach (var athlete in _athletes.GetActiveIdentities())
         {
-            var candidateSlug = GetJsonString(athlete, "AthleteSlug");
-            if (string.IsNullOrWhiteSpace(candidateSlug) || !AthleteSlugMatches(candidateSlug, athleteSlug))
-                continue;
-
-            var displayName = GetAthleteDisplayName(athlete, athleteSlug);
-            return new AthleteProfile(athleteSlug, displayName);
+            if (!AthleteSlugMatches(athlete.Slug, normalizedSlug)) continue;
+            if (!string.IsNullOrWhiteSpace(athlete.DisplayName)) return athlete.DisplayName.Trim();
+            if (!string.IsNullOrWhiteSpace(athlete.Name)) return athlete.Name.Trim();
+            return AthleteSlugToDisplayName(normalizedSlug);
         }
 
         return null;
     }
 
-    private static bool IsAthleteNameMatch(JsonObject athlete, string canonicalDisplayName)
-        => string.Equals(CanonicalDisplayName(GetJsonString(athlete, "DisplayName")), canonicalDisplayName, StringComparison.Ordinal)
-           || string.Equals(CanonicalDisplayName(GetJsonString(athlete, "Name")), canonicalDisplayName, StringComparison.Ordinal);
-
-    private static bool AthleteSlugMatches(string? left, string? right)
-        => string.Equals(TryNormalizeAthleteSlug(left), TryNormalizeAthleteSlug(right), StringComparison.Ordinal);
-
-    private static string GetAthleteDisplayName(JsonObject athlete, string athleteSlug)
-    {
-        var displayName = GetJsonString(athlete, "DisplayName");
-        if (!string.IsNullOrWhiteSpace(displayName))
-            return displayName.Trim();
-
-        var name = GetJsonString(athlete, "Name");
-        if (!string.IsNullOrWhiteSpace(name))
-            return name.Trim();
-
-        return AthleteSlugToDisplayName(athleteSlug);
-    }
+    private static bool AthleteSlugMatches(string? candidate, string normalizedSlug)
+        => TryNormalizeAthleteSlug(candidate) == normalizedSlug;
 
     private static string AthleteSlugToDisplayName(string slug)
     {
@@ -2936,9 +2924,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             ? "Longevity athlete"
             : string.Join(" ", parts.Select(CultureInfo.InvariantCulture.TextInfo.ToTitleCase));
     }
-
-    private static string? GetJsonString(JsonObject obj, string propertyName)
-        => obj.TryGetPropertyValue(propertyName, out var node) ? node?.GetValue<string>() : null;
 
     private static string CanonicalDisplayName(string? value)
     {
@@ -3326,9 +3311,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
         LongevitymaxxingDiscussionAnnouncement? Announcement);
-
-    private sealed record AthleteProfile(string Slug, string DisplayName);
-
 
     private sealed record ValidatedCheckIn(
         LongevitymaxxingCheckInRequest Request,

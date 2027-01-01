@@ -501,6 +501,7 @@ interface ApplicationWaitApi {
 }
 
 interface Window {
+    formTicket(form: string): Promise<Record<string, string>>;
     PhenoAge?: PhenoAgeApi;
     BortzAge?: BortzAgeApi;
     TryGetExclusiveLeagueFaIcon?: ((league: string) => string) | undefined;
@@ -656,7 +657,7 @@ interface Window {
     lwcKeepPanelWheel?: (event: WheelEvent) => void;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;
     LwcBadges?: {
-        searchParts(athlete: BadgeAthlete, guess: unknown): readonly string[];
+        searchParts(athlete: BadgeAthlete, guess: unknown, exact?: boolean): readonly string[];
         celebrate(scope: Element | null | undefined): void;
         rarity(badge: ServerBadge): 'legendary' | 'rare' | '';
         makeMedal(source: Element, extraClass: string): HTMLElement;

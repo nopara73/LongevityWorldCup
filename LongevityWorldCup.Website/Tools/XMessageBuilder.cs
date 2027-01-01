@@ -218,12 +218,7 @@ public static class XMessageBuilder
         var podcastUrl = getEpisodeUrlForSlug?.Invoke(guestSlug);
         if (string.IsNullOrWhiteSpace(podcastUrl)) return "";
 
-        const string host = "@nopara73";
-
-        return RejectIfTooLong(
-            $"New Longevity World Cup podcast \U0001F3A7\n" +
-            $"{host} sits down with {guest} for a full conversation on the show.\n\n" +
-            $"{podcastUrl}");
+        return RejectIfTooLong($"{guest} on Immortal Combat.\n\n{podcastUrl}");
     }
 
     public static string ForFiller(
@@ -265,7 +260,7 @@ public static class XMessageBuilder
                 return "";
             var slugs = getTop3SlugsForLeague?.Invoke(leagueSlug.Trim()) ?? Array.Empty<string>();
             if (slugs.Count == 0) return "";
-            var lines = new List<string> { BuildTop3LeaderboardIntro(fillerPhase, league.DisplayName), "" };
+            var lines = new List<string> { league.DisplayName, "" };
             for (var i = 0; i < slugs.Count && i < 3; i++)
                 lines.Add($"{i + 1}. {slugToName(slugs[i])}");
             lines.Add("");
@@ -290,25 +285,21 @@ public static class XMessageBuilder
         {
             if (!EventHelpers.TryExtractDomain(payloadText ?? "", out var domainKey) || string.IsNullOrWhiteSpace(domainKey))
                 return "";
-            var isEarly = fillerPhase is XPostPhase.Tiny or XPostPhase.Early;
             var winnerSlug = getBestDomainWinnerSlug?.Invoke(domainKey.Trim());
             if (string.IsNullOrWhiteSpace(winnerSlug)) return "";
             var name = slugToName(winnerSlug);
-            var (label, emoji, clockLabel) = domainKey.ToLowerInvariant() switch
+            var label = domainKey.ToLowerInvariant() switch
             {
-                "liver" => ("liver", "\U0001F9EC", "Bortz"),
-                "kidney" => ("kidney", "\U0001F4A7", "Bortz"),
-                "metabolic" => ("metabolic", "\U0001F525", "Bortz"),
-                "inflammation" => ("inflammation", "", "CRP"),
-                "immune" => ("immune", "\U0001F6E1\uFE0F", "Bortz"),
-                "vitamin_d" => ("vitamin D", "\u2600\uFE0F", "Bortz"),
-                _ => ("domain", "", "Bortz")
+                "liver" => "Bortz liver",
+                "kidney" => "Bortz kidney",
+                "metabolic" => "Bortz metabolic",
+                "inflammation" => "inflammation",
+                "immune" => "Bortz immune",
+                "vitamin_d" => "Bortz vitamin D",
+                _ => null
             };
-            var line1 = isEarly
-                ? BuildEarlyDomainLine(name, label, emoji, clockLabel, fillerBasis)
-                : string.IsNullOrEmpty(emoji)
-                    ? BuildMatureDomainLine(name, label, clockLabel)
-                    : $"{BuildMatureDomainLine(name, label, clockLabel)} {emoji}";
+            if (label is null) return "";
+            var line1 = $"{name} is #1 for {label} score.";
             var domainContext = $"domain-{domainKey.Trim().Replace('_', '-').ToLowerInvariant()}";
             var url = SocialPostLinks.AthleteUrl(winnerSlug, domainContext);
             var lines = new List<string>
@@ -376,12 +367,8 @@ public static class XMessageBuilder
         string cohortLabel,
         string ageStr)
     {
-        return phase switch
-        {
-            XPostPhase.Tiny => $"Among the first {cohortLabel} athletes, {athleteName} has the lowest {metricName} so far{ageStr} \U0001F9EC",
-            XPostPhase.Early => $"Among {cohortLabel} athletes, {athleteName} has the lowest {metricName} so far{ageStr} \U0001F9EC",
-            _ => $"{athleteName} has the lowest {metricName} in the Longevity World Cup{ageStr} \U0001F9EC"
-        };
+        var field = phase is XPostPhase.Tiny or XPostPhase.Early ? $" among {cohortLabel} athletes" : "";
+        return $"{athleteName} has the lowest {metricName}{field}{ageStr}.";
     }
 
     private static string BuildImprovementLine(
@@ -391,12 +378,8 @@ public static class XMessageBuilder
         string cohortLabel,
         string yearsStr)
     {
-        return phase switch
-        {
-            XPostPhase.Tiny => $"{athleteName} has the largest {metricName} improvement among the first {cohortLabel} athletes in the Longevity World Cup, at {yearsStr} years since their first submitted test \U0001F9EC",
-            XPostPhase.Early => $"{athleteName} leads the current {cohortLabel} field in {metricName} improvement, at {yearsStr} years since their first submitted test \U0001F9EC",
-            _ => $"The biggest {metricName} improvement in the field currently belongs to {athleteName}, at {yearsStr} years since their first submitted test \U0001F9EC"
-        };
+        var field = phase is XPostPhase.Tiny or XPostPhase.Early ? $" among {cohortLabel} athletes" : "";
+        return $"{athleteName} leads {metricName} improvement{field}. Down {yearsStr} years since their first test.";
     }
 
     private static string BuildLeagueLeaderLine(
@@ -439,35 +422,5 @@ public static class XMessageBuilder
     private static string BuildBecameProLine(string athleteName, string athleteUrl)
     {
         return $"{athleteName} went Pro.\n\nBortz Age results now place them in the Pro track.\n\n{athleteUrl}";
-    }
-
-    private static string BuildTop3LeaderboardIntro(XPostPhase? phase, string leagueDisplayName)
-    {
-        return phase switch
-        {
-            XPostPhase.Early => $"Current top 3 in the {leagueDisplayName} \U0001F447",
-            _ => $"The race for #1 in the {leagueDisplayName} is on. Current top 3 \U0001F447"
-        };
-    }
-
-    private static string BuildMatureDomainLine(string name, string label, string clockLabel)
-    {
-        if (string.Equals(label, "inflammation", StringComparison.OrdinalIgnoreCase))
-            return $"{name} currently has the strongest inflammation profile in the Longevity World Cup field.";
-
-        return $"{name} currently has the strongest {clockLabel} {label} profile.";
-    }
-
-    private static string BuildEarlyDomainLine(string name, string label, string emoji, string clockLabel, XPostSampleBasis? basis)
-    {
-        if (string.Equals(label, "inflammation", StringComparison.OrdinalIgnoreCase))
-        {
-            var line = $"{name} leads the inflammation profile in this early-stage Longevity World Cup field";
-            return string.IsNullOrEmpty(emoji) ? line : $"{line} {emoji}";
-        }
-
-        var cohort = basis == XPostSampleBasis.PhenoAge ? "amateur" : "pro";
-        var lineBase = $"{name} leads the {clockLabel} {label} profile among the first {cohort} athletes in the Longevity World Cup";
-        return string.IsNullOrEmpty(emoji) ? lineBase : $"{lineBase} {emoji}";
     }
 }

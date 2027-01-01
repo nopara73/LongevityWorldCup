@@ -277,7 +277,7 @@
 
     modal.addEventListener("pointerup", event => {
         if (!swipe || event.pointerId !== swipe.id) return;
-        const { dx, t, active, profile } = swipe;
+        const { dx, t, active } = swipe;
         const velocity = Math.abs(dx) / Math.max(1, performance.now() - t);
         const button = active && (Math.abs(dx) > 64 || (Math.abs(dx) > 24 && velocity > 0.45))
             ? stepButton(dx < 0 ? "next" : "previous") : null;

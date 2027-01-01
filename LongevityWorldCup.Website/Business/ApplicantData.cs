@@ -16,6 +16,8 @@ namespace LongevityWorldCup.Website.Business
         public string? ChronoPhenoDifference { get; set; }
         public string? ChronoBortzDifference { get; set; }
         public string? SubmissionId { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LabToken { get; set; }
         public string? FreePass { get; set; }
         public string? Discount { get; set; }
         public string? PersonalLink { get; set; }

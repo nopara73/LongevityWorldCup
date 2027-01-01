@@ -10,6 +10,8 @@
     "rootDir": "Frontend",
     "outDir": "wwwroot/js",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
@@ -17,6 +19,7 @@
     "useUnknownInCatchVariables": true,
     "forceConsistentCasingInFileNames": true,
     "erasableSyntaxOnly": true,
+    "removeComments": true,
     "noEmitOnError": true,
     "newLine": "lf"
   },

@@ -12,11 +12,24 @@ namespace LongevityWorldCup.Website.Controllers
     public class GuessController(
         AthleteDataService svc,
         CrowdAgeGuessRateLimiter crowdAgeGuessRateLimiter,
+        CrowdAgeTickets tickets,
         ILogger<GuessController> logger) : Controller
     {
         private readonly AthleteDataService _svc = svc;
         private readonly CrowdAgeGuessRateLimiter _crowdAgeGuessRateLimiter = crowdAgeGuessRateLimiter;
         private readonly ILogger<GuessController> _logger = logger;
+
+        [HttpPost("ticket")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult IssueTicket([FromQuery] string athleteName, [FromQuery] string profileImageId)
+        {
+            var key = athleteName.Replace('-', '_');
+            if (!IsSha256Hex(profileImageId)) return BadRequest();
+            if (!_svc.TryGetProfileImageId(key, out var current) ||
+                !string.Equals(current, profileImageId, StringComparison.OrdinalIgnoreCase))
+                return ProfileImageChanged();
+            return Ok(new { Ticket = tickets.Issue(HttpContext, key, current) });
+        }
 
         [HttpPost("athlete-age")]
         [ProducesResponseType(StatusCodes.Status200OK)]
@@ -71,24 +84,23 @@ namespace LongevityWorldCup.Website.Controllers
             var accepted = false;
             double? previousCrowdAge = null;
 
-            // record only realistic guesses
-            if (!unrealistic)
+            // A missing or invalid ticket still gets the ordinary game reveal.
+            if (tickets.Verify(HttpContext, key, normalizedProfileImageId) is { } voter)
             {
-                var clientIdentifier = ClientIdentifier.From(HttpContext);
                 var retryAfter = TimeSpan.Zero;
                 try
                 {
                     var outcome = _svc.SubmitAgeGuess(key, normalizedProfileImageId, ageGuess, submissionId,
-                        () => _crowdAgeGuessRateLimiter.TryReserve(clientIdentifier, key, normalizedProfileImageId, DateTimeOffset.UtcNow, out retryAfter),
-                        out previousCrowdAge);
+                        () => _crowdAgeGuessRateLimiter.TryReserve(voter.Source, key, normalizedProfileImageId, DateTimeOffset.UtcNow, out retryAfter),
+                        out previousCrowdAge, voter, unrealistic);
                     if (outcome == AthleteDataService.GuessOutcome.ProfileChanged) return ProfileImageChanged();
-                    accepted = outcome != AthleteDataService.GuessOutcome.RateLimited;
+                    accepted = outcome is AthleteDataService.GuessOutcome.Recorded or AthleteDataService.GuessOutcome.Replayed;
                 }
                 catch (FormSubmissionConflictException ex)
                 {
                     return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = ex.Message });
                 }
-                if (!accepted)
+                if (retryAfter > TimeSpan.Zero)
                 {
                     Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                     _logger.LogDebug(

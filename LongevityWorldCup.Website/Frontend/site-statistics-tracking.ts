@@ -18,7 +18,6 @@
     const completedFields = new Set<string>();
     const touchedFields = new Set<string>();
     let lastRequiredProgress = -1;
-    let lastCheckInKind = "scored";
     // These fallbacks last for this document. Cross-page attribution requires sessionStorage.
     let sessionId: string | null = null;
     let firstTouch: StoredFirstTouch | null = null;
@@ -276,6 +275,7 @@
         if (!eventName || !googleKeyEventNames.has(eventName) || sentGoogleKeyEvents.has(eventName)) return;
 
         safe(() => {
+            if (document.cookie.split("; ").includes("LwcAnalytics=off")) return;
             const googleTag = Reflect.get(window, "gtag");
             if (typeof googleTag !== "function") return;
 
@@ -286,7 +286,7 @@
 
     function track(eventName: string | null, options?: LwcSiteStatisticsTrackOptions): void {
         safe(() => {
-            if (!eventName) return;
+            if (!eventName || document.cookie.split("; ").includes("LwcAnalytics=off")) return;
             trackGoogleKeyEvent(eventName);
             if (!originalFetch) return;
             const firstTouch = getFirstTouch();
@@ -1004,7 +1004,6 @@
             if (!(form instanceof HTMLFormElement) || !form.classList.contains("lmx-checkin-card")) return;
             const day = Number(form.dataset.day || form.querySelector<HTMLInputElement>("[name='challengeDay']")?.value);
             const practice = !!form.querySelector(".lmx-practice-note");
-            lastCheckInKind = practice ? "practice" : "scored";
             track(practice ? "challenge_practice_checkin_started" : "challenge_scored_checkin_started", {
                 component: "checkin",
                 step: Number.isFinite(day) ? `day_${day}` : "day_unknown",

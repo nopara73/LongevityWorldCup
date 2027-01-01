@@ -76,24 +76,32 @@ let homepageHighlightsResizeTimer = null;
 let homepageHighlightsFitPromise = null;
 let homepageHighlightsRequested = false;
 
+// A reader can follow a section link, then leave from another part of the page.
+window.lwcReadingState?.capture('lwcHomepagePosition', () =>
+    location.hash ? { hash: location.hash, top: window.scrollY } : null);
+
 function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
-    if (!requestedHash || requestedHash === '#') return;
-    // Back already has a reading position. Replaying the original fragment
-    // would pull the reader away from the link they just followed.
-    if (window.lwcReadingState?.restored?.lwcHomepageFaq?.focus) return;
-
-    let targetId;
-    try {
-        targetId = decodeURIComponent(requestedHash.slice(1));
-    } catch (_) {
-        return;
-    }
-
-    const target = document.getElementById(targetId);
+    const restored = window.lwcReadingState?.restored;
+    const returnHref = restored?.lwcHomepageFaq?.focus;
+    const standings = restored?.lwcHomeStandings;
+    const position = standings || restored?.lwcHomepagePosition;
     const main = document.querySelector('main');
-    const section = target ? target.closest('.section-container') : null;
-    if (!target || !main || !section || !main.contains(section)) return;
+    if (!main) return;
+
+    let target;
+    if (!returnHref && !standings) {
+        if (!requestedHash || requestedHash === '#') return;
+        // WebKit can revisit the original fragment even after restoring the scroll position.
+        if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && position?.hash !== requestedHash) return;
+        try {
+            target = document.getElementById(decodeURIComponent(requestedHash.slice(1)));
+        } catch (_) {
+            return;
+        }
+        const section = target?.closest('.section-container');
+        if (!section || !main.contains(section)) return;
+    }
 
     let stopped = false;
     let firstFrame = 0;
@@ -105,7 +113,20 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
         firstFrame = 0;
         secondFrame = 0;
         if (stopped || window.location.hash !== requestedHash) return;
-        target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+        if (position) window.scrollTo({ top: position.top, behavior: 'instant' });
+        else target?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+        // Follow the original standings link as the results fill in.
+        if (standings && document.activeElement === document.body) {
+            const action = standings.id ? document.getElementById(standings.id)
+                : document.querySelector('header:not([aria-hidden="true"]) .home-standings-link, .site-sticky-header.visible .home-standings-link');
+            action?.focus({ preventScroll: true });
+        }
+        // Rotation can put the restored link outside the old viewport.
+        const link = document.activeElement;
+        if ((returnHref && link?.getAttribute('href') === returnHref) || (standings?.id && link?.id === standings.id)) {
+            const focusTarget = link.closest('.full-rankings-action') || link;
+            focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
     };
 
     const queueAlignment = function () {
@@ -155,11 +176,11 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
     });
 }
 
-function loadHomepageHighlights(rowCount) {
+function loadHomepageHighlights(rowCount, retry = false) {
     const board = document.querySelector('#events-root-index .events-board');
     // Layout changes must not restart pending data or consume manual recovery.
     if (homepageHighlightsRequested && board
-        && (board.getAttribute('aria-busy') === 'true' || board.querySelector('.events-recovery'))) return;
+        && (board.getAttribute('aria-busy') === 'true' || (!retry && board.querySelector('.events-recovery')))) return;
     homepageHighlightsRequested = true;
     homepageHighlightsRows = rowCount;
     // Keep the first desktop fit in one render. The feed scopes document
@@ -172,6 +193,7 @@ function loadHomepageHighlights(rowCount) {
             preserveExistingRows: true,
             useSharedEvents: true,
             layoutOnly: true,
+            retry: retryHomepageSections,
             initialFit: card && {
                 limit: homepageHighlightsMaxRows,
                 measure(table, rows, focusedId) {
@@ -311,9 +333,62 @@ function watchHomepageHighlightsLayout() {
     document.fonts.addEventListener('loadingdone', () => queueFit(true));
 }
 
+function loadHomepageStandings() {
+    const loaded = LoadLeaderboard(true, 10, false, retryHomepageSections);
+    loadHomepageChampions();
+    loadHomepagePrizeFund();
+    return loaded;
+}
+
+// Both sections depend on the same athlete list. Start failed sections
+// together so one Retry covers both and a healthy section stays in place.
+function retryHomepageSections(event) {
+    const standings = document.getElementById('athleteLeaderboard');
+    const highlights = document.getElementById('events-root-index');
+    const section = event.currentTarget.closest('#athleteLeaderboard, #events-root-index');
+    const top = section?.getBoundingClientRect().top;
+    const directory = standings.querySelector('.leaderboard-recovery') && loadHomepageStandings();
+    const events = highlights.querySelector('.events-recovery') && loadHomepageHighlights(homepageHighlightsRows, true);
+    if (!section || !directory || !events) return;
+
+    // The preceding section can resize once when its error disappears
+    // and again when results arrive. Stop on the visitor's next interaction.
+    const other = section === highlights ? standings : highlights;
+    if (!(section.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING)) return;
+    const stop = new AbortController();
+    const keepPosition = () => {
+        if (stop.signal.aborted) return;
+        // A keyboard retry can already have reached its next target when the other section settles.
+        const focused = section.querySelector(':focus-visible:not([aria-busy="true"])');
+        if (focused) {
+            focused.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            return;
+        }
+        const delta = section.getBoundingClientRect().top - top;
+        if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: 'instant' });
+    };
+    const sizes = new ResizeObserver(keepPosition);
+    sizes.observe(other);
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+        window.addEventListener(type, () => stop.abort(), { passive: true, signal: stop.signal });
+    }
+    Promise.allSettled([directory, events]).then(() => {
+        keepPosition();
+        sizes.disconnect();
+        stop.abort();
+    });
+}
+
 window.pageReady.then(function () {
+    // The profile retry button lives in a template until the dialog fails.
+    // Start the shared request before the profile's own click handler looks it up.
+    document.getElementById('athleteLoadError')?.addEventListener('click', event => {
+        if (event.target.closest('#retryAthleteLoad') && document.querySelector('#athleteLeaderboard .leaderboard-recovery')) {
+            retryHomepageSections(event);
+        }
+    }, { capture: true });
     const highlightsReady = fitHomepageHighlights();
-    const leaderboardReady = LoadLeaderboard(true, 10);
+    const leaderboardReady = loadHomepageStandings();
     stabilizeHomepageFragmentTarget(Promise.allSettled([highlightsReady, leaderboardReady]));
 
     watchHomepageHighlightsLayout();
@@ -384,24 +459,30 @@ window.pageReady.then(function () {
         });
     }
 
-    function slideScrollLeft(index) {
+    function trackEnd() {
+        return track.scrollWidth - track.clientWidth;
+    }
+
+    function slideScrollLeft(slide, end = trackEnd()) {
         // Slides are positioned relative to the track. The final snap point
         // is clamped to the end so the last product remains fully reachable.
-        return Math.min(slides[index].offsetLeft, track.scrollWidth - track.clientWidth);
+        return Math.min(slide.offsetLeft, end);
     }
 
     function scrollToSlide(index, behavior) {
-        const left = slideScrollLeft(index);
+        const left = slideScrollLeft(slides[index]);
         pendingIndex = index;
         track.scrollTo({ left, behavior });
         if (Math.abs(track.scrollLeft - left) <= 1) pendingIndex = null;
     }
 
     function slideNearestScroll() {
+        const position = track.scrollLeft;
+        const end = trackEnd();
         let nearest = 0;
         let nearestDistance = Infinity;
         slides.forEach((slide, slideIndex) => {
-            const distance = Math.abs(slideScrollLeft(slideIndex) - track.scrollLeft);
+            const distance = Math.abs(slideScrollLeft(slide, end) - position);
             if (distance < nearestDistance) {
                 nearest = slideIndex;
                 nearestDistance = distance;
@@ -439,7 +520,7 @@ window.pageReady.then(function () {
 
     function syncScrolledSlide() {
         if (!phone.matches) return;
-        if (pendingIndex !== null && Math.abs(track.scrollLeft - slideScrollLeft(pendingIndex)) > 1) return;
+        if (pendingIndex !== null && Math.abs(track.scrollLeft - slideScrollLeft(slides[pendingIndex])) > 1) return;
         pendingIndex = null;
         const nearest = slideNearestScroll();
         if (nearest !== activeIndex) setActiveSlide(nearest);
@@ -466,8 +547,7 @@ window.pageReady.then(function () {
         const focusedSlide = slides.indexOf(document.activeElement);
         if (focusedSlide >= 0) dots[focusedSlide].focus({ preventScroll: true });
     }, { passive: true });
-    window.addEventListener('touchend', function () { touchScrolling = false; }, { passive: true });
-    window.addEventListener('touchcancel', function () { touchScrolling = false; }, { passive: true });
+
     // A released or interrupted gesture can stop between native snap points
     // without a scrollend event. Finish only after horizontal movement is idle.
     let settleTimer = 0;
@@ -476,14 +556,18 @@ window.pageReady.then(function () {
         settleTimer = window.setTimeout(function () {
             if (!phone.matches || touchScrolling) return;
             syncScrolledSlide();
-            if (pendingIndex === null && Math.abs(track.scrollLeft - slideScrollLeft(activeIndex)) > 1) {
+            if (pendingIndex === null && Math.abs(track.scrollLeft - slideScrollLeft(slides[activeIndex])) > 1) {
                 scrollToSlide(activeIndex, reduceMotion.matches ? 'instant' : 'smooth');
             }
         }, 150);
     };
+    function finishTouch() {
+        touchScrolling = false;
+        queueScrollEnd();
+    }
     track.addEventListener('scroll', queueScrollEnd, { passive: true });
-    window.addEventListener('touchend', queueScrollEnd, { passive: true });
-    window.addEventListener('touchcancel', queueScrollEnd, { passive: true });
+    track.addEventListener('touchend', finishTouch, { passive: true });
+    track.addEventListener('touchcancel', finishTouch, { passive: true });
 
     function interruptScroll() {
         if (pendingIndex === null) return;
@@ -598,6 +682,8 @@ function showNewsletterFailure(email, message) {
 }
 
 async function readNewsletterSubscription(email) {
+    await window.modulesReady;
+    const ticket = await window.formTicket('/api/home/subscribe');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let deadline;
     try {
@@ -606,7 +692,7 @@ async function readNewsletterSubscription(email) {
                 const response = await fetchWithTimeout('/api/home/subscribe', {
                     method: 'POST',
                     redirect: 'error',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...ticket },
                     body: JSON.stringify({ email }),
                     signal: controller?.signal
                 }, 10000);
@@ -778,9 +864,13 @@ async function copyBitcoinAddress() {
     }
 }
 
-// Fetch actual BTC data and update the progress
-window.getSharedPrizeFund()
-    .then(data => {
+// Start with the podium so the total and the three prizes share a
+// single read. Retry can also restore a previously unavailable pool.
+async function loadHomepagePrizeFund() {
+    const track = document.querySelector('.btc-status-track');
+    if (track.hasAttribute('aria-valuenow')) return;
+    try {
+        const data = await window.getSharedPrizeFund();
         const totalReceivedSatoshis = data.totalReceivedSatoshis;
         if (!Number.isFinite(totalReceivedSatoshis) || totalReceivedSatoshis < 0) throw new Error('Invalid prize fund');
         const totalReceivedBTC = totalReceivedSatoshis / 1e8;
@@ -814,21 +904,19 @@ window.getSharedPrizeFund()
         document.getElementById('goal-btc').textContent = goalBTC;
         document.getElementById('current-btc').textContent = displayPrizeFundBTC;
         document.querySelector('.btc-status-fill').style.width = progressPercentage + '%';
-        const btcStatusTrack = document.querySelector('.btc-status-track');
-        btcStatusTrack.setAttribute('aria-busy', 'false');
-        btcStatusTrack.setAttribute('aria-valuenow', Math.round(progressPercentage));
-        btcStatusTrack.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
-    })
-    .catch(error => {
+        track.setAttribute('aria-busy', 'false');
+        track.setAttribute('aria-valuenow', Math.round(progressPercentage));
+        track.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
+    } catch (error) {
         document.getElementById('current-btc').textContent = '—';
         document.getElementById('goal-btc').textContent = '—';
-        const track = document.querySelector('.btc-status-track');
         track.removeAttribute('aria-valuenow');
         track.setAttribute('aria-busy', 'false');
         track.setAttribute('aria-valuetext', 'Prize pool unavailable');
         document.querySelector('.btc-status-fill').style.width = '0%';
         console.error('Error fetching BTC data:', error);
-    });
+    }
+}
 
 // Share the visible standings with the full leaderboard during navigation.
 (function () {
@@ -962,7 +1050,7 @@ window.getSharedPrizeFund()
 
 // The Hall of fame keeps its names and scores in the page. The faces join from
 // the athletes the board already loads; without them the metal rings stand.
-(function () {
+function loadHomepageChampions() {
     const faces = document.querySelectorAll('.archive-face[data-champion]');
     if (!faces.length || typeof window.getSharedAthletes !== 'function') return;
     window.getSharedAthletes().then(athletes => {
@@ -981,7 +1069,7 @@ window.getSharedPrizeFund()
             face.append(image);
         });
     }).catch(() => { /* The board reports a failed load itself. */ });
-})();
+}
 
 // Phone disclosures share the same answers as the wide ledger. Keep the
 // reader's choices on this history entry, including when Back reloads it.

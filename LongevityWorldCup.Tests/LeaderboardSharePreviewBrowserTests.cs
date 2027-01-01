@@ -23,21 +23,20 @@ public sealed class LeaderboardSharePreviewBrowserTests(PlaywrightBrowserFixture
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true'); Object.defineProperty(navigator, 'share', {value: undefined, configurable: true});");
         var page = await context.NewPageAsync();
         var images = App.Services.GetRequiredService<LeagueOgImageService>();
-        // Split the routes across layouts, keeping both athlete and flag cards in each.
+        // The HTTP tests check every image route. Exercise distinct hydrated boards on both layouts.
         string[] routes = width == 1440
-            ? ["/leaderboard", "/league/pheno", "/league/bortz-improvement", "/league/gen-alpha",
-                "/flag/hungary?filters=Women%27s", "/leaderboard?group=flags"]
-            : ["/league/bortz", "/league/improvement", "/league/crowd", "/league/bortz?filters=Men%27s",
-                "/flag/hungary?filters=Hungary,Women%27s&view=pheno", "/leaderboard?group=flags&view=pheno&filters=Women%27s"];
+            ? ["/leaderboard", "/league/gen-alpha", "/leaderboard?group=flags"]
+            : ["/league/bortz-improvement", "/league/crowd", "/leaderboard?group=flags&view=pheno&filters=Women%27s"];
         foreach (var route in routes)
         {
-            await page.GotoAsync(route);
+            await page.GotoAsync(route, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             var uri = new Uri(page.Url);
             Assert.True(images.TryGetLeaderboardPayload(uri.AbsolutePath, new QueryString(uri.Query).ToQuery(), out var payload));
             await AssertRowsAsync(page, payload);
-            Assert.Equal(await page.TitleAsync(), payload.PreviewTitle + " | Longevity World Cup");
-            Assert.Equal(await page.TitleAsync(), await page.Locator("meta[property='og:title']").GetAttributeAsync("content"));
+            var title = await page.TitleAsync();
+            Assert.Equal(payload.PreviewTitle + " | Longevity World Cup", title);
+            Assert.Equal(title, await page.Locator("meta[property='og:title']").GetAttributeAsync("content"));
         }
 
         await AssertDivisionLinkAsync(page, images, division);
@@ -45,7 +44,7 @@ public sealed class LeaderboardSharePreviewBrowserTests(PlaywrightBrowserFixture
 
     private async Task AssertDivisionLinkAsync(IPage page, LeagueOgImageService images, string division)
     {
-        await page.GotoAsync("/flag/hungary");
+        await page.GotoAsync("/flag/hungary", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator($"input[name=division][value=\"{division}\"]").CheckAsync();
@@ -65,7 +64,7 @@ public sealed class LeaderboardSharePreviewBrowserTests(PlaywrightBrowserFixture
         using var client = App.CreateClient();
         Assert.Equal(await File.ReadAllBytesAsync((await images.EnsureRenderedImageAsync(payload))!), await client.GetByteArrayAsync(src));
         await page.Keyboard.PressAsync("Escape");
-        await page.ReloadAsync();
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await AssertRowsAsync(page, payload);
         var ogTitle = await page.Locator("meta[property='og:title']").GetAttributeAsync("content");

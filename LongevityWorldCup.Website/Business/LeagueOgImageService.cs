@@ -331,7 +331,7 @@ public sealed class LeagueOgImageService
                 await DrawProfilePortraitAsync(image, profilePath, row, ct);
                 drewPhoto = true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _log.LogWarning(ex, "Failed to render league top3 profile image for {AthleteSlug}: {Path}", athleteSlug, profilePath);
             }

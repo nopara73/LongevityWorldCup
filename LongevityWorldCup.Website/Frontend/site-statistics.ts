@@ -187,6 +187,7 @@
     type RawTrafficBreakdown = RawTrafficRecord<TrafficBreakdown, "label">;
 
     interface DashboardPayload {
+        canViewEvents?: boolean;
         aiReferrals?: AiReport | null;
         generatedAtUtc?: string | null;
         filters?: DashboardFilters | null;
@@ -394,6 +395,7 @@
     let activeLoad: AbortController | undefined;
     let statusVersion = 0;
     let dashboardLoadState: DashboardLoadState = "loading";
+    let canViewEvents = false;
     let trafficChartObserver: ResizeObserver | null = null;
     let disposeTrafficCrosshair: (() => void) | undefined;
     let selectedTrafficDay: string | null = null;
@@ -514,11 +516,93 @@
 
     function init(): void {
         wireControls();
+        wireOperatorAccess();
         readUrlState();
         wireFeel();
         renderTabs();
         window.LwcInitialView.complete();
         loadDashboard();
+    }
+
+    function wireOperatorAccess(): void {
+        const dialog = el("statsLogin") as HTMLDialogElement;
+        const form = el("statsLoginForm") as HTMLFormElement;
+        const secret = el("statsSecret") as HTMLInputElement;
+        const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        const error = el("statsLoginError");
+        const endpoint = "/api/internal-tools/session";
+        let retryAt = 0;
+        let designer = window.location.hash === "#designer";
+        function showLogin(): void {
+            error.hidden = Date.now() >= retryAt;
+            el("statsLoginTitle").textContent = designer ? "Unlock Social Post Manager" : "Unlock diagnostics";
+            dialog.showModal();
+        }
+        if (designer) showLogin();
+        dialog.addEventListener("close", () => {
+            form.reset();
+            if (designer) history.replaceState(history.state, "", location.pathname + location.search);
+            designer = false;
+        });
+        el("statsCancel").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("cancel", event => { if (submit.disabled && Date.now() >= retryAt) event.preventDefault(); });
+        el("statsAccess").addEventListener("click", async () => {
+            if (!canViewEvents) return showLogin();
+            try {
+                const response = await fetch(endpoint, { method: "DELETE", redirect: "error" });
+                if (!response.ok) throw new Error();
+                location.reload();
+            } catch { setStatus("Could not sign out. Try again.", true); }
+        });
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            if (submit.disabled) return;
+            const cancel = el("statsCancel") as HTMLButtonElement;
+            submit.disabled = cancel.disabled = true;
+            error.hidden = true;
+            try {
+                const response = await fetch(endpoint, {
+                    method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+                    body: JSON.stringify({ secret: secret.value })
+                });
+                if (response.status === 204) {
+                    form.reset();
+                    if (designer) location.replace("/internal/custom-event-designer.html");
+                    else location.reload();
+                    return;
+                }
+                const seconds = Number(response.headers.get("Retry-After"));
+                if (response.status === 429 || seconds > 0) {
+                    const wait = seconds > 0 ? Math.min(3600, seconds) : 60;
+                    retryAt = Date.now() + wait * 1000;
+                    error.textContent = "Please wait before trying again.";
+                    window.setTimeout(() => {
+                        submit.disabled = false;
+                        error.hidden = true;
+                    }, wait * 1000);
+                } else error.textContent = "Check the designer secret.";
+            } catch { error.textContent = "Could not sign in. Try again."; }
+            finally { submit.disabled = Date.now() < retryAt; cancel.disabled = false; }
+            error.hidden = false;
+            secret.select();
+        });
+        window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+    }
+
+    function setEventAccess(allowed: boolean): void {
+        canViewEvents = allowed;
+        el("statsTabs").hidden = !allowed;
+        el("statsExport").hidden = !allowed;
+        const access = el("statsAccess");
+        access.title = allowed ? "Sign out of diagnostics" : "Unlock diagnostics";
+        access.setAttribute("aria-label", access.title);
+        access.querySelector("path")!.setAttribute("d", allowed ? "M8 10V7a4 4 0 0 1 8 0" : "M8 10V7a4 4 0 0 1 8 0v3");
+        if (!allowed) {
+            state.tab = trafficOverviewTab;
+            state.selectedSession = null;
+            state.selectedFilter = null;
+            selectedDecision = null;
+        }
     }
 
     function wireControls(): void {
@@ -654,13 +738,14 @@
             const payload = await readDashboardJson<DashboardPayload>(`/api/site-statistics/dashboard?${params.toString()}`, load.signal);
             if (load.signal.aborted) return;
 
+            const allowed = payload.canViewEvents ?? Array.isArray(payload.events);
             const filters = payload.filters || null;
             const initialEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
             const initialPreviousEvents = Array.isArray(payload.previousEvents) ? payload.previousEvents.map(normalizeEvent) : [];
             let events = initialEvents;
             let previousEvents = initialPreviousEvents;
 
-            if (loadCompleteDiagnostics) {
+            if (allowed && loadCompleteDiagnostics) {
                 setStatus(`Loading the complete ${selectedRangeLabel()} diagnostic windows...`);
                 [events, previousEvents] = await Promise.all([
                     loadCompleteEventWindow(initialEvents, payload.eventsPage, filters, false, load.signal),
@@ -674,6 +759,7 @@
                 // must keep its loading state until its own response is painted.
                 if (load.signal.aborted) return;
                 const morph = captureMorph();
+                setEventAccess(allowed);
                 state.events = events;
                 state.previousEvents = previousEvents;
                 state.trafficSummary = normalizeTrafficSummary(payload.trafficSummary);
@@ -684,7 +770,7 @@
                 state.previousEventsPage = payload.previousEventsPage || null;
                 state.currentWindowComplete = loadCompleteDiagnostics || !hasMoreEvents(payload.eventsPage);
                 state.previousWindowComplete = loadCompleteDiagnostics || !hasMoreEvents(payload.previousEventsPage);
-                state.diagnosticWindowsLoaded = loadCompleteDiagnostics;
+                state.diagnosticWindowsLoaded = allowed && loadCompleteDiagnostics;
                 state.generatedAtUtc = payload.generatedAtUtc || null;
                 state.defaultEvents = collapseRepeatedPageViewBursts(state.events);
                 state.previousDefaultEvents = collapseRepeatedPageViewBursts(state.previousEvents);
@@ -777,7 +863,7 @@
         // cancellable until that paint actually settles the dashboard.
         if (loadState !== "loading") activeLoad = undefined;
         dashboardLoadState = loadState;
-        (el("statsExport") as HTMLButtonElement).disabled = loadState !== "ready";
+        (el("statsExport") as HTMLButtonElement).disabled = !canViewEvents || loadState !== "ready";
         document.querySelector(".stats-page")?.setAttribute("aria-busy", String(loadState === "loading"));
     }
 
@@ -813,7 +899,7 @@
         const traffic = state.tab === trafficOverviewTab;
         document.body.classList.toggle("stats-diagnostic-mode", !traffic);
         el("trafficOverview").hidden = !traffic;
-        el("aiReferralReport").hidden = state.tab !== sourceQualityTab;
+        el("aiReferralReport").hidden = canViewEvents && state.tab !== sourceQualityTab;
         renderAiReferrals();
         for (const id of ["dataQualityStrip", "decisionGrid", "decisionSupportGrid", "outcomeStrip", "drilldownPanel", "statsMainGrid", "detailSections"]) {
             el(id).hidden = traffic;
@@ -864,7 +950,7 @@
 
     function renderAiReferrals(): void {
         const host = el("aiReferralReport");
-        if (state.tab !== sourceQualityTab) return;
+        if (canViewEvents && state.tab !== sourceQualityTab) return;
         const report = state.aiReferrals;
         if (!report) {
             updateContent(host, empty("AI reporting is unavailable."));
@@ -3211,17 +3297,15 @@
     }
 
     function normalizeEvent(event: RawDashboardEvent): DashboardEvent {
-        const referrerDomain = event.referrerDomain || "";
+        const source = event.source || "direct";
         return Object.assign({}, event, {
             eventName: event.eventName || "",
             sessionHash: event.sessionHash || "S-UNKNOWN",
-            referrerDomain,
-            source: effectiveSource(event.source, referrerDomain),
+            referrerDomain: event.referrerDomain || "",
+            source,
             landingRoute: event.landingRoute || "",
             firstReferrerDomain: event.firstReferrerDomain || "",
-            firstSource: event.firstSource
-                ? effectiveSource(event.firstSource, event.firstReferrerDomain)
-                : effectiveSource(event.source, referrerDomain),
+            firstSource: event.firstSource || source,
             firstCampaign: event.firstCampaign || "",
             firstUtmSource: event.firstUtmSource || "",
             firstUtmMedium: event.firstUtmMedium || "",
@@ -3353,10 +3437,6 @@
         return Number.isFinite(numericValue) ? numericValue : 0;
     }
 
-    function effectiveSource(source: string | null | undefined, referrerDomain: string | null | undefined): string {
-        return source || "direct";
-    }
-
     function acquisitionSource(event: DashboardEvent): string {
         return event.firstSource || event.source || "direct";
     }
@@ -3372,12 +3452,6 @@
             || event.firstUtmCampaign
             || event.firstUtmSource
             || "none";
-    }
-
-    function isInternalReferrer(referrerDomain: string | null | undefined): boolean {
-        if (!referrerDomain) return false;
-        const normalized = String(referrerDomain).toLowerCase().replace(/^www\./, "");
-        return normalized === "longevityworldcup.com";
     }
 
     function table(headers: readonly string[], rows: readonly (readonly unknown[])[]): string {
@@ -3443,20 +3517,9 @@
         return `${Math.round((value / total) * 100)}%`;
     }
 
-    function ratio(value: unknown, total: unknown): number {
-        const numericTotal = Number(total) || 0;
-        return numericTotal ? (Number(value) || 0) / numericTotal : 0;
-    }
-
     function formatNumber(value: unknown): string {
         // Match the shared chart counter's grouping and decimal convention.
         return numberValue(value).toLocaleString("en-US");
-    }
-
-    function signedNumber(value: unknown): string {
-        const numericValue = Number(value) || 0;
-        if (numericValue === 0) return "0";
-        return `${numericValue > 0 ? "+" : "-"}${formatNumber(Math.abs(numericValue))}`;
     }
 
     function formatDay(value: string): string {
@@ -3513,7 +3576,7 @@
     }
 
     async function exportCsv(): Promise<void> {
-        if (dashboardLoadState !== "ready") return;
+        if (!canViewEvents || dashboardLoadState !== "ready") return;
         if (!state.currentWindowComplete) {
             const load = beginLoad();
             setDashboardLoadState("loading");

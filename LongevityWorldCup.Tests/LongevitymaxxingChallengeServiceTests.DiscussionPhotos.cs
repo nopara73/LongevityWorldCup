@@ -11,6 +11,82 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeServiceTests
 {
     [Fact]
+    public async Task ReplyMedia_UsesElapsedTimeFromConfirmationAndTheOriginalThreadOwner()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var service = fixture.Service;
+        var author = await fixture.ConfirmParticipantAsync("host@example.com", "Host");
+        var confirmed = DateTimeOffset.Parse("2026-06-19T21:00:00Z");
+        var access = await fixture.ConfirmParticipantAsync("guest@example.com", "Guest", nowUtc: confirmed.AddMinutes(-1));
+        var unlock = confirmed.AddHours(24);
+        var now = unlock.AddSeconds(-1);
+        var host = service.SubmitCheckIn(new(author, 12, 2, 2, 2, 2, "Walking."), now).Participant.Id;
+        using var photo = CreateNotePhotoStream();
+        var own = await service.SubmitCheckInAsync(new(access, 12, 2, 2, 2, 2, "https://example.org/walk"),
+            [CreatePngFormFile(photo)], now);
+        Assert.Equal(1, own.ReplyMediaWaitSeconds);
+        var reply = new LongevitymaxxingDiscussionReplyRequest(access, host, 12, "I walked 3.5 km!", Guid.NewGuid().ToString("N"));
+        service.SubmitDiscussionReply(reply with { PostParticipantId = own.Participant.Id, Body = "www.example.org" }, now);
+        reply = reply with { ReplyId = Guid.NewGuid().ToString("N") };
+        service.SubmitDiscussionReply(reply, now);
+        var nested = reply with { ReplyToId = reply.ReplyId, ReplyId = Guid.NewGuid().ToString("N") };
+        foreach (var link in new[] { "HTTP://example.org", "(WWW.example.org)", "[walk](//example.org)",
+                     "Try youtu.be/abcdefghijk!", "https://localhost", "例子.测试", "192.0.2.1/walk" })
+            Assert.Contains("24 hours", Assert.Throws<InvalidOperationException>(() =>
+                service.SubmitDiscussionReply(nested with { Body = link }, now)).Message);
+        Assert.Throws<InvalidOperationException>(() => service.EditDiscussionReply(new(access, reply.ReplyId, "example.org"), now));
+        using var upload = CreateNotePhotoStream();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SubmitDiscussionReplyWithPhotosAsync(
+            nested, [CreatePngFormFile(upload)], now));
+        Assert.Single(Directory.GetFiles(PhotoDirectory(fixture)));
+        var allowed = await service.SubmitDiscussionReplyWithPhotosAsync(nested with { Body = "https://example.org" },
+            [CreatePngFormFile(upload)], unlock);
+        Assert.Equal(0, allowed.ReplyMediaWaitSeconds);
+        Assert.Equal("example.org", service.EditDiscussionReply(new(access, reply.ReplyId, "example.org"), unlock).Body);
+    }
+
+    [Fact]
+    public async Task ReplyMedia_WelcomeApiChecksJsonAndMultipartIncludingEdits()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var host = await fixture.ConfirmParticipantAsync("host@example.com", "Host");
+        var access = await fixture.ConfirmParticipantAsync("guest@example.com", "Guest", nowUtc: DateTimeOffset.UtcNow.AddHours(-1));
+        var state = fixture.Service.GetParticipantState(access);
+        var owner = fixture.Service.GetParticipantState(host).Participant.Id;
+        var welcome = state.SystemDiscussionPosts.Single(post => post.ParticipantId == owner);
+        await using var factory = new TestWebApplicationFactory(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton(fixture.Service)));
+        using var client = factory.CreateClient();
+        const string path = "/api/longevitymaxxing/discussion/replies";
+        var replyId = Guid.NewGuid().ToString("N");
+        // An unrelated postParticipantId must not confer ownership of a system post.
+        var reply = new LongevitymaxxingDiscussionReplyRequest(access, state.Participant.Id, 0, "Welcome!", replyId, welcome.Id);
+        using var link = await client.PostAsJsonAsync(path, reply with { Body = "https://example.org" });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, link.StatusCode);
+        using var text = await client.PostAsJsonAsync(path, reply);
+        text.EnsureSuccessStatusCode();
+        using var edit = await client.PostAsJsonAsync(path + "/edit", new { accessToken = access, replyId, body = "www.example.org" });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, edit.StatusCode);
+        using var image = CreateNotePhotoStream();
+        foreach (var editing in new[] { false, true })
+        {
+            using var form = new MultipartFormDataContent {
+                { new StringContent(access), "accessToken" }, { new StringContent(welcome.Id), "systemPostId" },
+                { new StringContent(state.Participant.Id), "postParticipantId" },
+                { new StringContent(editing ? replyId : Guid.NewGuid().ToString("N")), "replyId" },
+                { new StringContent(Guid.NewGuid().ToString()), "photoIds" },
+                { new ByteArrayContent(image.ToArray()), "photos", "walk.png" }
+            };
+            using var response = await client.PostAsync(editing ? path + "/edit" : path, form);
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("24 hours", await response.Content.ReadAsStringAsync());
+        }
+        var saved = Assert.Single(fixture.Service.GetDiscussionThread(null, 0, welcome.Id).SystemPost!.Replies);
+        Assert.Equal(reply.Body, saved.Body);
+        Assert.Empty(saved.Images);
+    }
+
+    [Fact]
     public async Task DiscussionPhotos_MultilineCaptionsMatchTextOnlyEditsAndLimits()
     {
         using var fixture = TestChallengeFixture.Create();

@@ -144,6 +144,41 @@ h3 {
     min-width: 112px;
 }
 
+.stats-controls .stats-access {
+    flex: 0 0 42px;
+    display: grid;
+    place-items: center;
+    padding: 8px;
+    color: var(--cyan);
+}
+
+#statsLogin {
+    width: min(350px, calc(100% - 32px));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 22px;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--shadow);
+}
+
+#statsLogin::backdrop { background: rgb(0 0 0 / 65%); }
+#statsLoginForm { display: grid; gap: 16px; }
+#statsLoginTitle { margin: 0; font-size: 17px; }
+#statsSecret {
+    min-width: 0;
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+}
+#statsSecret:focus-visible { outline: 2px solid var(--cyan); }
+#statsLoginError { color: var(--red); }
+.stats-access-actions { display: flex; justify-content: end; gap: 10px; }
+
 .stats-controls label > span {
     color: var(--dim);
     font-size: 12px;

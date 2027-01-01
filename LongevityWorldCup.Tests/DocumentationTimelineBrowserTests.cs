@@ -134,6 +134,65 @@ public sealed class DocumentationTimelineBrowserTests(
         await page.AddStyleTagAsync(new() { Content = ".documentation-timeline { padding-top:500px }" });
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));
+
+        // Visiting a chapter from Contents should not send Back to the original rank.
+        var winner = page.Locator("#season-2025-rank-1 a");
+        await winner.FocusAsync();
+        await Assertions.Expect(winner).ToBeInViewportAsync();
+        await page.Locator(".documentation-nav-toggle").ClickAsync();
+        // Reveal the earlier chapter in Contents so Playwright doesn't scroll the article to click it.
+        await page.Keyboard.PressAsync("Home");
+        await page.Locator(".documentation-nav a[href='#2023---rejuvenation-olympics']").ClickAsync();
+        await Assertions.Expect(page.Locator("[id='2023---rejuvenation-olympics']")).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(row).ToHaveAttributeAsync("aria-current", "location");
+        await Assertions.Expect(page.Locator("#season-2025-rank-1")).ToBeFocusedAsync();
+        await Assertions.Expect(winner).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(winner).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(18)]
+    [InlineData(1)]
+    public async Task FinalStandings_BackAfterRotationReturnsToTheRowBeingRead(int rank)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 360, Height = 800 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/history#season-2025-rank-18");
+        var linked = page.Locator("#season-2025-rank-18");
+        await Assertions.Expect(linked).ToBeInViewportAsync(new() { Ratio = 1 });
+        var reading = page.Locator($"#season-2025-rank-{rank}");
+        if (rank == 1)
+        {
+            await page.Keyboard.PressAsync("Home");
+            await page.WaitForFunctionAsync("() => scrollY === 0");
+            await reading.EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        }
+        await Assertions.Expect(reading).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Locator(".documentation-nav-toggle").TapAsync();
+        await page.Locator(".documentation-nav a[href='#2023---rejuvenation-olympics']").TapAsync();
+        var chapter = page.Locator("[id='2023---rejuvenation-olympics']");
+        await Assertions.Expect(chapter).ToBeFocusedAsync();
+        await page.SetViewportSizeAndWaitForLayoutAsync(800, 360);
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+
+        await Assertions.Expect(linked).ToHaveAttributeAsync("aria-current", "location");
+        await Assertions.Expect(reading).ToBeFocusedAsync();
+        await Assertions.Expect(reading).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(reading.Locator("a")).ToBeFocusedAsync();
+
+        // A row aligned to the viewport edge should survive a second traversal.
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(linked).Not.ToHaveAttributeAsync("aria-current", "location");
+        await Assertions.Expect(chapter).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(reading).ToBeFocusedAsync();
     }
 
     [Theory]

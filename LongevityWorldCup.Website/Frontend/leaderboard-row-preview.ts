@@ -1,11 +1,12 @@
 // The homepage and full standings share the same athlete preview.
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
+    type RankedAges = { readonly date: string; readonly bio: number; readonly chrono: number };
     type PeekAthlete = {
         readonly ultimateRank: number;
         readonly flag: string;
         readonly chronologicalAge: number;
-        readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
-        readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
+        readonly bortzRankResult: RankedAges | null;
+        readonly phenoRankResult: RankedAges | null;
         readonly crowdAge: number | null;
         readonly crowdCount: number;
         readonly placements: readonly (number | null)[];
@@ -51,28 +52,57 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (points.length < 2) return null;
         const ns = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 232 32");
         svg.setAttribute("class", "lb-peek-spark");
         svg.setAttribute("aria-hidden", "true");
         const best = Math.min(...points.map(point => point.value));
         const range = Math.max(...points.map(point => point.value)) - best;
-        const spots = points.map(point => ({ x: 4 + point.index * 56, y: range ? 4 + (point.value - best) / range * 24 : 16 }));
-        const line = document.createElementNS(ns, "polyline");
-        line.setAttribute("points", spots.map(spot => `${spot.x},${spot.y}`).join(" "));
-        svg.append(line);
+        // Let the line use the whole width, with round markers at every size.
+        const first = points[0]!;
+        const last = points[points.length - 1]!;
+        const spots = points.map(point => ({
+            x: `${100 * (point.index - first.index) / (last.index - first.index)}%`,
+            y: `${range ? 4 + (point.value - best) / range * 92 : 50}%`
+        }));
         spots.forEach((spot, index) => {
+            const previous = spots[index - 1];
+            if (previous) {
+                const line = document.createElementNS(ns, "line");
+                line.setAttribute("x1", previous.x);
+                line.setAttribute("y1", previous.y);
+                line.setAttribute("x2", spot.x);
+                line.setAttribute("y2", spot.y);
+                svg.prepend(line);
+            }
             const dot = document.createElementNS(ns, "circle");
-            dot.setAttribute("cx", String(spot.x));
-            dot.setAttribute("cy", String(spot.y));
-            dot.setAttribute("r", index === spots.length - 1 ? "5" : "3");
+            dot.setAttribute("cx", spot.x);
+            dot.setAttribute("cy", spot.y);
+            dot.setAttribute("r", index === spots.length - 1 ? "4.5" : "3");
             svg.append(dot);
         });
         const positions = periods.map((period, i) => {
             const point = points.find(point => point.index === i);
             return `${period} ${point ? `#${point.value}` : "(no record)"}`;
         });
-        return fact("lb-peek-history", "Ultimate League rank history",
-            `Ultimate League rank from left to right. Higher is closer to #1. ${positions.join(" · ")}.`, svg);
+        // The row can show a filtered league rank. Its history is always Ultimate.
+        const description = `Ultimate League rank from left to right. Higher is closer to #1. ${positions.join(" · ")}.`;
+        const label = "Ultimate League rank history";
+        if (last.index !== 4) return fact("lb-peek-history", label, description, svg);
+        const current = cell("lb-peek-current", "Ultimate rank ", cell("lb-peek-position", `#${rank}`));
+        const month = points.find(point => point.index === 1);
+        const change = cell("lb-peek-change");
+        let summary: string;
+        if (month && month.value !== rank) {
+            const up = month.value > rank;
+            const count = Math.abs(month.value - rank);
+            const amount = cell("lb-peek-position", icon(up ? "fa-arrow-up" : "fa-arrow-up fa-rotate-180"), String(count));
+            amount.classList.add(up ? "is-up" : "is-down");
+            change.append(amount, " since last month");
+            summary = `${up ? "Up" : "Down"} ${count} ${count === 1 ? "place" : "places"} since last month`;
+        } else {
+            summary = month ? "Same as last month" : `${periods[first.index]} #${first.value}`;
+            change.textContent = summary;
+        }
+        return fact("lb-peek-history", `Ultimate rank #${rank}. ${summary}. Rank history`, description, current, change, svg);
     }
 
     function cell(className: string, ...children: (Node | string)[]): HTMLElement {
@@ -103,6 +133,20 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         return lane;
     }
 
+    function ageFigure(label: string, value: string, biological = false): HTMLElement {
+        return cell("lb-peek-figure", cell("lb-peek-label", label),
+            cell(biological ? "lb-peek-age is-bio" : "lb-peek-age", value));
+    }
+
+    // Wait for the row to choose a size or recover a failed thumbnail.
+    // The visitor may have moved to another athlete by then.
+    function showLoadedPortrait(event: Event): void {
+        const source = event.currentTarget;
+        if (!(source instanceof HTMLImageElement) || !peekRow?.contains(source)) return;
+        const picture = peek.querySelector<HTMLImageElement>(".lb-peek-top > img");
+        if (picture) picture.src = source.currentSrc || source.src;
+    }
+
     function fillPeek(row: HTMLTableRowElement): boolean {
         const name = row.dataset["athleteName"] || "";
         const rowLink = row.querySelector<HTMLAnchorElement>("a.athlete-name[href]");
@@ -117,7 +161,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const view = main.querySelector<HTMLInputElement>("input[name='leaderboardView']:checked")?.value || "ultimate";
         const league = main.querySelector(".collapsed-title")?.getAttribute("aria-label") || "Current standings";
         const photo = portrait?.currentSrc || portrait?.src;
-        const contentKey = JSON.stringify([name, displayName, rowLink.href, rank, metric, view, league, photo, athlete]);
+        // Read the displayed columns so the first paint, filters and later
+        // changes to the sort order all show the same units and precision.
+        const selected = Array.from(row.querySelectorAll<HTMLElement>(".leaderboard-order-value"), column => ({
+            label: column.dataset["label"] || "",
+            value: column.querySelector(".order-missing")?.getAttribute("aria-label")
+                || column.textContent?.trim() || "",
+            tested: column.dataset["orderTested"]
+        }));
+        const contentKey = JSON.stringify([name, displayName, rowLink.href, rank, metric, view, league, photo, athlete, selected]);
         if (row === peekRow && contentKey === peekContentKey) return true;
         peekContentKey = contentKey;
         const improvement = view === "improvement" || view === "bortz-improvement";
@@ -141,9 +193,12 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             hidePeek();
             row.querySelector<HTMLAnchorElement>("a.athlete-name")?.click();
         });
-        if (photo) {
+        if (portrait && photo) {
             const picture = document.createElement("img");
-            picture.src = photo;
+            picture.dataset["lwcImageRole"] = "athlete";
+            picture.dataset["displayName"] = displayName;
+            if (portrait.complete) picture.src = photo;
+            else portrait.addEventListener("load", showLoadedPortrait, { once: true });
             picture.alt = "";
             top.append(picture);
         }
@@ -158,6 +213,19 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         }
         top.append(cell("lb-peek-id", standing, cell("lb-peek-name", displayName)));
         content.append(top);
+        if (selected.length) {
+            const readings = cell("lb-peek-results");
+            // Two measurements may come from different blood draws.
+            const day = selected[0]?.tested;
+            const sharedDay = day && selected.every(item => item.tested === day);
+            for (const { label, value, tested } of selected) {
+                const reading = cell("lb-peek-value", cell("lb-peek-field", label), " ", cell("lb-peek-result", value));
+                if (tested && !sharedDay) reading.append(cell("lb-peek-tested", `Tested ${tested}`));
+                readings.append(reading);
+            }
+            if (sharedDay) readings.append(cell("lb-peek-tested", `Tested ${day}`));
+            content.append(readings);
+        }
         if (metric) {
             const label = improvement ? `${clock} age improvement` : "Age reduction";
             const estimate = improvement ? `The latest ${clock} age`
@@ -172,7 +240,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (labScore && athlete && !result) {
                 explanation = `The leaderboard assigns ${metric} when there is no eligible ${clock} result.`;
             } else if (labScore && result) {
-                explanation += " The score uses the unrounded ages.";
+                explanation += " The score uses unrounded ages from the test with the best age reduction.";
             }
             content.append(fact("lb-peek-metric", `${label}, ${metric}`, explanation, metric));
         }
@@ -183,15 +251,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             const bio = labScore ? result?.bio : null;
             if (age != null && Number.isFinite(age)) {
                 const years = age.toFixed(1);
-                const ageText = labScore ? `${displayName} was ${years} years old at the blood draw.` : `${displayName} is ${years} years old today.`;
-                const children = [icon("fa-hourglass-half"), cell("lb-peek-age", years)];
+                const ageText = labScore && result ? `${displayName} was ${years} years old at the blood draw on ${result.date}.` : `${displayName} is ${years} years old today.`;
+                const children = [ageFigure(labScore ? "At test" : "Today", years)];
                 if (bio != null && Number.isFinite(bio)) {
                     const estimate = bio.toFixed(1);
-                    children.push(icon("fa-arrow-right-long"), cell("lb-peek-age is-bio", estimate));
+                    children.push(icon("fa-arrow-right-long"), ageFigure(bortz ? "Bortz age" : "Pheno age", estimate, true));
                     facts.append(fact("lb-peek-ages", `Age at test ${years}, ${clock} age ${estimate}`,
                         `${ageText} The ${clock} clock estimated a biological age of ${estimate} years from that sample.`, ...children));
                 } else {
-                    facts.append(fact("lb-peek-ages", `Chronological age ${years}`, ageText, ...children));
+                    facts.append(fact("lb-peek-ages", labScore ? `Age at test ${years}` : `Chronological age today ${years}`, ageText, ...children));
                 }
             }
         }
@@ -200,7 +268,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             const guesses = athlete.crowdCount === 1 ? "one accepted guess" : `${athlete.crowdCount.toLocaleString("en-US")} accepted guesses`;
             facts.append(fact("lb-peek-crowd", `Crowd age ${years}`,
                 `Visitors guessed this athlete’s age from their current profile photo. The median of ${guesses} is ${years} years.`,
-                icon("fa-people-group"), cell("lb-peek-age", years)));
+                ageFigure("Crowd age", years)));
         }
         if (facts.childNodes.length) content.append(facts);
         if (athlete && facts.childNodes.length) {
@@ -374,11 +442,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     table.addEventListener("pointerleave", schedulePeekDismiss);
     peekRegion.addEventListener("pointerenter", cancelPeekTimer);
     peekRegion.addEventListener("pointerleave", schedulePeekDismiss);
-    // A finger can inspect the rank or score directly. The name, portrait and
+    // A tap can inspect the rank, score or selected values. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
-    const previewCells = ".rank-td, .age-reduction-td";
+    const previewCells = ".rank-td, .age-reduction-td, .leaderboard-order-value";
     // The row's name link is stretched over the whole row, so a finger on the
-    // rank or score lands on that link. Find the cell under the finger instead.
+    // result lands on that link. Find the cell under the finger instead.
     function previewCellAt(event: PointerEvent): Element | null {
         if (!(event.target instanceof Element)) return null;
         const link = event.target.closest("a, button");
@@ -390,20 +458,23 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             .find(element => element.matches(previewCells) && row.contains(element)) ?? null;
     }
     let touchRelease: Element | null = null;
+    let pressedOpenRow = false;
     table.addEventListener("pointerup", event => {
         // WebKit can label the click following a finger release as a mouse
-        // click. Only match that release within its original rank or score.
+        // click. Only match that release within its original cell.
         touchRelease = event.pointerType === "touch" && event.isPrimary ? previewCellAt(event) : null;
     }, true);
-    // A finger on the rank or score inspects the row; it does not focus the
-    // row's link, so a re-render after the tap keeps the preview open.
+    // Avoid focusing the link on a tap that inspects the row. That keeps
+    // the preview open if the board renders again after the tap.
     table.addEventListener("mousedown", event => {
         if (touchRelease && event.target instanceof Element && event.target.closest("a.athlete-name")
             && touchRelease.closest(rowSelector)?.contains(event.target)) event.preventDefault();
     }, true);
     table.addEventListener("click", event => {
         const released = touchRelease;
+        const dismiss = pressedOpenRow;
         touchRelease = null;
+        pressedOpenRow = false;
         if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
             || !(event.target instanceof Element)) return;
         const input = event instanceof PointerEvent && event.pointerType
@@ -417,7 +488,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (!row?.contains(event.target) || (input === "mouse" && cell !== released)) return;
         event.preventDefault();
         event.stopPropagation();
-        showPeek(row, "touch");
+        if (!dismiss) showPeek(row, "touch");
     }, true);
     // Restoring focus after a profile or unfolding ranks should leave the
     // board readable. Normal Tab navigation still shows previews.
@@ -448,6 +519,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     });
     document.addEventListener("pointerdown", event => {
         touchRelease = null;
+        // The press dismisses the card. Tapping a result in the same row
+        // should leave it closed when the matching click arrives.
+        pressedOpenRow = event.pointerType === "touch" && openedByTouch && !!peekRow?.contains(event.target as Node);
         if (!peekRegion.contains(event.target as Node | null)) hidePeek();
     }, true);
     function refitTouchPeek(): void {

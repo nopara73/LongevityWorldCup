@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using LongevityWorldCup.Website.Controllers;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -6,6 +8,25 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class PublicCalculationApiTests
 {
+    [Theory]
+    [InlineData(typeof(PhenoAgeCalculationRequest))]
+    [InlineData(typeof(BortzAgeCalculationRequest))]
+    [InlineData(typeof(HypotheticalRankRequest))]
+    public void NumericRanges_ValidateDecimalInputsWithoutRoundingOrOverflow(Type request)
+    {
+        foreach (var property in request.GetProperties())
+        {
+            if ((Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) != typeof(double))
+                continue;
+
+            var range = Assert.IsType<RangeAttribute>(property.GetCustomAttribute<RangeAttribute>());
+            var maximum = Convert.ToDouble(range.Maximum);
+            Assert.True(range.IsValid(maximum));
+            Assert.False(range.IsValid(maximum + 0.1));
+            Assert.False(range.IsValid(double.MaxValue));
+        }
+    }
+
     [Fact]
     public void PhenoAgeEndpoint_CalculatesBiologicalAgeAndDifference()
     {

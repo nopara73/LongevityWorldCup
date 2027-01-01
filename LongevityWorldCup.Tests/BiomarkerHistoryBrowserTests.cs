@@ -190,6 +190,14 @@ public sealed class BiomarkerHistoryBrowserTests(
     {
         await using var context = await NewContextAsync(width, false);
         var page = await context.NewPageAsync();
+        // Let the Highlights below the results arrive after Escape restores focus.
+        var highlights = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Close += (_, _) => highlights.TrySetResult();
+        await page.RouteAsync("**/css/athlete-dialog/athlete-highlights.css**", async route =>
+        {
+            await highlights.Task;
+            await route.ContinueAsync();
+        });
         await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var marker = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
         await marker.PressAsync("Enter");
@@ -202,15 +210,24 @@ public sealed class BiomarkerHistoryBrowserTests(
             .EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await page.Keyboard.PressAsync("Escape");
         await Expect(marker).ToHaveAttributeAsync("aria-expanded", "false");
-        await Expect(marker).ToBeFocusedAsync();
-        Assert.True(await marker.EvaluateAsync<bool>("""
-            button => {
-                const bounds = button.getBoundingClientRect();
-                const panel = button.closest('.modal-content');
-                return bounds.top >= panel.querySelector('.modal-sticky-header').getBoundingClientRect().bottom
-                    && bounds.bottom <= panel.getBoundingClientRect().bottom;
-            }
-            """), "The focused marker should be visible below the pinned athlete name.");
+        await AssertMarkerVisibleAsync();
+
+        highlights.SetResult();
+        await Expect(page.Locator("#athleteHighlights")).ToBeVisibleAsync();
+        await AssertMarkerVisibleAsync();
+
+        async Task AssertMarkerVisibleAsync()
+        {
+            await Expect(marker).ToBeFocusedAsync();
+            Assert.True(await marker.EvaluateAsync<bool>("""
+                button => {
+                    const bounds = button.getBoundingClientRect();
+                    const panel = button.closest('.modal-content');
+                    return bounds.top >= panel.querySelector('.modal-sticky-header').getBoundingClientRect().bottom
+                        && bounds.bottom <= panel.getBoundingClientRect().bottom;
+                }
+                """), "The focused marker should be visible below the pinned athlete name.");
+        }
     }
 
     [Fact]
@@ -390,6 +407,11 @@ public sealed class BiomarkerHistoryBrowserTests(
         Assert.All(sheet.PerRow[..^1], count => Assert.Equal(columns, count));
         Assert.InRange(sheet.PerRow[^1], 1, columns);
         Assert.True(sheet.Overflow <= 1, $"The sheet overflowed by {sheet.Overflow}px at {width}px.");
+        Assert.True(await table.Locator(".result-domain-start").EvaluateAllAsync<bool>("""
+            rows => rows.length > 0 && rows.every(row =>
+                getComputedStyle(row).boxShadow.includes('inset') &&
+                [...row.cells].every(cell => getComputedStyle(cell).boxShadow === 'none'))
+            """), $"Each group divider should span the label and value in one line at {width}px.");
 
         // The second biomarker opens below its whole row, across the sheet, and its
         // one dated reading stays in the accessible ledger without repeating on screen.
@@ -1301,14 +1323,21 @@ public sealed class BiomarkerHistoryBrowserTests(
         await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
+        var marker = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
+        await marker.ClickAsync();
         var retry = page.GetByRole(AriaRole.Button, new() { Name = "Retry chart", Exact = true });
         await Expect(retry).ToBeVisibleAsync();
         await Expect(page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table tbody td")).ToHaveTextAsync("44");
+        await retry.PressAsync("Enter");
+        await Expect(retry).ToBeEnabledAsync();
+        await Expect(retry).ToBeFocusedAsync();
         allowChart = true;
-        await retry.ClickAsync();
+        await page.Keyboard.PressAsync("Enter");
         await WaitForChartAsync(page);
         await Expect(retry).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(marker).ToBeFocusedAsync();
+        await Expect(marker).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
     private static async Task WaitForChartAsync(IPage page) => await page.WaitForFunctionAsync("""

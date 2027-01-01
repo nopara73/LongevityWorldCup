@@ -49,10 +49,7 @@ interface Window {
             selector: ".flag-empty",
             kind: "flag",
             accepts: host => host.getAttribute("aria-busy") !== "true",
-            wayBack: host => {
-                const board = host.closest("#athleteDialogRuntime");
-                return board?.querySelector(".clear-icon.visible") ?? board?.querySelector("#clearLeaderboardSelection:not([hidden])") ?? null;
-            },
+            wayBack: host => host.querySelector(".show-all-athletes-btn"),
         },
         { selector: ".proofs-empty", kind: "proofs" },
         { selector: "tr.events-empty-row > td", kind: "calendar" },

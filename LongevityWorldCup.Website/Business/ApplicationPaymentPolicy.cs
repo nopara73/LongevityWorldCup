@@ -36,7 +36,8 @@ internal static partial class ApplicationPaymentPolicy
         ApplicantData applicantData,
         SubmissionKind kind,
         IReadOnlyDictionary<string, string?> existingAthleteFields,
-        JsonObject? existingAthlete)
+        JsonObject? existingAthlete,
+        bool? reviewedTrackIsPro = null)
     {
         ArgumentNullException.ThrowIfNull(applicantData);
         ArgumentNullException.ThrowIfNull(existingAthleteFields);
@@ -72,13 +73,15 @@ internal static partial class ApplicationPaymentPolicy
                 IsPro: existingAthleteIsPro);
         }
 
-        return string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference)
-            ? CreateAmateurDecision(applicantData)
-            : CreateProDecision(
+        // A pending lab review has no score yet. Its track was fixed at intake.
+        var pro = reviewedTrackIsPro ?? !string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference);
+        return pro
+            ? CreateProDecision(
                 applicantData,
                 existingAthleteFields,
                 existingAthlete: null,
-                isUpgrade: false);
+                isUpgrade: false)
+            : CreateAmateurDecision(applicantData);
     }
 
     public static bool HasCompleteBortzPanelWithoutResult(
@@ -327,7 +330,7 @@ internal static partial class ApplicationPaymentPolicy
             return null;
         if (value.TryGetValue<int>(out var integer))
             return integer;
-        if (value.TryGetValue<double>(out var number) && double.IsFinite(number))
+        if (value.TryGetValue<double>(out var number) && double.IsInteger(number) && number is >= 1 and <= int.MaxValue)
             return (int)number;
         if (value.TryGetValue<string>(out var text) && int.TryParse(text, out integer))
             return integer;

@@ -15,6 +15,17 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory factory)
 {
+    private static int s_nextVisitor;
+
+    private HttpClient CreatePreviewClient()
+    {
+        // Cases share a host and its image rate limiter. Keep one visitor
+        // per case, including its conditional requests and HEAD checks.
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", $"2001:db8:1::{Interlocked.Increment(ref s_nextVisitor):x}");
+        return client;
+    }
+
     [Theory]
     [InlineData("/og/athlete/michael-lustgarten.png")]
     [InlineData("/og/league/bortz.png")]
@@ -22,7 +33,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/og/page/about.png")]
     public async Task ShareCardsSupportHeadAndConditionalRequestsWithoutResendingThePng(string path)
     {
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         using var image = await client.GetAsync(path);
         image.EnsureSuccessStatusCode();
         Assert.True(image.Headers.CacheControl?.MustRevalidate);
@@ -73,7 +84,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/leaderboard?group=flags&view=pheno&filters=Women%27s")]
     public async Task DocumentImageAndVersionedEndpointDescribeTheSelectedBoard(string route)
     {
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         var images = factory.Services.GetRequiredService<LeagueOgImageService>();
         var uri = new Uri("https://longevityworldcup.com" + route);
         Assert.True(images.TryGetLeaderboardPayload(uri.AbsolutePath, new QueryString(uri.Query).ToQuery(), out var payload));
@@ -87,14 +98,15 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Contains("immutable", response.Headers.CacheControl!.ToString());
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(await File.ReadAllBytesAsync((await images.EnsureRenderedImageAsync(payload))!), bytes);
-        using var image = Image.Load(bytes);
-        Assert.Equal((1200, 630), (image.Width, image.Height));
+        var info = Image.Identify(bytes);
+        Assert.Equal((1200, 630), (info.Width, info.Height));
         var output = Environment.GetEnvironmentVariable("LWC_SHARE_PREVIEW_ARTIFACTS");
         if (!string.IsNullOrEmpty(output))
         {
             Directory.CreateDirectory(output);
             var name = Regex.Replace(route, "[^a-zA-Z0-9]+", "-").Trim('-');
             await File.WriteAllBytesAsync(Path.Combine(output, name + ".png"), bytes);
+            using var image = Image.Load(bytes);
             image.Mutate(ctx => ctx.Resize(600, 315));
             await image.SaveAsPngAsync(Path.Combine(output, name + "-chat.png"));
         }
@@ -114,7 +126,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Empty(payload.Top3Slugs);
         Assert.Empty(payload.Top3Names);
         Assert.DoesNotContain("private-arbitrary-search", images.BuildVersionedImageUrl("", payload));
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         var html = await client.GetStringAsync("/leaderboard" + query);
         using var response = await client.GetAsync(new Uri(Meta(html, "og:image")).PathAndQuery);
         response.EnsureSuccessStatusCode();
@@ -170,7 +182,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/leaderboard", "?filters=Hungary,Germany")]
     public async Task ShareLookupUsesTheCurrentDocumentImage(string path, string query)
     {
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         var image = new Uri(Meta(await client.GetStringAsync(path + query), "og:image"));
         using var lookup = await client.GetAsync($"/og/leaderboard/preview?path={Uri.EscapeDataString(path)}{query.Replace('?', '&')}");
         lookup.EnsureSuccessStatusCode();
@@ -187,7 +199,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/leaderboard", "Hungary", "/og/leaderboard.png")]
     public async Task GenericAndNeutralShareUrlsOnlyKeepBoardParameters(string path, string filters, string imagePath)
     {
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         var html = await client.GetStringAsync(path + "?filters=" + Uri.EscapeDataString(filters)
             + "&utm_source=tracking&search=Town%20%26%20City&thenDir=desc&extra=unrelated");
         var share = new Uri(Meta(html, "og:url"));
@@ -203,7 +215,7 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [Fact]
     public async Task UnsupportedMultiFlagSelectionsStayGenericAndUnknownRoutesStillReturn404()
     {
-        using var client = factory.CreateClient();
+        using var client = CreatePreviewClient();
         var html = await client.GetStringAsync("/league/womens?filters=Hungary,United%20States,Women's");
         Assert.Contains("/assets/og-image.png", Meta(html, "og:image"));
         Assert.Equal("2 Flags Women's League | Longevity World Cup", Meta(html, "og:title"));

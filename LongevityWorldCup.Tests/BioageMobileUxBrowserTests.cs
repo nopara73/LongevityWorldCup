@@ -101,6 +101,9 @@ public sealed class BioageMobileUxBrowserTests(
                 dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
             }
             """, new { key = $"bioageDraft:{clock}:v1", cleared });
+        // A stale cached calculator reloads on the next frame. Wait for the
+        // replacement form to hydrate before checking its controls.
+        await page.WaitForSelectorAsync("html:not([data-initial-view]) .bioage-biomarker-entry-ready");
         if (cleared)
         {
             await Assertions.Expect(page.Locator("#lwc-step-1")).ToBeVisibleAsync();

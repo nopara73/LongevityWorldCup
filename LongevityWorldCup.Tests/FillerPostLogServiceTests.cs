@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -6,6 +7,66 @@ namespace LongevityWorldCup.Tests;
 public sealed class FillerPostLogServiceTests
 {
     private static readonly DateTime PostedAt = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void XImprovementBadgeAndRankShareThePublishedHighAndLatestScores()
+    {
+        using var fixture = new LogFixture("X");
+        var log = (XFillerPostLogService)fixture.CreateLog();
+        var athlete = RedemptionArcTests.Athlete("alice", RedemptionArcTests.Panel("2024-01-01", 0),
+            RedemptionArcTests.Panel("2025-01-01", 2), RedemptionArcTests.Panel("2026-01-01", 1));
+        var field = new PublicLeaderboardSnapshot(new System.Text.Json.Nodes.JsonArray(athlete), RedemptionArcTests.AsOf);
+        var posts = new XScorePosts(field, log);
+        RankedSocialEvent Event(EventType type, string text) =>
+            new("id", type, text, PostedAt, 5, true, SocialHeadline.For(type, text));
+        var badge = Event(EventType.BadgeAward, "slug[alice] badge[Pheno Age best improvement] cat[Global] val[] place[1]");
+        var rank = Event(EventType.AgeImprovementTop10Change, "slug[alice] clock[pheno] place[1] improvement[-5] ageReduction[-10]");
+        Assert.Contains("Highest Pheno age", posts.Record(badge));
+        Assert.False(posts.AlreadyReported(badge));
+        log.LogSubjectPost(PostedAt, new XRacePosts(field, log).EventToken(badge, []), "alice");
+        Assert.True(posts.AlreadyReported(rank));
+        Assert.True(posts.AlreadyReported(badge with { Id = "recalculated", Text = badge.Text + " prev[bob]" }));
+        Assert.False(posts.AlreadyReported(badge with { Text = badge.Text.Replace("Pheno", "Bortz") }));
+    }
+
+    [Fact]
+    public void XUsesOnlyTheLatestPublishedResultForEachLeagueAndDomain()
+    {
+        using var fixture = new LogFixture("X");
+        var log = fixture.CreateLog();
+        log.LogPost(PostedAt, FillerType.Top3Leaderboard, "league[mens] slugs[ben, jay, tom]");
+        log.LogSubjectPost(PostedAt.AddDays(1), "event[a]|league[ultimate] slugs[jay, ben]|league[mens] slugs[jay, ben]", "jay");
+        Assert.Equal("league[mens] slugs[jay, ben]", log.LastToken(FillerType.Top3Leaderboard, "league[mens]"));
+        log.LogPost(PostedAt.AddDays(2), FillerType.DomainTop, "domain[liver] winner[jay]|domain[immune] winner[jay]", "jay");
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[immune]", "domain[immune] winner[jay]"));
+        log.LogPost(PostedAt.AddDays(10), FillerType.DomainTop, "domain[immune] winner[ben]", "ben");
+        Assert.False(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[immune]", "domain[immune] winner[jay]"));
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[liver]", "domain[liver] winner[jay]"));
+    }
+
+    [Fact]
+    public void XInsightsCompareTheFindingWithTheLastPublishedSampleForThatTopic()
+    {
+        using var fixture = new LogFixture("X");
+        var log = fixture.CreateLog();
+        const FillerType type = FillerType.StatisticalInsight;
+        log.LogPost(PostedAt, type, "clocks 8/21");
+        log.LogPost(PostedAt.AddDays(22), type, "overlap 2/10");
+
+        XInsight? Check(string topic, int count, int total) =>
+            new XInsight(topic, count, total, "First post", "https://longevityworldcup.com", new XInsight.Differences([]))
+                .ComparedWith(log.LastToken(type, topic));
+
+        Assert.Equal("First post", Check("crowd", 3, 23)?.Caption);
+        Assert.Null(Check("clocks", 11, 34));
+        Assert.Null(Check("clocks", 16, 42));
+        Assert.Null(Check("overlap", 4, 10));
+        Assert.Contains("2 names", Check("overlap", 5, 10)!.Caption);
+        log.LogPost(PostedAt.AddDays(44), type, "clocks 10/25");
+        Assert.Null(Check("clocks", 49, 100));
+        Assert.Contains("10 of 25", Check("clocks", 15, 30)!.Caption);
+        Assert.Contains("9 of 30", Check("clocks", 9, 30)!.Caption);
+    }
 
     [Theory]
     [InlineData("X")]
@@ -19,7 +80,7 @@ public sealed class FillerPostLogServiceTests
 
         var log = fixture.CreateLog();
         fixture.CreateLog(); // Reopening an already migrated log must also preserve its rows.
-        Assert.True(log.IsUnchanged(FillerType.Donation, "", "donation-reminder[original]"));
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.Donation, "", "donation-reminder[original]"));
         Assert.Equal(1L, fixture.CountRows());
 
         log.LogSubjectPost(PostedAt, "event", " athlete ");
@@ -64,10 +125,10 @@ public sealed class FillerPostLogServiceTests
         log.LogPost(PostedAt.AddDays(1), FillerType.Top3Leaderboard, latest, null);
         log.LogPost(PostedAt.AddDays(2), FillerType.Top3Leaderboard, "league[amateur] slugs[other]", null);
 
-        Assert.True(log.IsUnchanged(FillerType.Top3Leaderboard, payload, latest));
-        Assert.False(log.IsUnchanged(FillerType.Top3Leaderboard, payload, "league[ultimate] slugs[old]"));
-        Assert.False(log.IsUnchanged(FillerType.Top3Leaderboard, payload, latest.ToUpperInvariant()));
-        Assert.False(log.IsUnchanged(FillerType.Top3Leaderboard, payload, " "));
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.Top3Leaderboard, payload, latest));
+        Assert.False(log.IsUnchangedFromLastForOption(FillerType.Top3Leaderboard, payload, "league[ultimate] slugs[old]"));
+        Assert.False(log.IsUnchangedFromLastForOption(FillerType.Top3Leaderboard, payload, latest.ToUpperInvariant()));
+        Assert.False(log.IsUnchangedFromLastForOption(FillerType.Top3Leaderboard, payload, " "));
     }
 
     [Theory]
@@ -81,7 +142,7 @@ public sealed class FillerPostLogServiceTests
         const string token = "LEAGUE[ULTIMATE] slugs[new]";
         log.LogPost(PostedAt, FillerType.Top3Leaderboard, token, null);
 
-        Assert.Equal(matchesUppercase, log.IsUnchanged(FillerType.Top3Leaderboard, "league[ultimate]", token));
+        Assert.Equal(matchesUppercase, log.IsUnchangedFromLastForOption(FillerType.Top3Leaderboard, "league[ultimate]", token));
     }
 
     [Theory]
@@ -92,22 +153,15 @@ public sealed class FillerPostLogServiceTests
     {
         using var fixture = new LogFixture(platform);
         var log = fixture.CreateLog();
-        var initial = log.GetSuggestedFillers();
+        var initial = log.GetSuggestedFillersOrdered();
         var postedOption = initial[0];
         log.LogPost(PostedAt, postedOption.Type, postedOption.PayloadText + " slugs[new]", null);
         fixture.InsertRaw("not-a-date", FillerType.Ruleset, "ruleset[invalid-date]");
         fixture.InsertRaw(PostedAt.AddDays(1).ToString("o"), (FillerType)999, "unknown[type]");
 
-        var ordered = log.GetSuggestedFillers();
+        var ordered = log.GetSuggestedFillersOrdered();
         Assert.Equal(initial.Skip(1).Append(postedOption), ordered);
     }
-
-    private sealed record LogApi(
-        Action<DateTime, FillerType, string, string?> LogPost,
-        Action<DateTime, string, string?> LogSubjectPost,
-        Func<string, TimeSpan, DateTime?, bool> IsSubjectOnCooldown,
-        Func<FillerType, string, string, bool> IsUnchanged,
-        Func<IReadOnlyList<(FillerType Type, string PayloadText)>> GetSuggestedFillers);
 
     private sealed class LogFixture : IDisposable
     {
@@ -125,21 +179,13 @@ public sealed class FillerPostLogServiceTests
 
         public string TableName { get; }
 
-        public LogApi CreateLog()
+        public FillerPostLogStore CreateLog() => _platform switch
         {
-            if (_platform == "X")
-            {
-                var log = new XFillerPostLogService(_database);
-                return new(log.LogPost, log.LogSubjectPost, log.IsSubjectOnCooldown, log.IsUnchangedFromLastForOption, log.GetSuggestedFillersOrdered);
-            }
-            if (_platform == "Threads")
-            {
-                var log = new ThreadsFillerPostLogService(_database);
-                return new(log.LogPost, log.LogSubjectPost, log.IsSubjectOnCooldown, log.IsUnchangedFromLastForOption, log.GetSuggestedFillersOrdered);
-            }
-            var facebook = new FacebookFillerPostLogService(_database);
-            return new(facebook.LogPost, facebook.LogSubjectPost, facebook.IsSubjectOnCooldown, facebook.IsUnchangedFromLastForOption, facebook.GetSuggestedFillersOrdered);
-        }
+            "X" => new XFillerPostLogService(_database),
+            "Threads" => new ThreadsFillerPostLogService(_database),
+            "Facebook" => new FacebookFillerPostLogService(_database),
+            _ => throw new InvalidOperationException(_platform)
+        };
 
         public void Execute(string sql) => _database.Run(sqlite =>
         {

@@ -41,7 +41,7 @@ internal sealed partial class TransactionalEmail
     private readonly string _title;
     // Each block and the space below it; the last one ends on the card's own padding.
     private readonly List<(string Html, int Gap)> _blocks = [];
-    private readonly List<string> _footerLinks = [];
+    private readonly List<string> _footerItems = [];
     private string _greeting = "";
     private string? _headline;
     private string? _closing;
@@ -117,16 +117,23 @@ internal sealed partial class TransactionalEmail
     internal TransactionalEmail Meta(string text) => Block(
         $"<p class=\"lwc-email-meta lwc-email-subtle\" style=\"margin:0;font-family:{FontStack};font-size:14px;line-height:1.5;color:{Subtle};\">{Encode(text)}</p>", 16);
 
+    // Keep the same machine-readable audit in the plain part. Escape the entire
+    // report, including athlete-entered text, before preserving its line breaks.
+    internal TransactionalEmail Audit(string text) => Block(
+        $"<p class=\"lwc-email-meta lwc-email-ink\" style=\"margin:0;font-family:{FontStack};font-size:15px;line-height:1.55;color:{Ink};\">{EncodeWrappable(text.Trim()).ReplaceLineEndings("<br>")}</p>", 16);
+
     // The message's one main step. A label that is a whole sentence keeps its condition or its details on a
     // smaller line of the same button, so the step itself is what the eye lands on.
-    internal TransactionalEmail Action(string label, string url, string? before = null, string? after = null)
+    internal TransactionalEmail Action(string label, string url, string? before = null, string? after = null, string? caption = null)
     {
         string Aside(string text) => $"<span class=\"lwc-email-action-aside\" style=\"display:block;font-size:14px;line-height:1.4;font-weight:400;letter-spacing:0;\">{Encode(text)}</span>";
+        var captionRow = caption is null ? "" :
+            $"<tr><td align=\"center\" class=\"lwc-email-subtle\" style=\"padding-top:12px;font-family:{FontStack};font-size:14px;line-height:1.5;color:{Subtle};\">{Encode(caption)}</td></tr>";
         return Block(
             "<table role=\"presentation\" class=\"lwc-email-action\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:separate;\">" +
             $"<tr><td class=\"lwc-email-action-cell\" align=\"center\" bgcolor=\"{Accent}\" style=\"background:{Accent};border-radius:12px;box-shadow:0 10px 22px -12px rgba(8,118,133,0.75);mso-padding-alt:16px 20px;\">" +
             $"<a href=\"{EncodeLinkUrl(url)}\" class=\"lwc-email-action-link\" style=\"display:block;padding:16px 4%;font-family:{FontStack};font-size:18px;line-height:1.35;font-weight:700;letter-spacing:0.01em;color:#ffffff;text-decoration:none;text-align:center;border-radius:12px;border-bottom:3px solid {AccentDeep};\">" +
-            $"<font color=\"#ffffff\">{(before is null ? "" : Aside(before) + " ")}{KeepDatesWhole(Encode(label))}&nbsp;&rarr;{(after is null ? "" : " " + Aside(after))}</font></a></td></tr></table>", 24);
+            $"<font color=\"#ffffff\">{(before is null ? "" : Aside(before) + " ")}{KeepDatesWhole(Encode(label))}&nbsp;&rarr;{(after is null ? "" : " " + Aside(after))}</font></a></td></tr>{captionRow}</table>", 24);
     }
 
     internal TransactionalEmail Notice(string text) => Block(
@@ -172,9 +179,15 @@ internal sealed partial class TransactionalEmail
         return this;
     }
 
+    internal TransactionalEmail FooterText(string text)
+    {
+        _footerItems.Add($"<span style=\"overflow-wrap:anywhere;word-break:break-word;\">{Encode(text)}</span>");
+        return this;
+    }
+
     internal TransactionalEmail FooterLink(string url, string text)
     {
-        _footerLinks.Add($"<a href=\"{EncodeLinkUrl(url)}\" class=\"lwc-email-foot-link\" style=\"display:inline-block;padding:12px 0;line-height:1.6;color:{Muted};text-decoration:underline;\">{Encode(text)}</a>");
+        _footerItems.Add($"<a href=\"{EncodeLinkUrl(url)}\" class=\"lwc-email-foot-link\" style=\"display:inline-block;padding:12px 0;line-height:1.6;color:{Muted};text-decoration:underline;\">{Encode(text)}</a>");
         return this;
     }
 
@@ -192,9 +205,9 @@ internal sealed partial class TransactionalEmail
     internal string Render()
     {
         // Proportional side padding also leaves room for the date and coupon when media queries are stripped.
-        var footerLinks = _footerLinks.Count == 0
+        var footer = _footerItems.Count == 0
             ? ""
-            : $"<tr><td class=\"lwc-email-foot\" align=\"center\" style=\"padding:16px 5.7% 0;font-family:{FontStack};font-size:13px;line-height:1.5;color:{Subtle};\">{string.Join(" &middot; ", _footerLinks)}</td></tr>";
+            : $"<tr><td class=\"lwc-email-foot\" align=\"center\" style=\"padding:16px 5.7% 0;font-family:{FontStack};font-size:13px;line-height:1.5;color:{Subtle};\">{string.Join(" &middot; ", _footerItems)}</td></tr>";
         var blocks = string.Concat(_blocks.Select((block, index) =>
             $"<tr><td style=\"padding:0 0 {(index == _blocks.Count - 1 ? 0 : block.Gap)}px;\">{block.Html}</td></tr>"));
         // The last part of the card carries its rounded foot and its shadow.
@@ -279,7 +292,7 @@ internal sealed partial class TransactionalEmail
             $"<tr><td class=\"lwc-email-accent\" bgcolor=\"{AccentBright}\" style=\"background:{AccentBright};background-image:linear-gradient(90deg,{Accent} 0%,{AccentBright} 35%,#8be6eb 50%,{AccentBright} 65%,{Accent} 100%);height:4px;line-height:4px;font-size:0;\">&nbsp;</td></tr>" +
             $"<tr><td class=\"lwc-email-card\" bgcolor=\"{Surface}\" style=\"background:{Surface};border:1px solid {Border};border-top:0;{(_closing is null ? foot : "")}padding:26px 5.7% 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
             $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">{blocks}</table></td></tr>" +
-            closing + footerLinks +
+            closing + footer +
             "</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>";
     }
 }

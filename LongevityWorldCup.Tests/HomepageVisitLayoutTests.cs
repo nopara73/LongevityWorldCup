@@ -51,5 +51,18 @@ public sealed class HomepageVisitLayoutTests(
         Assert.NotNull(band);
         Assert.NotNull(standings);
         Assert.InRange(Math.Abs(band.Y + band.Height - standings.Y), 0, 1);
+
+        if (path == "/?sort=age")
+        {
+            // Reset gives this shared entry the plain homepage address.
+            await page.Locator("#leaderboardOrderReset").ClickAsync();
+            var link = page.Locator("#homeStandings");
+            await Assertions.Expect(link).ToHaveAttributeAsync("href", "/leaderboard");
+            await link.PressAsync("Enter");
+            await page.WaitForURLAsync("**/leaderboard");
+            await page.GoBackAsync();
+            await Assertions.Expect(link).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("main")).ToHaveAttributeAsync("data-homepage-visit-layout", "default");
+        }
     }
 }

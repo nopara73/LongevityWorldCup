@@ -144,7 +144,9 @@ interface Window {
         const src = img.getAttribute("src") || "";
         const match = THUMB.exec(src);
         const mine = ownSrcset.get(img);
-        if (!match || failedThumbs.get(img) === match[1]) {
+        // The leaderboard preview already uses the row's selected thumbnail.
+        // Re-selecting at the card width can request a second size on hover.
+        if (!match || failedThumbs.get(img) === match[1] || img.matches(".lb-peek-top > img")) {
             releaseSources(img);
             return;
         }

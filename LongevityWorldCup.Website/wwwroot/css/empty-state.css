@@ -48,19 +48,15 @@
 
 /* The scene replaces the old single-glyph circles. */
 main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty]::before,
-main[data-leaderboard-page="full"] .flag-empty[data-lwc-empty]::before,
+.flag-leaderboard .flag-empty[data-lwc-empty]::before,
 .event-board-page .events-board tbody tr.events-empty-row > td[data-lwc-empty]::before,
 .events-board tr.events-empty-row > td[data-lwc-empty]::before {
     content: none;
     display: none;
 }
 
-.no-results-empty-state[data-lwc-empty] {
-    gap: var(--lwc-space-3, 0.75rem);
-}
-
-main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
-    padding-top: var(--lwc-space-5, 1.5rem);
+.no-results-empty-state > .lwc-empty__art {
+    max-width: min(136px, 35vw, 25vh);
 }
 
 .flag-empty[data-lwc-empty] {

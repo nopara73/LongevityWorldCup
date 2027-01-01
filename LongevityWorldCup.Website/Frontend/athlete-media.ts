@@ -49,8 +49,8 @@ interface Contributor {
 
 type Story = RecordEntry & { people: Contributor[] };
 type MediaWindow = Window & {
-    getSharedAthletes(): Promise<Athlete[]>;
-    fetchPublicJson(url: string): Promise<RecordEntry[]>;
+    getSharedAthletes(refresh?: boolean): Promise<Athlete[]>;
+    fetchPublicJson(url: string, options?: { force: boolean }): Promise<RecordEntry[]>;
     trapFocusWithin(container: HTMLElement, event: KeyboardEvent): void;
 };
 const api = window as unknown as MediaWindow;
@@ -80,7 +80,11 @@ function loadStyle(url: string) {
             stylesheet = undefined;
             reject(new Error('Media stylesheet unavailable'));
         };
-        document.head.append(link);
+        // A stylesheet discovered while parsing can hold up later profile
+        // scripts. Keep the page usable even if the reader's CSS stalls.
+        const attach = () => document.head.append(link);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
+        else attach();
     });
 }
 
@@ -96,17 +100,40 @@ function rememberProfile(link: HTMLAnchorElement) {
     } catch { /* Keep ordinary profile navigation when tab storage is unavailable. */ }
 }
 
-// Use current public names and portraits. A withdrawn profile cannot leave a
-// broken profile link in a panel, even with an older cached catalog.
-export async function loadStories(assets: DOMStringMap, roster: Athlete[],
-    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
-    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
+async function readCatalog(url: string, force = false): Promise<RecordEntry[]> {
+    const records = await api.fetchPublicJson(url, { force });
+    // Reject unusable responses before caching them or mounting a partial reader.
+    if (!Array.isArray(records) || records.some(s =>
+        !s?.credits || typeof s.credits !== 'object' || Array.isArray(s.credits) ||
+        ![s.id, s.title, s.source, s.format, s.url].every(value => typeof value === 'string' && value.length > 0) ||
+        (s.date && Number.isNaN(Date.parse(s.date)))))
+        throw new Error('Invalid story catalog');
+    return records;
+}
+
+function loadCatalog(url: string, retry = false) {
+    return catalog ??= readCatalog(url, retry).catch(error => {
         catalog = undefined;
         throw error;
-    }));
+    });
+}
+
+export async function loadProfileCatalog(assets: DOMStringMap, embedded?: RecordEntry[]) {
+    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
+    const source = embedded ?? loadCatalog(assets.catalog!);
     const [records] = await Promise.all([source, stylesheet]);
-    if (profile) roster = roster.concat(profile.contributors);
+    return records;
+}
+
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
+    const records = await loadProfileCatalog(assets, profile?.stories);
+    return creditStories(records, profile ? roster.concat(profile.contributors) : roster);
+}
+
+// Use current public names and portraits. A withdrawn profile cannot leave a
+// broken profile link in a panel, even with an older cached catalog.
+function creditStories(records: RecordEntry[], roster: Athlete[]): Story[] {
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
     const safe = (address: string) => {
         if (!URL.canParse(address) || /\s/.test(address)) return false;
@@ -402,6 +429,13 @@ type View = {
     credit?: { path: string; offset: number; focusVisible: boolean };
 };
 
+// Reading controls can change faster than WebKit allows URL replacements.
+// Copy the latest selection into the reader's entry when actually navigating.
+function mediaState() {
+    const entry = window.navigation?.currentEntry?.getState() as { mediaPage?: unknown } | undefined;
+    return entry?.mediaPage ? { ...history.state, mediaPage: entry.mediaPage } : history.state;
+}
+
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
 function viewer(parent: HTMLElement, stories: Story[], profile?: {
@@ -444,7 +478,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         dialog.replaceChildren();
         state = undefined;
     }
-    // Back from a guest can rebuild the page. Give the dialog its original opener again.
+    // A history traversal or reload can rebuild the page without its original focus.
     function restoreOpener(view: View) {
         const opener = list.findIndex(story => story.id === view.openerId);
         const selector = profile ? '.am-ring'
@@ -506,7 +540,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         title.id = item ? 'am-story-title' : 'am-dialog-title';
         dialog.setAttribute('aria-labelledby',title.id);
         if (!wasOpen) {
-            if (next.credit && !next.direct) restoreOpener(next);
+            if (!next.direct && (profile || next.credit)) restoreOpener(next);
             dialog.showModal();
         }
         let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
@@ -571,7 +605,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     }
     function navigate(view: View, replace = false) {
         const story = view.url && pool.find(s => s.url === view.url);
-        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const snapshot = { ...mediaState(), mediaView: story ? { ...view, storyId: story.id } : view };
         const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
@@ -609,7 +643,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (closing) return;
         closing = { focusVisible };
         if (state?.direct) {
-            history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
+            history.replaceState({ ...mediaState(), mediaView: undefined }, '', '/stories');
             render();
             return;
         }
@@ -625,7 +659,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             if (!link || !followsProfile(event)) return;
             const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
-            history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            history.replaceState({ ...mediaState(), mediaView: { ...state, credit } }, '');
             rememberProfile(link);
             return;
         }
@@ -638,7 +672,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({owner, filter: filter as Filter, scroll: 0}, true);
         } else if (row !== undefined) {
             const current = { ...state, scroll: select(dialog,'.am-items').scrollTop };
-            history.replaceState({ ...history.state, mediaView: current }, '');
+            history.replaceState({ ...mediaState(), mediaView: current }, '');
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
@@ -801,9 +835,14 @@ function browse(root: HTMLElement, stories: Story[]) {
     field.disabled = false;
     directory.hidden = false;
     root.addEventListener('error', onImageError, true);
-    const save = () => history.replaceState({ ...history.state, mediaPage: {
-        section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
-    } }, '');
+    function save() {
+        const mediaPage = {
+            section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
+        };
+        const entry = window.navigation?.currentEntry;
+        if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState() as object, mediaPage } });
+        else history.replaceState({ ...history.state, mediaPage }, '');
+    }
     function publicationDate(s: Story) {
         return s.date ? `<time datetime="${escape(s.date)}">${dateLabel.format(new Date(s.date))}</time>` : '';
     }
@@ -949,7 +988,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         save();
     }
     function restore() {
-        const page = history.state?.mediaPage;
+        const page = mediaState()?.mediaPage;
         const direct = location.hash.startsWith('#story/');
         const target = direct ? page?.section || '' : location.hash;
         const saved = page?.section === target ? page : undefined;
@@ -1002,7 +1041,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (!via || history.state.mediaView) return;
         const link = selection.querySelector<HTMLAnchorElement>('a[href^="/athlete/"]');
         if (!link || link.pathname !== via.path) return;
-        history.replaceState({ ...history.state, storyVia: undefined }, '');
+        history.replaceState({ ...mediaState(), storyVia: undefined }, '');
         link.focus({ preventScroll: true, focusVisible: via.focusVisible });
     }
     restore();
@@ -1013,7 +1052,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         const profile = event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]');
         if (!profile) return;
         const storyVia = { path: profile.pathname, focusVisible: profile.matches(':focus-visible') };
-        history.replaceState({ ...history.state, storyVia }, '');
+        history.replaceState({ ...mediaState(), storyVia }, '');
         rememberProfile(profile);
     });
     root.addEventListener('click', e => {
@@ -1082,15 +1121,34 @@ function browse(root: HTMLElement, stories: Story[]) {
 
 const page = document.getElementById('athlete-media');
 if (page) {
-    const start = async () => {
-        const status = select(page, '#am-status');
+    const status = select(page, '#am-status');
+    let directory: Promise<Athlete[]> | undefined;
+    const start = async (retry = false) => {
+        if (status.querySelector('button:focus-visible')) {
+            status.tabIndex = -1;
+            status.addEventListener('blur', () => status.removeAttribute('tabindex'), { once: true });
+            status.focus({ preventScroll: true });
+        }
         status.textContent = 'Loading stories…';
         try {
-            browse(page, await loadStories(page.dataset, await api.getSharedAthletes()));
+            // If one request fails, the other can still be loading or already complete.
+            const [records, roster] = await Promise.all([
+                loadCatalog(page.dataset.catalog!, retry),
+                directory ??= api.getSharedAthletes(retry).catch(error => {
+                    directory = undefined;
+                    throw error;
+                })
+            ]);
+            // A failure rendering the combined results needs fresh data from both.
+            catalog = directory = undefined;
+            browse(page, creditStories(records, roster));
+            if (document.activeElement === status) select(page, '#am-directory').focus();
         } catch (error) {
             console.warn('Athlete media unavailable',error);
             status.innerHTML = 'Stories unavailable. <button type="button">Retry</button>';
-            select(status,'button').onclick = start;
+            const button = select(status, 'button');
+            button.onclick = () => start(true);
+            if (document.activeElement === status) button.focus();
         }
     };
     void start();

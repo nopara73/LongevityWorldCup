@@ -28,7 +28,8 @@ public sealed partial class SiteStatisticsService
     private static readonly DateTimeOffset AllTimeDashboardStartUtc = DateTimeOffset.UnixEpoch;
     private readonly SemaphoreSlim _dashboardGate = new(1, 1);
 
-    public Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query, CancellationToken ct = default)
+    public Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query,
+        CancellationToken ct = default, bool includeEvents = true)
         => ReadDashboardAsync(sqlite =>
         {
             var now = DateTimeOffset.UtcNow;
@@ -45,10 +46,10 @@ public sealed partial class SiteStatisticsService
 
             // Totals and events share the same snapshot and filters. Avoid
             // scanning an entire window again to construct an empty first page.
-            var events = trafficSummary.Totals.Events == 0
+            var events = !includeEvents || trafficSummary.Totals.Events == 0
                 ? DashboardEventPageResult.Empty
                 : ReadDashboardEvents(sqlite, from, now, query, limit);
-            var previousEvents = previousTotals.Events == 0
+            var previousEvents = !includeEvents || previousTotals.Events == 0
                 ? DashboardEventPageResult.Empty
                 : ReadDashboardEvents(sqlite, previousFrom, from, query, limit);
 
@@ -71,7 +72,8 @@ public sealed partial class SiteStatisticsService
                 PreviousEvents: previousEvents.Events,
                 EventsPage: events.Page,
                 PreviousEventsPage: previousEvents.Page,
-                AiReferrals: aiReferrals);
+                AiReferrals: aiReferrals,
+                CanViewEvents: includeEvents);
         }, ct);
 
     public Task<SiteStatisticsDashboardEventsPageResponse> GetDashboardEventsPageAsync(
@@ -692,7 +694,8 @@ public sealed record SiteStatisticsDashboardResponse(
     IReadOnlyList<SiteStatisticsDashboardEvent> PreviousEvents,
     SiteStatisticsDashboardEventPage EventsPage,
     SiteStatisticsDashboardEventPage PreviousEventsPage,
-    SiteStatisticsAiReport AiReferrals);
+    SiteStatisticsAiReport AiReferrals,
+    bool CanViewEvents = true);
 
 public sealed record SiteStatisticsDashboardEventsPageResponse(
     IReadOnlyList<SiteStatisticsDashboardEvent> Events,

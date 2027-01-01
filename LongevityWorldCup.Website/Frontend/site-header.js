@@ -328,7 +328,9 @@ window.addEventListener('resize', () => {
     if (!active?.closest('table, [role="table"], .am-card, .am-lead, .lmx-discussion-video') ||
         active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (document.activeElement === active) {
+        // Closing a phone keyboard can interrupt the scroll to a result.
+        // Finish revealing its score and rank along with the focused name.
+        if (document.activeElement === active && !window.LwcPointer?.refitResult?.(active)) {
             active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         }
     }));
@@ -1104,39 +1106,37 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         document.addEventListener('DOMContentLoaded', initializeSiteNavigation, { once: true });
         return;
     }
-    // Script-only controls stay in the shared asset, keeping page HTML small.
+    const headerActions = mainSiteHeader?.querySelector('.site-header-actions');
+    const stickyActions = stickySiteHeader?.querySelector('.site-sticky-actions');
+    if (!headerActions && !stickyActions) return;
+
+    // Build off the page. Only attach controls where the footer is available.
     const primary = document.createElement('button');
     primary.type = 'button';
     primary.className = 'site-menu-toggle';
-    primary.hidden = true;
     primary.setAttribute('aria-label', 'Menu');
     primary.setAttribute('aria-expanded', 'false');
     primary.setAttribute('aria-controls', 'site-menu');
     primary.setAttribute('aria-haspopup', 'dialog');
     primary.innerHTML = '<span class="site-menu-toggle-bars" aria-hidden="true"><span></span><span></span><span></span></span>';
-    document.querySelector('.site-header-actions')?.append(primary);
     const stickyToggle = primary.cloneNode(true);
     stickyToggle.classList.add('site-sticky-menu-toggle');
-    document.querySelector('.site-sticky-actions')?.append(stickyToggle);
-    const dialog = document.createElement('dialog');
-    dialog.id = 'site-menu';
-    dialog.className = 'site-menu';
-    dialog.hidden = true;
-    dialog.setAttribute('aria-label', 'Site menu');
-    dialog.innerHTML = `<div class="site-menu-backdrop" data-site-menu-close></div>
+    const toggles = [primary, stickyToggle];
+
+    const menu = document.createElement('dialog');
+    menu.id = 'site-menu';
+    menu.className = 'site-menu';
+    menu.hidden = true;
+    menu.setAttribute('aria-label', 'Site menu');
+    menu.innerHTML = `<div class="site-menu-backdrop" data-site-menu-close></div>
         <nav class="site-menu-panel" aria-label="Site" tabindex="-1">
         <div class="site-menu-toolbar"><span class="site-menu-grip" aria-hidden="true"></span><button type="button" class="site-menu-close" aria-label="Close menu" data-site-menu-close><span aria-hidden="true"></span></button></div>
         <div class="site-menu-body"></div></nav>`;
-    document.body.append(dialog);
-    const stickyHeader = document.getElementById('site-sticky-header');
-    const menu = document.getElementById('site-menu');
-    const panel = menu?.querySelector('.site-menu-panel');
-    const body = menu?.querySelector('.site-menu-body');
-    const toggles = Array.from(document.querySelectorAll('.site-menu-toggle'));
+    const panel = menu.querySelector('.site-menu-panel');
+    const body = menu.querySelector('.site-menu-body');
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const sheetQuery = matchMedia('(max-width: 640px)');
 
-    if (!menu || !panel || !body || !toggles.length) return;
     let builtFrom = null;
     function build() {
         const footer = document.querySelector('.footer');
@@ -1160,16 +1160,15 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         return true;
     }
     let navigationAvailable = null;
-    const initialize = () => {
+    function syncAvailability() {
         const footer = document.querySelector('.footer');
         const available = Boolean(footer && getComputedStyle(footer).display !== 'none');
         if (available === navigationAvailable) return;
         navigationAvailable = available;
         document.body.classList.toggle('has-site-menu', available);
-        toggles.forEach(toggle => { toggle.hidden = !available; });
         if (available) {
-            document.querySelector('.site-header-actions')?.append(primary);
-            stickyHeader?.querySelector('.site-sticky-actions')?.append(stickyToggle);
+            headerActions?.append(primary);
+            stickyActions?.append(stickyToggle);
             document.body.append(menu);
         } else {
             close(false, true);
@@ -1177,9 +1176,8 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
             menu.remove();
         }
         handleScroll(window.scrollY);
-    };
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
-    else initialize();
+    }
+    syncAvailability();
     // Only the play-flow route class changes footer availability. Dialog and
     // menu scroll locks must not force a page-wide style read before painting.
     let playFlowRoute = document.body.classList.contains('play-flow-route');
@@ -1187,7 +1185,7 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         const current = document.body.classList.contains('play-flow-route');
         if (current === playFlowRoute) return;
         playFlowRoute = current;
-        initialize();
+        syncAvailability();
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     let opener = null;
