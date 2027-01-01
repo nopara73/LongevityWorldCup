@@ -3978,7 +3978,7 @@ function syncSelectionReturn(choices, motion) {
 // or moves on, it gives its space back and the arrow waits beside the count.
 // After Clear all, keep the arrow under the finger. The page scrolls by the
 // space the chips and the heading gave back; what it cannot absorb at the
-// top, the seat keeps, up to the chips' own place.
+// top, the seat keeps until it folds.
 function settleSelectionSeat(kept) {
     const seat = getRuntimeElementById('leaderboardSelectionSeat'), arrow = seat?.firstElementChild;
     if (!arrow || seat.hidden || !kept.place) return;
@@ -3986,8 +3986,8 @@ function settleSelectionSeat(kept) {
         const rect = arrow.getBoundingClientRect();
         const short = kept.place.y - (rect.top + rect.bottom) / 2;
         const height = parseFloat(seat.style.getPropertyValue('--seat-height'));
-        if (short > 1 && seat.classList.contains('is-held') && height < kept.place.height)
-            seat.style.setProperty('--seat-height', `${Math.min(kept.place.height, height + short)}px`);
+        if (short > 1 && seat.classList.contains('is-held'))
+            seat.style.setProperty('--seat-height', `${Math.min(kept.place.height + 96, height + short)}px`);
     });
     kept.scrolled = scrollY;
 }
