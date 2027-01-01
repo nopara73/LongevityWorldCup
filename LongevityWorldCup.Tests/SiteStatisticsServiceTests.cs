@@ -453,6 +453,7 @@ public sealed class SiteStatisticsServiceTests
             component = "calculator", outcome = "started"
         };
         var application = calculator with { eventName = "application_started", flow = "application", route = "/apply", component = "application" };
+        var touched = calculator with { eventName = "calculator_field_touched", step = "glucose", outcome = "touched" };
         // A scripted request can copy every field of an otherwise valid browser beacon.
         foreach (var agent in new[] { "curl/8.12.0", "Wget/1.21", "python-requests/2.32", "Go-http-client/1.1" })
         {
@@ -463,6 +464,14 @@ public sealed class SiteStatisticsServiceTests
         }
         foreach (var invalid in new[]
         {
+            touched with { route = "/", outcome = "ok", step = "field", metadata = new { canary = true } },
+            touched with { route = "/" }, touched with { flow = "bortz" }, touched with { outcome = "ok" },
+            touched with { step = null }, touched with { metadata = new { completionSource = "initial" } },
+            touched with { durationMs = null }, touched with { errorCode = "error" },
+            touched with { eventName = "calculator_field_completed", outcome = "completed", metadata = new { completionSource = "invented" } },
+            view with { eventName = "league_viewed", metadata = new { league = "crowd", extra = "unexpected" } },
+            view with { eventName = "league_viewed", metadata = new { league = new { nested = true } } },
+            view with { eventName = "application_review_context_missing", metadata = new { paymentState = "failed" } },
             calculator with { component = "pheno", step = "result", outcome = "seen", metadata = new { probe = true } },
             calculator with { metadata = new { extra = true } }, calculator with { flow = "bortz" },
             calculator with { route = "/apply" }, calculator with { step = "result" },
@@ -483,10 +492,9 @@ public sealed class SiteStatisticsServiceTests
         })
             await Post(invalid);
 
-        var error = new
+        var error = view with
         {
-            eventName = "client_error_observed", sessionId = "browser", flow = "bortz", component = "client",
-            outcome = "failed", errorCode = "TypeError", step = (string?)null, metadata = (object?)null
+            eventName = "client_error_observed", flow = "bortz", component = "client", outcome = "failed", errorCode = "TypeError"
         };
         foreach (var invalid in new[]
         {
@@ -515,7 +523,9 @@ public sealed class SiteStatisticsServiceTests
         ];
         await Post(view);
         foreach (var (name, flow) in accepted)
-            await Post(new { eventName = name, sessionId = "browser", flow });
+            await Post(name == "calculator_result_generated"
+                ? calculator with { eventName = name, outcome = "succeeded", metadata = new { ageReductionBucket = "0_to_5" } }
+                : view with { eventName = name, flow = flow ?? "site" });
         foreach (var code in new[] { "TypeError", "error" })
             await Post(error with { errorCode = code });
         var context = new DefaultHttpContext();
@@ -535,9 +545,13 @@ public sealed class SiteStatisticsServiceTests
 
         await Post(calculator with { route = "/pheno-age?update=1" });
         await Post(calculator with { flow = "bortz", route = "/onboarding/bortz-age.html" });
+        await Post(touched);
+        await Post(touched with { eventName = "calculator_field_completed", outcome = "completed", metadata = new { completionSource = "initial" } });
         await Post(application with { route = "/onboarding/convergence.html" });
         var starts = (await statistics.GetDashboardAsync(new())).Events;
         Assert.Equal(2, starts.Count(e => e.EventName == "calculator_used"));
+        Assert.Equal("glucose", Assert.Single(starts, e => e.EventName == "calculator_field_touched").Step);
+        Assert.Equal("initial", Assert.Single(starts, e => e.EventName == "calculator_field_completed").Metadata["completionSource"]);
         Assert.Single(starts, e => e.EventName == "application_started");
 
         var board = factory.Services.GetRequiredService<AthleteDataService>().GetPublicLeaderboard();
@@ -597,24 +611,22 @@ public sealed class SiteStatisticsServiceTests
         await using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateOperatorClient();
 
-        var response = await client.PostAsync(
-            "/api/site-statistics/event",
-            JsonContent.Create(new SiteStatisticsEventRequest
+        // Exercise redaction of older records with fields the public endpoint now rejects.
+        var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
+        await statistics.RecordClientEventAsync(new SiteStatisticsEventRequest
+        {
+            EventName = "application_review_context_missing",
+            SessionId = "browser-session",
+            Flow = "application",
+            Route = "/review?invoiceId=secret-invoice&token=secret-token",
+            Component = "application_review",
+            Outcome = "missing",
+            Metadata = new Dictionary<string, JsonElement>
             {
-                EventName = "application_review_context_missing",
-                SessionId = "browser-session",
-                Flow = "application",
-                Route = "/review?invoiceId=secret-invoice&token=secret-token",
-                Component = "application_review",
-                Outcome = "missing",
-                Metadata = new Dictionary<string, JsonElement>
-                {
-                    ["accountEmail"] = JsonSerializer.SerializeToElement("applicant@example.test"),
-                    ["paymentState"] = JsonSerializer.SerializeToElement("failed")
-                }
-            }));
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+                ["accountEmail"] = JsonSerializer.SerializeToElement("applicant@example.test"),
+                ["paymentState"] = JsonSerializer.SerializeToElement("failed")
+            }
+        }, new DefaultHttpContext());
 
         var dashboard = await client.GetFromJsonAsync<SiteStatisticsDashboardResponse>("/api/site-statistics/dashboard?range=30d");
         Assert.NotNull(dashboard);

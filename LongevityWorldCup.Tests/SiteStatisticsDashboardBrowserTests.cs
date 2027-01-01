@@ -358,7 +358,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_LinkTracksTheCurrentSampleAndOutcomeInsteadOfThePreviousFunnelStep()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
-        await PostEventAsync(client, "calculator_started", "pheno", "start-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_started", "pheno", "start-session", "/pheno-age", "calculator", "submitted");
         await PostEventAsync(client, "calculator_result_generated", "pheno", "result-session", "/pheno-age", "calculator", "succeeded");
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
@@ -432,8 +432,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
         await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed", durationMs: 0);
-        await PostEventAsync(client, "onboarding_page_viewed", "pheno", "calculator-session", "/pheno-age", "calculator", "viewed");
-        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started", durationMs: 820);
+        // A day-old tab sends elapsed time but the service stores no duration. Exclude it from both medians.
+        await PostEventAsync(client, "onboarding_page_viewed", "pheno", "calculator-session", "/pheno-age", "calculator", "viewed", durationMs: 86_400_000);
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "submitted", durationMs: 820);
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -470,7 +471,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_OnlyOnboardingUsesItsRememberedCalculatorForTheDrilldown()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
-        await PostEventAsync(client, "calculator_validation_failed", "pheno", "pheno-session", "/pheno-age", "calculator", "failed", step: "glucose");
+        await PostEventAsync(client, "calculator_validation_failed", "pheno", "pheno-session", "/pheno-age", "calculator", "failed", errorCode: "browser_validation", step: "glucose");
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -498,7 +499,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_SwitchingDiagnosticsLeavesThePreviousSessionBehind()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
-        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "submitted");
         await App.Services.GetRequiredService<SiteStatisticsService>().RecordServerEventAsync(
             "challenge_signup_succeeded", sessionId: "other-session", flow: "challenge",
             route: "/longevitymaxxing", component: "signup", outcome: "succeeded");
@@ -527,7 +528,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
         await PostEventAsync(client, "onboarding_page_viewed", "pheno", "first-session", "/pheno-age", "calculator", "viewed");
         await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "other-session", "/join", "join_game", "viewed");
-        await PostEventAsync(client, "calculator_started", "pheno", "first-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_started", "pheno", "first-session", "/pheno-age", "calculator", "submitted");
         await PostEventAsync(client, "client_error_observed", "site", "other-session", "/join", "client", "failed", errorCode: "TypeError");
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
@@ -967,21 +968,10 @@ public sealed class SiteStatisticsDashboardBrowserTests(
             {
                 ["track"] = JsonSerializer.SerializeToElement("amateur")
             });
-        await PostEventAsync(client, "calculator_started", "pheno", "raw-browser-session", "/pheno-age", "calculator", "started");
-        await PostEventAsync(client, "calculator_field_completed", "pheno", "raw-browser-session", "/pheno-age", "calculator", "completed",
-            new Dictionary<string, JsonElement>
-            {
-                ["fieldKey"] = JsonSerializer.SerializeToElement("albumin"),
-                ["requiredCompleted"] = JsonSerializer.SerializeToElement(4),
-                ["entryMode"] = JsonSerializer.SerializeToElement("prefilled"),
-                ["completionSource"] = JsonSerializer.SerializeToElement("initial")
-            });
-        await PostEventAsync(client, "calculator_result_generated", "pheno", "raw-browser-session", "/pheno-age", "calculator", "succeeded",
-            new Dictionary<string, JsonElement>
-            {
-                ["clock"] = JsonSerializer.SerializeToElement("pheno"),
-                ["resultBucket"] = JsonSerializer.SerializeToElement("30_39")
-            });
+        await PostEventAsync(client, "calculator_started", "pheno", "raw-browser-session", "/pheno-age", "calculator", "submitted");
+        await PostEventAsync(client, "calculator_field_completed", "pheno", "raw-browser-session", "/pheno-age?Year=present", "calculator", "completed",
+            new Dictionary<string, JsonElement> { ["completionSource"] = JsonSerializer.SerializeToElement("initial") }, step: "albumin");
+        await PostEventAsync(client, "calculator_result_generated", "pheno", "raw-browser-session", "/pheno-age", "calculator", "succeeded");
         await PostEventAsync(client, "proof_flow_opened", "application", "raw-browser-session", "/onboarding/convergence.html", "proof", "opened");
         await PostEventAsync(client, "application_stage_reached", "application", "raw-browser-session", "/apply", "application", "reached", step: "identity");
         await PostEventAsync(client, "application_stage_reached", "application", "raw-browser-session", "/apply", "application", "reached", step: "motivation");
@@ -989,7 +979,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         {
             await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", session, "/join", "join_game", "viewed");
             await PostEventAsync(client, "onboarding_clock_selected", "pheno", session, "/join", "join_game", "selected");
-            await PostEventAsync(client, "calculator_started", "pheno", session, "/pheno-age", "calculator", "started");
+            await PostEventAsync(client, "calculator_started", "pheno", session, "/pheno-age", "calculator", "submitted");
             await PostEventAsync(client, "calculator_result_generated", "pheno", session, "/pheno-age", "calculator", "succeeded");
         }
         await PostEventAsync(client, "challenge_page_viewed", "challenge", "challenge-session", "/longevitymaxxing", "challenge", "viewed");
@@ -1037,6 +1027,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         string? step = null,
         long? durationMs = null)
     {
+        if (eventName == "calculator_result_generated")
+            metadata ??= new Dictionary<string, JsonElement> { ["ageReductionBucket"] = JsonSerializer.SerializeToElement("0_to_5") };
+
         using var response = await client.PostAsync(
             "/api/site-statistics/event",
             JsonContent.Create(new SiteStatisticsEventRequest
@@ -1049,9 +1042,11 @@ public sealed class SiteStatisticsDashboardBrowserTests(
                 Step = step,
                 Outcome = outcome,
                 ErrorCode = errorCode,
-                DurationMs = durationMs,
+                DurationMs = durationMs ?? 0,
                 DeviceClass = "desktop",
-                BrowserFamily = "Chromium",
+                BrowserFamily = "Chrome",
+                LandingRoute = "/",
+                FirstSource = "direct",
                 Source = "direct",
                 Metadata = metadata ?? new Dictionary<string, JsonElement>()
             }));
