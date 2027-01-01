@@ -100,6 +100,46 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
     }
 
     [Fact]
+    public async Task OrderingBeforeTheLeaderboardScript_KeepsBothChoicesAndTheOpenPicker()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce, HasTouch = true
+        });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/leaderboard-page.js*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        var primary = page.Locator("#leaderboardOrderPrimary");
+        var secondary = page.Locator("#leaderboardOrderSecondary");
+        var headings = page.Locator("#leaderboardColumns th.leaderboard-order-column");
+        try
+        {
+            await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
+            await page.Locator("#leaderboardOrderToggle").TapAsync();
+            await primary.SelectOptionAsync("glucose");
+            await secondary.FocusAsync();
+            await secondary.SelectOptionAsync("hba1c");
+            foreach (var selector in new[] { "#viewAllAthletesBtn", "#homeStandings" })
+                await Assertions.Expect(page.Locator(selector)).ToHaveAttributeAsync("href", "/leaderboard?sort=glucose&then=hba1c");
+
+            // The published scores still belong to their original headings.
+            await Assertions.Expect(headings).ToHaveCountAsync(0);
+        }
+        finally { release.TrySetResult(); }
+
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(primary).ToHaveValueAsync("glucose");
+        await Assertions.Expect(secondary).ToHaveValueAsync("hba1c");
+        await Assertions.Expect(secondary).ToBeFocusedAsync();
+        await Assertions.Expect(headings).ToHaveCountAsync(2);
+        await Assertions.Expect(headings.Last).ToHaveAttributeAsync("data-order-key", "hba1c");
+    }
+
+    [Fact]
     public async Task SearchingWhileTheDirectoryLoads_PreservesTheFlagAndItsStandings()
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -135,6 +175,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'markus'");
             Assert.Equal("/flag/sweden", new Uri(page.Url).AbsolutePath);
             Assert.Equal(standingCount, await rows.CountAsync());
+            await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("Updating…");
         }
         finally
         {
@@ -143,6 +184,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(search).ToHaveValueAsync("markus ");
+        await Assertions.Expect(page.Locator("#leaderboardResultCount")).Not.ToHaveTextAsync("Updating…");
         await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("input[name='flag'][value='Sweden']")).ToBeCheckedAsync();
         await Assertions.Expect(rows).ToHaveCountAsync(1);

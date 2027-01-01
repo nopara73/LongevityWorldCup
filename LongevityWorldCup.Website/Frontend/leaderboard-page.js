@@ -1918,6 +1918,13 @@ function hasServerRenderedLeaderboardRows(tableBody) {
         tableBody.getAttribute('data-server-rendered') === 'true';
 }
 
+function showPendingLeaderboardCount() {
+    const count = getRuntimeElementById('leaderboardResultCount');
+    if (!count) return;
+    const failed = getRuntimeElementById('leaderboardStatus')?.getAttribute('role') === 'alert';
+    updateLeaderboardText(count, failed ? 'Update failed' : 'Updating…');
+}
+
 function setLeaderboardStatus(message, isError = false, recovery = null) {
     const role = isError ? 'alert' : 'status';
     if (recovery) {
@@ -1929,6 +1936,7 @@ function setLeaderboardStatus(message, isError = false, recovery = null) {
     if (!status) return;
     status.setAttribute('role', role);
     status.textContent = message;
+    if (pendingLeaderboardEdits && !athleteResultsReady) showPendingLeaderboardCount();
     if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
@@ -3707,7 +3715,7 @@ function closeModal(options) {
 
 function debounceFilterAthletes(trusted) {
     toggleClearIcon();
-    if (!athleteResultsReady && !renderedLeaderboardSelection) performFilter();
+    if (!athleteResultsReady && !renderedLeaderboardSelection) performFilter({ searchOnly: true });
     else debouncedFilter(trusted);
 }
 
@@ -3846,9 +3854,13 @@ function updateViewAllAthletesButton(state, count, updateSummary = true, allowMo
     const hasResults = Number.isFinite(count) && count > 0;
     const totalCount = Array.isArray(athleteResults) && athleteResults.length > 0 ? athleteResults.length : count;
     const filtered = hasActiveLeaderboardState(state) && hasResults;
-    const label = filtered ? 'View this leaderboard' : 'View all athletes';
     const displayCount = hasResults ? count : totalCount;
     button.dataset.useDefaultLeaderboardUrl = hasResults ? 'false' : 'true';
+    setViewAllLabel(button, filtered, displayCount);
+}
+
+function setViewAllLabel(button, filtered, displayCount) {
+    const label = filtered ? 'View this leaderboard' : 'View all athletes';
     const action = Number.isFinite(displayCount) ? `${label} (${displayCount})` : label;
     const description = filtered ? action : `${action} on the leaderboard`;
     updateLeaderboardText(button, action.toUpperCase());
@@ -4161,6 +4173,16 @@ function getLeagueTrackLabel(track) {
 }
 
 window.getFullLeaderboardUrlWithCurrentState = function () {
+    if (!athleteResultsReady && !renderedLeaderboardSelection) {
+        // Before the cohort checkboxes exist, the address still has the
+        // complete selection. Forward the same fields as StandingsQuery.
+        const params = new URLSearchParams(location.search);
+        for (const key of [...params.keys()]) {
+            if (!['view', 'group', 'filters', 'search', 'sort', 'dir', 'then', 'thenDir', 'source', 'redact', 'redacted'].includes(key)) params.delete(key);
+        }
+        const hash = /^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) ? location.hash : '';
+        return (params.size ? '/leaderboard?' + params : '/leaderboard') + hash;
+    }
     const button = getViewAllAthletesButton();
     if (button?.dataset.useDefaultLeaderboardUrl === 'true') {
         return buildLeaderboardNavigationUrl({ divisions: [], flags: [], generations: [], exclusiveLeagues: [], leagueTracks: [], view: 'ultimate' }, '');
@@ -4885,6 +4907,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const searchInput = getRuntimeElementById('athleteSearch');
     if (!athleteResultsReady && !renderedLeaderboardSelection) {
         if (resetSearch) searchInput.value = '';
+        if (!searchOnly) window.LwcLeaderboardOrder.syncControls();
         // The visible clock, group, and search controls are already usable. The
         // cohort checkboxes only exist after the directory arrives, so their
         // original route must survive an early edit (and a retry or reload).
@@ -4907,7 +4930,15 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             else url.searchParams.delete('search');
             history.replaceState(history.state || {}, '', url);
             pendingLeaderboardEdits = true;
+            showPendingLeaderboardCount();
+            const button = getViewAllAthletesButton();
+            if (button) {
+                // The published counts belong to the selection we just left.
+                setViewAllLabel(button, true);
+                document.getElementById('homeStandingsCount')?.replaceChildren();
+            }
         }
+        if (updateUrl || orderingOnly) updateFullLeaderboardLink();
         return;
     }
     // Sorting a phone search returns to the regular row group. Reapply its
@@ -5003,11 +5034,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     };
 
     const metricHeader = getRuntimeElementById('leaderboardMetricHeader');
-    const metricLabel = currentLeaderboardView === 'improvement'
-        ? 'Improvement'
-        : currentLeaderboardView === 'bortz-improvement'
-            ? 'Bortz improvement'
-            : 'Age reduction';
+    const metricLabel = window.LwcLeaderboardOrder.metricLabelFor(currentLeaderboardView);
     if (metricHeader && metricHeader.textContent !== metricLabel) {
         metricHeader.textContent = metricLabel;
     }
@@ -9794,7 +9821,17 @@ function reconcileRestoredLeaderboard(event) {
     window.clearTimeout(leaderboardHistoryRestoreTimer);
     leaderboardHistoryRestoreTimer = window.setTimeout(() => {
         window.LwcLeaderboardOrder.restore();
-        if (!athleteResultsReady) return;
+        if (!athleteResultsReady) {
+            // Native form restoration can retain a later search on the
+            // earlier sort entry. Restore the fields that are already live.
+            if (filterUrlKey !== null && (event.type !== 'pageshow' || event.persisted || url.hash)) {
+                applyLeaderboardUrlControls(url);
+                refreshRankingIndicator?.();
+                updateFullLeaderboardLink();
+            }
+            window.LwcLeaderboardOrder.syncControls();
+            return;
+        }
         // Reconcile after native form restoration. A profile or rank-only
         // traversal keeps the existing controls and their focus.
         if (restoreFilters) {

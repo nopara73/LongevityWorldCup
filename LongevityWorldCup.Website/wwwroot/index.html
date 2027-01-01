@@ -113,6 +113,8 @@ if (matchMedia('(any-pointer: coarse)').matches) {
 (() => {
     const main = document.currentScript.closest('main');
     const saved = history.state?.lwcHomepageVisitLayout;
+    // Clearing a shared search or sort can leave a plain "/" address.
+    // On Back, counting it as a new visit would also erase the saved focus.
     const back = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
     let layout = 'default';
     if (back && (saved === 'default' || saved === 'repeat')) {
@@ -120,7 +122,7 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         document.body.classList.add('home-page');
         document.querySelector('header[role="banner"] .tagline')?.remove();
         layout = saved;
-    } else if (document.body.classList.contains('home-page') && ['/', '/index.html'].includes(location.pathname.toLowerCase())) {
+    } else if (!back && document.body.classList.contains('home-page') && ['/', '/index.html'].includes(location.pathname.toLowerCase())) {
         try {
             const key = 'lwcHomepageVisitCount:v1';
             const previous = parseInt(localStorage.getItem(key), 10);
