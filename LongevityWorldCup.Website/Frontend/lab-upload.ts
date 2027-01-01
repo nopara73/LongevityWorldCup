@@ -41,6 +41,7 @@
     const camera = dialog.querySelector<HTMLInputElement>('#lab-camera')!;
     const add = dialog.querySelector<HTMLButtonElement>('.lab-add')!;
     const reports: { name: string; pages: string[]; row: HTMLLIElement }[] = [];
+    const pendingFiles: File[] = [];
     let preparing = false, sending = false;
     const pages = () => reports.flatMap(report => report.pages);
 
@@ -76,6 +77,7 @@
         }
         row.querySelector('span')!.textContent = problem ? name + ' · ' + problem : name;
         const remove = row.querySelector('button')!;
+        remove.disabled = preparing;
         remove.setAttribute('aria-label', 'Remove ' + name);
         remove.onclick = () => {
             reports.splice(reports.indexOf(report), 1);
@@ -88,14 +90,18 @@
     }
 
     async function prepare(files: File[]) {
-        if (!files.length || preparing || sending) return;
+        if (!files.length || sending) return;
+        // Drops and pastes can arrive during a read. Keep one ordered batch
+        // so page limits, duplicate checks and Submit see every selection.
+        pendingFiles.push(...files);
+        if (preparing) return;
         preparing = true;
         update();
         error.textContent = '';
         const failed: string[] = [];
         try {
             const helpers: typeof import('./proof-helpers.js') = await import(helpersUrl);
-            for (const file of files) {
+            for (const file of pendingFiles) {
                 const name = file.name || 'Photo';
                 status.textContent = 'Preparing ' + name;
                 try {
@@ -117,8 +123,9 @@
                 }
             }
         } catch {
-            for (const file of files) append(file.name || 'Photo', [], 'Could not load the file reader. Try again.');
+            for (const file of pendingFiles) append(file.name || 'Photo', [], 'Could not load the file reader. Try again.');
         } finally {
+            pendingFiles.length = 0;
             status.textContent = '';
             error.textContent = failed.join(' ');
             preparing = false;
@@ -147,7 +154,7 @@
     }
     dialog.ondragover = event => {
         event.preventDefault();
-        if (!preparing && !sending) dialog.classList.add('dropping');
+        if (!sending) dialog.classList.add('dropping');
     };
     dialog.ondragleave = event => {
         if (!dialog.contains(event.relatedTarget as Node | null)) dialog.classList.remove('dropping');

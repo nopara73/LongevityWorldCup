@@ -91,12 +91,21 @@ public sealed class ApplyJourneyBrowserTests(
         await FillBioageStepOneAsync(page, "2026-09-01");
         await page.Locator("#wbc").FillAsync("6.5");
         await page.Locator("#uploadLabs").ClickAsync();
-        var files = ProofReviewWorkspaceBrowserTests.CreatePages(2);
-        await page.Locator("#lab-files").SetInputFilesAsync(files);
+        var files = ProofReviewWorkspaceBrowserTests.CreatePages(3);
+        // Paste one more page while the selected reports are still being read.
+        await page.Locator("#lab-files").EvaluateAsync("""
+            (input, bytes) => {
+                const data = new DataTransfer();
+                data.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'extra.png', { type: 'image/png' }));
+                input.addEventListener('change', () => input.dispatchEvent(
+                    new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })), { once: true });
+            }
+            """, Convert.ToBase64String(files[2].Buffer));
+        await page.Locator("#lab-files").SetInputFilesAsync(files[..2]);
         await page.Locator("#lab-email").FillAsync(email);
         var intake = await page.RunAndWaitForRequestAsync(() => page.Locator(".lab-submit").ClickAsync(), "**/api/labs/submit");
         using var upload = JsonDocument.Parse(intake.PostData!);
-        Assert.Equal(2, upload.RootElement.GetProperty("proofPics").GetArrayLength());
+        Assert.Equal(3, upload.RootElement.GetProperty("proofPics").GetArrayLength());
         Assert.Equal("2026-09-01", upload.RootElement.GetProperty("drawDate").GetString());
         Assert.Equal(email, upload.RootElement.GetProperty("accountEmail").GetString());
 
