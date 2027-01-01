@@ -191,6 +191,9 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         Assert.True(await page.Locator("#closeAthleteDetailsModal").EvaluateAsync<bool>(
             "element => element === document.activeElement"));
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
+        // The answer shakes its head on its pin as it lands, outside the paused clock. Measure it at rest.
+        await page.WaitForFunctionAsync(
+            "() => document.getElementById('gmaRealBubble').getAnimations().every(animation => animation.playState === 'finished')");
         var settledBubbleThumbDelta = await page.EvaluateAsync<double>(
             """
             () => {

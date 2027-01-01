@@ -806,7 +806,7 @@ public sealed class GuessMyAgeBrowserTests(
             real => {
                 const answer = real.getBoundingClientRect();
                 const submitted = document.getElementById('gmaBubble').getBoundingClientRect();
-                return submitted.left >= answer.right || submitted.right <= answer.left;
+                return submitted.top >= answer.bottom;
             }
             """));
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
@@ -820,7 +820,7 @@ public sealed class GuessMyAgeBrowserTests(
                 const range = document.getElementById('gmaRange').getBoundingClientRect();
                 const submittedGuess = document.getElementById('gmaBubble').getBoundingClientRect();
                 const status = getComputedStyle(document.getElementById('gmaStatus'));
-                return submittedGuess.bottom <= range.top + 2
+                return submittedGuess.top >= range.bottom - 2
                     && status.position === 'absolute'
                     && status.width === '1px';
             }
@@ -841,6 +841,8 @@ public sealed class GuessMyAgeBrowserTests(
             """
             () => {
                 const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                // The ruler slides into place as the answer lands. Measure where it ends.
+                document.querySelector('.gma-slider-wrap').getAnimations().forEach(animation => animation.finish());
                 const slider = rect('.gma-slider-wrap');
                 const payoffElement = document.getElementById('gmaPayoffRegion');
                 const payoff = payoffElement.getBoundingClientRect();
@@ -856,9 +858,8 @@ public sealed class GuessMyAgeBrowserTests(
                     card.bottom,
                     window.innerHeight,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth,
-                    card.bottom - slider.bottom - oldActions.height - sliderMargin
-                        - parseFloat(cardStyle.paddingBottom) - parseFloat(cardStyle.borderBottomWidth),
-                    oldActions.top - slider.bottom - sliderMargin
+                    card.bottom - slider.bottom - sliderMargin
+                        - parseFloat(cardStyle.paddingBottom) - parseFloat(cardStyle.borderBottomWidth)
                 ];
             }
             """;
@@ -866,23 +867,21 @@ public sealed class GuessMyAgeBrowserTests(
         var phoneResultLayout = await page.EvaluateAsync<double[]>(compactResultLayoutScript);
         Assert.InRange(phoneResultLayout[0], 0, 0.5);
         Assert.Equal(0, phoneResultLayout[1]);
-        Assert.True(phoneResultLayout[2] >= 44);
+        Assert.Equal(0, phoneResultLayout[2]);
         Assert.True(phoneResultLayout[3] <= phoneResultLayout[4] + 1);
         Assert.InRange(phoneResultLayout[5], -0.5, 0.5);
-        // The only gap is the reserved action row, slider margin and card padding.
-        Assert.InRange(phoneResultLayout[6], -1, 1);
-        Assert.InRange(phoneResultLayout[7], -1, 1);
+        // The miss keeps the action row. Only it, the slider margin and the card padding remain.
+        Assert.InRange(phoneResultLayout[6], 30, 57);
 
         await page.SetViewportSizeAsync(1280, 720);
         await page.Clock.RunForAsync(50);
         var compactDesktopResultLayout = await page.EvaluateAsync<double[]>(compactResultLayoutScript);
         Assert.InRange(compactDesktopResultLayout[0], 0, 0.5);
         Assert.Equal(0, compactDesktopResultLayout[1]);
-        Assert.True(compactDesktopResultLayout[2] >= 44);
+        Assert.Equal(0, compactDesktopResultLayout[2]);
         Assert.True(compactDesktopResultLayout[3] <= compactDesktopResultLayout[4] + 1);
         Assert.InRange(compactDesktopResultLayout[5], -0.5, 0.5);
-        Assert.InRange(compactDesktopResultLayout[6], -1, 1);
-        Assert.InRange(compactDesktopResultLayout[7], -1, 1);
+        Assert.InRange(compactDesktopResultLayout[6], 30, 57);
 
         await page.SetViewportSizeAsync(390, 844);
         await page.Clock.RunForAsync(50);
