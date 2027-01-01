@@ -453,6 +453,14 @@ public sealed class SiteStatisticsServiceTests
             component = "calculator", outcome = "started"
         };
         var application = calculator with { eventName = "application_started", flow = "application", route = "/apply", component = "application" };
+        // A scripted request can copy every field of an otherwise valid browser beacon.
+        foreach (var agent in new[] { "curl/8.12.0", "Wget/1.21", "python-requests/2.32", "Go-http-client/1.1" })
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(agent);
+            await Post(view with { sessionId = "script", browserFamily = "Chrome", durationMs = 321 });
+            await Post(calculator with { sessionId = "script" });
+            client.DefaultRequestHeaders.UserAgent.Clear();
+        }
         foreach (var invalid in new[]
         {
             calculator with { component = "pheno", step = "result", outcome = "seen", metadata = new { probe = true } },

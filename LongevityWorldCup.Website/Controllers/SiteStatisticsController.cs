@@ -19,7 +19,8 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
     public async Task<IActionResult> RecordEvent([FromBody] SiteStatisticsEventRequest? request, CancellationToken ct)
     {
         // Check the raw beacon before it can create a session or affect first-touch attribution.
-        if (request is null || !SiteStatisticsService.IsBrowserSource(request.Source) ||
+        if (request is null || IsDirectScript(Request.Headers) ||
+            !SiteStatisticsService.IsBrowserSource(request.Source) ||
             !SiteStatisticsService.IsBrowserSource(request.FirstSource) ||
             (request.EventName is "site_page_viewed" or "calculator_used" or "application_started" &&
              !MatchesPageViewOrStart(request)) ||
@@ -29,6 +30,17 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
 
         await _statistics.RecordClientEventAsync(request, HttpContext, ct).ConfigureAwait(false);
         return NoContent();
+    }
+
+    // Browser-only telemetry. A missing referrer alone is normal for privacy-conscious browsers.
+    private static bool IsDirectScript(IHeaderDictionary headers)
+    {
+        if (headers.Referer.Count != 0) return false;
+        var agent = headers.UserAgent.ToString();
+        return agent.StartsWith("curl/", StringComparison.OrdinalIgnoreCase) ||
+               agent.StartsWith("Wget/", StringComparison.OrdinalIgnoreCase) ||
+               agent.StartsWith("python-requests/", StringComparison.OrdinalIgnoreCase) ||
+               agent.StartsWith("Go-http-client/", StringComparison.OrdinalIgnoreCase);
     }
 
     // These beacons include first touch and elapsed time but no custom fields. Validate starts
