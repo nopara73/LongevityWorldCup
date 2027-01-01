@@ -17,7 +17,7 @@ public static class LeaderboardHtmlRenderer
 
     // Use the same keys as updateLeaderboardSelectionSummary so loading the
     // interactive board can enable the existing controls without moving rows.
-    public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
+    internal static void ApplySelectionChips(HtmlTemplateFields fields, PublicLeaderboardSelection selection, string search)
     {
         var chips = new StringBuilder();
         void AddChip(string key, string label)
@@ -37,14 +37,14 @@ public static class LeaderboardHtmlRenderer
             AddChip($"{group}:{value}", group == "leagueTrack" && value == "Professional" ? "Pro" : value);
         var filterCount = selection.ActiveFilters.Count + (selection.ByFlag ? 1 : 0) + (viewLabel.Length > 0 ? 1 : 0);
         if (filterCount > 0)
-            html = html.Replace("class=\"sidebar-toggle\"",
-                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"", StringComparison.Ordinal);
+            fields.Replace("class=\"sidebar-toggle\"",
+                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"");
         if (!string.IsNullOrWhiteSpace(search)) AddChip("search", $"Search: {search.Trim()}");
-        if (chips.Length == 0) return html;
+        if (chips.Length == 0) return;
 
-        return PublicProfileHtmlRenderer.SetContent(html, "leaderboardSelectionChips", chips.ToString())
-            .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal)
-            .Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled", StringComparison.Ordinal);
+        fields.Set("leaderboardSelectionChips", chips.ToString());
+        fields.Show("leaderboardSelectionSummary");
+        fields.Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled");
     }
 
     public static string RenderPodium(LeaderboardSnapshot snapshot, IReadOnlySet<string> visibleSlugs, IReadOnlyList<PublicAthlete> athletes)

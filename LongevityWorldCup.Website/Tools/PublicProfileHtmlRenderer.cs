@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
@@ -7,7 +6,7 @@ using LongevityWorldCup.Website.Business;
 namespace LongevityWorldCup.Website.Tools;
 
 /// <summary>Fills the existing dialog; its client controller enhances these same elements.</summary>
-public static partial class PublicProfileHtmlRenderer
+public static class PublicProfileHtmlRenderer
 {
     private static readonly (string View, string Label)[] AlternateRankings =
     [
@@ -17,10 +16,12 @@ public static partial class PublicProfileHtmlRenderer
 
     public static string RenderLoading(string html, string slug)
     {
-        html = html.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"", StringComparison.Ordinal);
-        html = html.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content is-loading\" data-server-rendered-loading=\"true\" data-athlete-slug=\"{Encode(slug)}\">", StringComparison.Ordinal);
-        html = SetContent(html, "athleteName", "Loading...");
-        return SetContent(html, "stickyAthleteName", "Loading...");
+        var fields = new HtmlTemplateFields(html);
+        fields.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"");
+        fields.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content is-loading\" data-server-rendered-loading=\"true\" data-athlete-slug=\"{Encode(slug)}\">");
+        fields.Set("athleteName", "Loading...");
+        fields.Set("stickyAthleteName", "Loading...");
+        return fields.Apply();
     }
 
     internal static string RenderArchive(string html, PublicLeaderboardSnapshot field, JsonObject profile, DateTime today)
@@ -40,7 +41,7 @@ public static partial class PublicProfileHtmlRenderer
         html = RestoreInactiveContent(html);
         var row = athlete.Row;
         var stats = athlete.Stats;
-        var fields = new ProfileFields(html);
+        var fields = new HtmlTemplateFields(html);
         fields.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"");
         fields.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content\" data-server-rendered-profile=\"{Encode(row.RouteSlug)}\" data-athlete-slug=\"{Encode(row.RouteSlug)}\">");
         fields.Set("athleteName", Encode(row.DisplayName));
@@ -102,7 +103,7 @@ public static partial class PublicProfileHtmlRenderer
         return DeferHiddenContent(fields.Apply());
     }
 
-    private static void PopulateStandings(ProfileFields fields, PublicLeaderboardSnapshot snapshot,
+    private static void PopulateStandings(HtmlTemplateFields fields, PublicLeaderboardSnapshot snapshot,
         LeaderboardSnapshotRow row, ProfileRanks ranks)
     {
         if (BetterStanding(snapshot, row) is not { } best)
@@ -127,7 +128,7 @@ public static partial class PublicProfileHtmlRenderer
         fields.Set("athleteFlag", ranks.Flag is { } flag ? Standing(flag.Rank, FlagLink(flag.Route)) : "");
     }
 
-    private static void PopulateStats(ProfileFields fields, ProfileRanks? ranks, PublicAthlete athlete, int completedAge)
+    private static void PopulateStats(HtmlTemplateFields fields, ProfileRanks? ranks, PublicAthlete athlete, int completedAge)
     {
         var stats = athlete.Stats;
         fields.Set("chronologicalAge", completedAge.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -171,7 +172,7 @@ public static partial class PublicProfileHtmlRenderer
     }
 
     // The same scale the client draws: every lane runs from birth to the oldest age shown.
-    private static void PopulateAgeLanes(string html, ProfileFields fields, PhenoStatsCalculator.Result stats)
+    private static void PopulateAgeLanes(string html, HtmlTemplateFields fields, PhenoStatsCalculator.Result stats)
     {
         var ages = new List<double> { 1 };
         var board = "";
@@ -213,89 +214,6 @@ public static partial class PublicProfileHtmlRenderer
             match.Groups["content"].Value + "</template>" + match.Groups["closing"].Value,
         RegexOptions.Singleline);
 
-    public static string SetContent(string html, string id, string content)
-    {
-        var attribute = $"id=\"{id}\"";
-        var index = html.IndexOf(attribute, StringComparison.Ordinal);
-        if (index < 0) return html;
-
-        // Template IDs are unique. Start at the containing tag instead of matching every tag on the page.
-        if (index > 0 && char.IsWhiteSpace(html[index - 1]) &&
-            html.IndexOf(attribute, index + attribute.Length, StringComparison.Ordinal) < 0)
-        {
-            var afterPreviousTag = html.LastIndexOf('>', index) + 1;
-            var opening = html.IndexOf('<', afterPreviousTag, index - afterPreviousTag);
-            if (opening >= 0)
-            {
-                var match = TemplateElement().Match(html, opening);
-                var body = match.Groups["body"];
-                if (match.Success && index + attribute.Length <= body.Index)
-                    return string.Concat(html.AsSpan(0, body.Index), content, html.AsSpan(body.Index + body.Length));
-            }
-        }
-
-        return Regex.Replace(html,
-            $"(?<opening><(?<tag>[a-z][a-z0-9]*)\\b[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*>).*?(?<closing></\\k<tag>>)",
-            match => match.Groups["opening"].Value + content + match.Groups["closing"].Value, RegexOptions.Singleline);
-    }
-
-    [GeneratedRegex(@"\G<(?<tag>[a-z][a-z0-9]*)\b[^>]*>(?<body>.*?)</\k<tag>>", RegexOptions.Singleline)]
-    private static partial Regex TemplateElement();
-
-    // Fill the profile in document order. Each edit refers to the original
-    // template, so athlete text can never become a later replacement target.
-    private sealed class ProfileFields(string html)
-    {
-        private readonly List<(int Index, int Length, string Content)> _edits = [];
-        private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
-
-        public void Set(string id, string content) => _values[id] = content;
-        public void Show(string id) => _shown.Add(id);
-
-        public void Replace(string marker, string content)
-        {
-            var index = html.IndexOf(marker, StringComparison.Ordinal);
-            while (index >= 0)
-            {
-                _edits.Add((index, marker.Length, content));
-                index = html.IndexOf(marker, index + marker.Length, StringComparison.Ordinal);
-            }
-        }
-
-        public void Replace(Capture part, string content) => _edits.Add((part.Index, part.Length, content));
-
-        public string Apply()
-        {
-            foreach (Match attribute in TemplateId().Matches(html))
-            {
-                var id = attribute.Groups["id"].Value;
-                if (_shown.Contains(id) && attribute.Groups["hidden"] is { Success: true } hidden)
-                    Replace(hidden, "");
-
-                if (!_values.TryGetValue(id, out var content)) continue;
-                var opening = html.LastIndexOf('<', attribute.Index);
-                if (opening < 0) continue;
-                var body = TemplateElement().Match(html, opening).Groups["body"];
-                if (body.Success) Replace(body, content);
-            }
-
-            _edits.Sort(static (left, right) => left.Index.CompareTo(right.Index));
-            var result = new StringBuilder(html.Length);
-            var offset = 0;
-            foreach (var (index, length, content) in _edits)
-            {
-                if (index < offset) continue;
-                result.Append(html, offset, index - offset).Append(content);
-                offset = index + length;
-            }
-            return result.Append(html, offset, html.Length - offset).ToString();
-        }
-    }
-
-    [GeneratedRegex("""\sid="(?<id>[\w-]+)"(?:[^>]*?(?<hidden> hidden)(?=[\s>]))?""")]
-    private static partial Regex TemplateId();
-
     private static (string View, string Label, int Rank)? BetterStanding(PublicLeaderboardSnapshot snapshot, LeaderboardSnapshotRow row)
     {
         (string View, string Label, int Rank)? best = null;
@@ -322,7 +240,7 @@ public static partial class PublicProfileHtmlRenderer
         return 0;
     }
 
-    private static void PopulatePace(ProfileFields fields, string id, double? pace, int? rank)
+    private static void PopulatePace(HtmlTemplateFields fields, string id, double? pace, int? rank)
     {
         if (pace is not double value || !double.IsFinite(value)) return;
         fields.Show(id + "Container");
@@ -347,7 +265,7 @@ public static partial class PublicProfileHtmlRenderer
         return $"<span class=\"standing-rank\"{podium}>#{rank}</span> {label}";
     }
 
-    private static void PopulateLink(ProfileFields fields, string id, string? value)
+    private static void PopulateLink(HtmlTemplateFields fields, string id, string? value)
     {
         var candidate = value?.Trim() ?? "";
         if (!candidate.Contains("://", StringComparison.Ordinal)) candidate = "https://" + candidate;
