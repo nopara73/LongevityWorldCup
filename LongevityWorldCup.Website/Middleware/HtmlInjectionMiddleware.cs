@@ -742,7 +742,7 @@ namespace LongevityWorldCup.Website.Middleware
                 filters && pair.Key is ("view" or "filters" or "search" or "group") ||
                 ordering && pair.Key is ("sort" or "dir" or "then" or "thenDir")));
 
-        // Keep the header shortcut and both preview links usable before the directory loads.
+        // Keep both preview links usable before the directory loads.
         private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, HomeStandings home)
         {
             var fields = new HtmlTemplateFields(html);
@@ -761,8 +761,8 @@ namespace LongevityWorldCup.Website.Middleware
             if (selection.HasValue)
             {
                 var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
-                foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
-                    fields.Replace($"{link} href=\"/leaderboard\"", $"{link} href=\"{href}\"");
+                foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
+                    fields.Replace($"id=\"{id}\" href=\"/leaderboard\"", $"id=\"{id}\" href=\"{href}\"");
             }
             return fields.Apply();
         }

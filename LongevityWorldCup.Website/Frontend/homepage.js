@@ -116,10 +116,8 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
         if (position) window.scrollTo({ top: position.top, behavior: 'instant' });
         else target?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
         // Follow the original standings link as the results fill in.
-        if (standings && document.activeElement === document.body) {
-            const action = standings.id ? document.getElementById(standings.id)
-                : document.querySelector('header:not([aria-hidden="true"]) .home-standings-link, .site-sticky-header.visible .home-standings-link');
-            action?.focus({ preventScroll: true });
+        if (standings?.id && document.activeElement === document.body) {
+            document.getElementById(standings.id)?.focus({ preventScroll: true });
         }
         // Rotation can put the restored link outside the old viewport.
         const link = document.activeElement;

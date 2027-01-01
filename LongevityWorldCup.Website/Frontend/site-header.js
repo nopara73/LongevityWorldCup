@@ -498,17 +498,11 @@ function measureHeaderMotion(banner, bar, play) {
     const menu = mainSiteHeader.querySelector('.site-menu-toggle');
     const compactMenu = stickySiteHeader.querySelector('.site-menu-toggle');
     if (menu && !menu.hidden && compactMenu) fit(menu, menu.getBoundingClientRect(), compactMenu.getBoundingClientRect());
-    const fitAction = (control, compact, from, to, selector) => {
-        fit(control, from, to);
-        const label = control.querySelector(selector);
-        fit(label, label.getBoundingClientRect(), compact.querySelector(selector).getBoundingClientRect(),
-            from, to, to.width / from.width, to.height / from.height);
-    };
-    if (play) fitAction(joinGameBtn, scrolledJoinButton, play, targetPlay, 'strong');
-    const standings = mainSiteHeader.querySelector('.home-standings-link');
-    if (standings?.offsetWidth) {
-        const compact = stickySiteHeader.querySelector('.home-standings-link');
-        fitAction(standings, compact, standings.getBoundingClientRect(), compact.getBoundingClientRect(), 'svg');
+    if (play) {
+        fit(joinGameBtn, play, targetPlay);
+        const label = joinGameBtn.querySelector('strong');
+        fit(label, label.getBoundingClientRect(), scrolledJoinButton.querySelector('strong').getBoundingClientRect(),
+            play, targetPlay, targetPlay.width / play.width, targetPlay.height / play.height);
     }
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
@@ -540,7 +534,6 @@ function syncStickyHeaderVisibility(scrollPos, fitted = false) {
         else mainSiteHeader.removeAttribute('aria-hidden');
         if (outgoing.contains(focused)) {
             const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
-                : focused.matches('.home-standings-link') ? '.home-standings-link'
                 : focused.matches('.join-game') ? '.join-game' : 'a';
             (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
         }

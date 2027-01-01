@@ -4253,7 +4253,7 @@ function buildLeaderboardNavigationUrl(state, searchQuery = getRuntimeElementByI
 // showing only ten rows. An ordinary click on that same address would
 // replace the history entry, so Back would skip the homepage entirely.
 if (getViewAllAthletesButton()) {
-    const standingsLinks = '#viewAllAthletesBtn, #homeStandings, .home-standings-link';
+    const standingsLinks = '#viewAllAthletesBtn, #homeStandings';
     let pressedLink;
     window.addEventListener('click', event => {
         pressedLink = null;
@@ -4279,7 +4279,6 @@ function updateFullLeaderboardLink() {
     const url = window.getFullLeaderboardUrlWithCurrentState();
     viewAll.href = url;
     document.getElementById('homeStandings')?.setAttribute('href', url);
-    document.querySelectorAll('.home-standings-link').forEach(link => { link.href = url; });
 }
 
 function getLeaderboardSelectionKey(state = getSelectedLeaderboardState()) {

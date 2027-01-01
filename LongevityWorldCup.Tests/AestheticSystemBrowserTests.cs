@@ -1325,12 +1325,7 @@ public sealed class AestheticSystemBrowserTests(
                     await AssertFooterContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/site-header.css":
-                    await AssertNavigationContainerBoundariesAsync(page, source.Where(c => c.Name is null).ToArray());
-                    await AssertHomeActionBoundariesAsync(page.Context.Browser!, app,
-                        source.Where(c => c.Name is not null).ToArray(), preview: false);
-                    break;
-                case "partials/home-preview.html":
-                    await AssertHomeActionBoundariesAsync(page.Context.Browser!, app, source.ToArray(), preview: true);
+                    await AssertNavigationContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/ro-guide.css":
                     await AssertRejuvenationContainerBoundariesAsync(page, source.ToArray());
@@ -1475,62 +1470,6 @@ public sealed class AestheticSystemBrowserTests(
         }
         finally { release.TrySetResult(); }
         await CheckAsync(preview: false);
-    }
-
-    private static async Task AssertHomeActionBoundariesAsync(
-        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition[] conditions, bool preview)
-    {
-        Assert.Equal(2, conditions.Length);
-        var standings = Assert.Single(conditions, c => c.Bound == "min");
-        var play = Assert.Single(conditions, c => c.Bound == "max");
-        Assert.Equal(17, standings.Value);
-        Assert.Equal(24, play.Value);
-        Assert.All(conditions, c =>
-        {
-            Assert.Equal("home-actions", c.Name);
-            Assert.Equal("em", c.Unit);
-        });
-
-        await using var context = await NewContextAsync(browser, app, new()
-        {
-            ViewportSize = new() { Width = 900, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
-        });
-        await context.AddInitScriptAsync("localStorage.setItem('lwcHomepageVisitCount:v1', '3')");
-        var page = await context.NewPageAsync();
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (preview)
-            await page.RouteAsync("**/*.css*", async route =>
-            {
-                await release.Task;
-                await route.ContinueAsync();
-            });
-        try
-        {
-            await page.GotoAsync("/", new() { WaitUntil = preview ? WaitUntilState.Commit : WaitUntilState.Load });
-            var actions = page.Locator("header .site-header-actions");
-            await Assertions.Expect(actions.GetByRole(AriaRole.Link, new() { Name = "Leaderboard" })).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(preview ? 1 : 0);
-            foreach (var font in new[] { 16, 32 })
-            foreach (var condition in conditions)
-            foreach (var delta in condition.BoundaryOffsets)
-            {
-                var width = condition.Value * font + delta;
-                var result = await actions.EvaluateAsync<double[]>("""
-                    (actions, { width, font }) => {
-                        Object.assign(actions.style, { width: width + 'px', maxWidth: 'none', flex: 'none', fontSize: font + 'px' });
-                        const visible = selector => actions.querySelector(selector).getClientRects().length ? 1 : 0;
-                        return [parseFloat(getComputedStyle(actions).width), visible('.home-standings-link span'),
-                            visible('.join-game-middle'), visible('.join-game-end'), actions.scrollWidth - actions.clientWidth];
-                    }
-                    """, new { width, font });
-                Assert.Equal(width, result[0], 1);
-                Assert.Equal(width >= standings.Value * font ? 1 : 0, result[1]);
-                Assert.Equal(width > play.Value * font ? 1 : 0, result[2]);
-                Assert.Equal(result[2], result[3]);
-                Assert.True(result[4] <= 1, $"{condition.Source} overflowed at {width}px with {font}px text.");
-            }
-        }
-        finally { release.TrySetResult(); }
     }
 
     private static async Task AssertNavigationContainerBoundariesAsync(

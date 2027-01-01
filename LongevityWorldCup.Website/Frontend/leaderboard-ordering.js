@@ -42,7 +42,7 @@
     function syncEarlyOrder() {
         current = readUrl();
         syncControls();
-        for (const link of document.querySelectorAll('#viewAllAthletesBtn, #homeStandings, .home-standings-link')) {
+        for (const link of document.querySelectorAll('#viewAllAthletesBtn, #homeStandings')) {
             const url = writeUrl(new URL(link.href));
             link.setAttribute('href', url.pathname + url.search + url.hash);
         }
