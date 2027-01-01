@@ -816,6 +816,7 @@ interface Window {
                 if (event.target instanceof HTMLButtonElement) ensureBioageControlVisible(event.target);
             });
             guardHeldUnitKey(strip);
+            strip.dataset.shownAt = String(performance.now());
             (document.getElementById(input.id + '-unit-suggestion') ?? select).after(strip);
         }
         if (strip.dataset.choices !== key) {
