@@ -1151,7 +1151,10 @@ public sealed class BiomarkerHistoryBrowserTests(
                 values[0] = age;
                 return clock == "bortz" ? BortzAgeHelper.CalculateBortzAgeFromRaw(age, values) : PhenoAgeHelper.CalculatePhenoAge(values);
             }).ToArray();
-            await Expect(select).ToHaveValueAsync(Array.IndexOf(expected, expected.Min()).ToString(CultureInfo.InvariantCulture));
+            // Only the third full panel is eligible for the 2026 Bortz ranking.
+            // The earlier reports still participate in the all-time Pheno ranking.
+            var initialIndex = clock == "bortz" ? 2 : Array.IndexOf(expected, expected.Min());
+            await Expect(select).ToHaveValueAsync(initialIndex.ToString(CultureInfo.InvariantCulture));
             string? firstShape = null;
             for (var i = 0; i < count; i++)
             {
