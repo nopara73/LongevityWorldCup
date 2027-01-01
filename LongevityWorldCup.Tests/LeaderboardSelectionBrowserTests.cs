@@ -90,7 +90,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("0 athletes");
         await Assertions.Expect(heading).ToHaveTextAsync("Hungary Women's League");
         await page.Locator("#clearLeaderboardSelection").ClickAsync();
-        await Assertions.Expect(page.Locator("#athleteSearch")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#restoreLeaderboardSelection")).ToBeFocusedAsync();
         await Assertions.Expect(heading).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator(".collapsed-title")).ToHaveTextAsync("ULTIMATE LEAGUE");
     }
@@ -226,7 +226,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
             await page.Keyboard.PressAsync("Enter");
         }
         await Assertions.Expect(chips).ToHaveCountAsync(0);
-        var target = page.Locator(clearAll ? "#athleteSearch" : ".sidebar-toggle");
+        var target = page.Locator(clearAll ? "#restoreLeaderboardSelection" : ".sidebar-toggle");
         await Assertions.Expect(target).ToBeFocusedAsync();
         await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 1 });
         Assert.True(await target.EvaluateAsync<bool>("""
