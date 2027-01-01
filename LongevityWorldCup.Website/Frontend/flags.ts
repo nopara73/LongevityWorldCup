@@ -694,6 +694,27 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         syncSlot();
         placeSlot();
 
+        // A press that takes focus from the field, such as on Next below an
+        // inline list, must end on what it began on. The list's room stays,
+        // unseen, until the press ends; the form closes up after its click.
+        let pressing = false;
+        const heldLists: HTMLElement[] = [];
+        document.addEventListener("pointerdown", event => {
+            pressing = !input.parentElement?.contains(event.target as Node);
+        }, true);
+        function endPress(): void {
+            if (!pressing) return;
+            pressing = false;
+            window.setTimeout(releaseHeldLists);
+        }
+        document.addEventListener("pointerup", endPress, true);
+        document.addEventListener("pointercancel", endPress, true);
+        window.addEventListener("blur", endPress);
+
+        function releaseHeldLists(): void {
+            heldLists.splice(0).forEach(held => leave(held, true));
+        }
+
         function close(): void {
             flagObserver?.disconnect();
             flagObserver = undefined;
@@ -701,20 +722,43 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (clearanceFrame) window.cancelAnimationFrame(clearanceFrame);
             clearanceFrame = 0;
             const closing = list;
+            list = null;
+            currentFocus = -1;
+            input.setAttribute("aria-expanded", "false");
+            input.removeAttribute("aria-activedescendant");
+            if (!closing) return;
+            // The id moves on so a new list can open at once.
+            closing.removeAttribute("id");
+            closing.querySelectorAll("[id]").forEach(option => option.removeAttribute("id"));
+            if (pressing && closing.isConnected && closing.classList.contains("lwc-flag-suggestions--inline")) {
+                closing.classList.add("lwc-flag-suggestions--leaving");
+                closing.setAttribute("aria-hidden", "true");
+                if (prefersMotion()) {
+                    closing.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-4px) scale(0.985)" }],
+                        { duration: 130, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" });
+                } else {
+                    closing.style.visibility = "hidden";
+                }
+                heldLists.push(closing);
+                return;
+            }
+            leave(closing, false);
+        }
+
+        function leave(closing: HTMLElement, hidden: boolean): void {
+            if (!closing.isConnected) return;
             // Removing an inline tray can clamp scrollY. Move the contents
             // together without turning main into a containing block for fixed bars.
-            const main = options.inline && closing ? input.closest("main") : null;
-            if (closing && main && window.scrollY > 0 && window.LwcMotion?.enabled()) {
+            const main = options.inline ? input.closest("main") : null;
+            if (main && window.scrollY > 0 && window.LwcMotion?.enabled()) {
                 const sections = Array.from(main.children).filter(child => child.clientHeight && getComputedStyle(child).position !== "fixed");
                 window.LwcMotion.flip(sections, () => {
                     closing.remove();
                     // Include the action bar returning to the form in the same layout change.
                     window.LwcFlowActionDock?.refreshNow?.();
                 });
-            } else if (closing && prefersMotion() && closing.isConnected) {
-                // Fade out where it is; the id moves on so a new list can open at once.
-                closing.removeAttribute("id");
-                closing.querySelectorAll("[id]").forEach(option => option.removeAttribute("id"));
+            } else if (!hidden && prefersMotion()) {
+                // Fade out where it is.
                 if (closing.classList.contains("lwc-flag-suggestions--inline")) {
                     // An inline list leaves the flow at once so the form does not wait for it.
                     Object.assign(closing.style, {
@@ -728,12 +772,8 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     { duration: 130, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" })
                     .finished.then(() => closing.remove(), () => closing.remove());
             } else {
-                closing?.remove();
+                closing.remove();
             }
-            list = null;
-            currentFocus = -1;
-            input.setAttribute("aria-expanded", "false");
-            input.removeAttribute("aria-activedescendant");
         }
 
         function optionRows(): HTMLElement[] {
@@ -898,6 +938,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 input.removeAttribute("aria-activedescendant");
             } else {
                 close();
+                releaseHeldLists();
                 list = document.createElement("div");
                 list.id = listId;
                 list.className = "autocomplete-items lwc-flag-suggestions";
