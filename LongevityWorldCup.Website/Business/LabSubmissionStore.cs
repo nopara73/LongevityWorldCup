@@ -19,11 +19,18 @@ internal sealed record LabApplication(string FolderKey, string PaymentDue, Appli
 internal sealed record LabSubmission(
     string Id, string ApplicationId, string Clock, DateOfBirthData Birth, string DrawDate, string Email,
     int PageCount, DateTimeOffset ReceivedAt, LabDraft Draft, LabOffer Offer, int Version = 0,
-    LabApplication? Application = null, BiomarkerData? Panel = null)
+    LabApplication? Application = null, BiomarkerData? Panel = null, bool ResultInWelcome = false)
 {
     [JsonIgnore] public bool Pro => Clock == "bortz";
     [JsonIgnore] public DateTime BirthDate => new(Birth.Year, Birth.Month, Birth.Day, 0, 0, 0, DateTimeKind.Utc);
     [JsonIgnore] public double AgeAtDraw => AthleteBirthDate.AgeAt(BirthDate, DateTime.ParseExact(DrawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    internal static bool TryDrawDate(DateOfBirthData birth, string? value, DateTimeOffset receivedAt, out DateOnly draw) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out draw)
+        && birth.Year is >= 1908 and <= 9999 && birth.Month is >= 1 and <= 12
+        && birth.Day >= 1 && birth.Day <= DateTime.DaysInMonth(birth.Year, birth.Month)
+        && draw >= new DateOnly(birth.Year, birth.Month, birth.Day)
+        && draw <= DateOnly.FromDateTime(receivedAt.UtcDateTime.AddHours(14));
 }
 
 // Evidence is private even after checkout. Only staff can retrieve it. Replace the intake
@@ -76,7 +83,7 @@ public sealed class LabSubmissionStore
     internal object Status(LabSubmission lab) => new
     {
         lab.Id, lab.Clock, lab.PageCount, lab.ReceivedAt,
-        applied = lab.Application is not null, reviewed = lab.Panel is not null,
+        applied = lab.Application is not null, reviewed = lab.Panel is not null, lab.ResultInWelcome,
         intakeDelivery = NoticeDelivery($"labs:{lab.Id}:received"),
         staffApplicationDelivery = NoticeDelivery($"labs:{lab.Id}:pending"),
         applicantReceiptDelivery = lab.Application is null ? null : _confirmations.DeliveryState(lab.ApplicationId),
@@ -258,20 +265,22 @@ public sealed class LabSubmissionStore
             };
         }) is not null;
 
-    internal bool Review(string id, BiomarkerData panel, List<ApplicationImage> pages)
+    internal bool Review(LabSubmission expected, BiomarkerData panel, List<ApplicationImage> pages, bool resultInWelcome)
     {
-        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        return Change(id, (entry, tx) =>
+        var token = resultInWelcome ? null : Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        return Change(expected.Id, (entry, tx) =>
         {
-            if (entry.Panel is not null) return null;
+            // Applying during review changes which email was approved.
+            if (entry.Panel is not null || entry.Application?.Fingerprint != expected.Application?.Fingerprint ||
+                (resultInWelcome && entry.Application is null)) return null;
             using var cmd = tx.Connection!.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = "DELETE FROM LabImages WHERE Id=$id AND Page>0";
-            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$id", entry.Id);
             cmd.ExecuteNonQuery();
-            for (int i = 0; i < pages.Count; i++) PutImage(tx, id, i + 1, pages[i]);
-            _mail.Result(tx, entry, token, _clock.GetUtcNow());
-            return entry with { Panel = panel, PageCount = pages.Count };
+            for (int i = 0; i < pages.Count; i++) PutImage(tx, entry.Id, i + 1, pages[i]);
+            if (token is not null) _mail.Result(tx, entry, token, _clock.GetUtcNow());
+            return entry with { DrawDate = panel.Date!, Panel = panel, PageCount = pages.Count, ResultInWelcome = resultInWelcome };
         }, token) is not null;
     }
 
@@ -295,7 +304,8 @@ public sealed class LabSubmissionStore
         cmd.Parameters.AddWithValue("$data", JsonSerializer.Serialize(next));
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$result", resultToken is null ? DBNull.Value : SubmissionConfirmationStore.Key(resultToken));
-        cmd.Parameters.AddWithValue("$expires", resultToken is null ? DBNull.Value : now.AddDays(30).ToUnixTimeSeconds());
+        cmd.Parameters.AddWithValue("$expires", current.Panel is null && next.Panel is not null
+            ? now.AddDays(30).ToUnixTimeSeconds() : DBNull.Value);
         cmd.ExecuteNonQuery();
         if (next.Application is not null)
             _mail.Staff(tx, next, now, archive: next.Panel is null ? null : BuildArchive(db, next, tx));

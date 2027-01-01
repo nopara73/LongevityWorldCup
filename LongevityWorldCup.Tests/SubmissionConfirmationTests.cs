@@ -629,9 +629,10 @@ public sealed class SubmissionConfirmationTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LabEntry_ReviewAndApplyCanFinishInEitherOrder(bool reviewFirst)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task LabEntry_ReviewAndApplyCanFinishInEitherOrder(bool reviewFirst, bool resultInWelcome)
     {
         using var f = new Fixture();
         var store = new LabSubmissionStore(f.Database, f.Clock, f.Config, f.Store);
@@ -715,13 +716,31 @@ public sealed class SubmissionConfirmationTests
             review = review with { ProofChecked = false };
             Assert.True(Process("preview").TryGetProperty("error", out _));
             review = review with { ProofChecked = true };
-            var digest = Process("preview").GetProperty("approval").GetString();
+            var action = resultInWelcome ? "prepare-application" : "send-approved";
+            var previewAction = !reviewFirst && !resultInWelcome ? "preview-result" : "preview";
+            var initial = Process(previewAction);
+            Assert.Equal(resultInWelcome, initial.GetProperty("preview").GetProperty("resultInWelcome").GetBoolean());
+            if (resultInWelcome)
+            {
+                panel.Date = "2026-01-09";
+                Assert.True(Process("preview").TryGetProperty("error", out _));
+                review = review with { SubmittedDrawDate = request.DrawDate };
+                Assert.True(Process(action, initial.GetProperty("approval").GetString()).TryGetProperty("error", out _));
+            }
+            var digest = Process(previewAction).GetProperty("approval").GetString();
+            Assert.True(Process(resultInWelcome ? "send-approved" : "prepare-application", digest).TryGetProperty("error", out _));
             panel.AlbGL = 48;
-            Assert.True(Process("send-approved", digest).TryGetProperty("error", out _));
+            Assert.True(Process(action, digest).TryGetProperty("error", out _));
             Assert.Null(f.Store.Get($"labs:{entry.Id}:result"));
             panel.AlbGL = 45;
-            Assert.True(Process("send-approved", digest).GetProperty("queued").GetBoolean());
-            Assert.True(Process("send-approved", digest).TryGetProperty("error", out _));
+            Assert.Equal(!resultInWelcome, Process(action, digest).GetProperty("queued").GetBoolean());
+            Assert.True(Process(action, digest).TryGetProperty("error", out _));
+            Assert.Equal(panel.Date, store.ForReview(entry.Id)!.DrawDate);
+            if (resultInWelcome)
+            {
+                Assert.Null(f.Store.Get($"labs:{entry.Id}:result"));
+                return;
+            }
             using var message = Mail($"labs:{entry.Id}:result");
             Assert.Empty(message.Attachments);
             Assert.Equal(request.AccountEmail, Assert.Single(message.To.Mailboxes).Address);
@@ -812,14 +831,19 @@ public sealed class SubmissionConfirmationTests
         Assert.Contains("Pheno age difference:", reviewed.TextBody);
         Assert.Equal("applicant_ada.zip", Assert.IsType<MimePart>(Assert.Single(reviewed.Attachments)).FileName);
         await f.Dispatcher().RunOnceAsync();
-        Assert.Equal("Sent", Process("status").GetProperty("resultDelivery").GetString());
-        Assert.Equal(reviewFirst ? 4 : 5, f.Smtp.SendCalls);
+        var delivery = Process("status");
+        Assert.Equal(resultInWelcome, delivery.GetProperty("resultInWelcome").GetBoolean());
+        Assert.Equal(resultInWelcome ? null : "Sent", delivery.GetProperty("resultDelivery").GetString());
+        Assert.Equal("Sent", delivery.GetProperty("reviewedArchiveDelivery").GetString());
+        var expectedSends = reviewFirst || resultInWelcome ? 4 : 5;
+        Assert.Equal(expectedSends, f.Smtp.SendCalls);
         Assert.Empty(store.Pending());
         Assert.Equal(proof.ToArray(), store.Image(entry.Id, 1)!.Bytes);
         Assert.Null(f.Store.Get($"labs:{entry.Id}:received")!.Message);
         using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(Process("archive").GetProperty("bytes").GetBytesFromBase64()));
         using var json = new StreamReader(archive.GetEntry("athlete.json")!.Open());
         var published = await json.ReadToEndAsync();
+        Assert.Contains(panel.Date!, published);
         Assert.Contains("Wbc1000cellsuL", published);
         Assert.DoesNotContain("AccountEmail", published);
         Assert.DoesNotContain(token, published);
@@ -831,12 +855,12 @@ public sealed class SubmissionConfirmationTests
             .Application(JsonSerializer.Deserialize<ApplicantData>(payload)!, default)).Value);
         Assert.Equal(1, f.Provider.CreateCalls);
         await f.Dispatcher().RunOnceAsync();
-        Assert.Equal(reviewFirst ? 4 : 5, f.Smtp.SendCalls);
+        Assert.Equal(expectedSends, f.Smtp.SendCalls);
         f.Clock.Advance(TimeSpan.FromDays(31));
         Assert.Null(store.ForApplicant(token));
         store.RemoveExpired();
         Assert.Null(store.Image(entry.Id, 1));
-        Assert.Null(f.Store.Get($"labs:{entry.Id}:result")!.Message);
+        Assert.Null(f.Store.Get($"labs:{entry.Id}:result")?.Message);
         Assert.Null(f.Store.Get(pendingKey)?.Message);
         Assert.Null(f.Store.Get($"labs:{entry.Id}:application")!.Message);
     }

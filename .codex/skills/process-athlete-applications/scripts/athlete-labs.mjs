@@ -58,9 +58,10 @@ function run([action, id, approval, ...extra]) {
       after = page.at(-1).id;
     }
   }
-  if (!idPattern.test(id) || extra.length || !['status', 'fetch', 'preview', 'send-approved', 'archive'].includes(action)
-      || (action === 'send-approved' ? !/^[a-f0-9]{64}$/.test(approval) : approval !== undefined))
-    throw Error('Use list, status ID, fetch ID, preview ID, send-approved ID DIGEST or archive ID.');
+  const commitReview = action === 'send-approved' || action === 'prepare-application';
+  if (!idPattern.test(id) || extra.length || (!commitReview && !['status', 'fetch', 'preview', 'preview-result', 'archive'].includes(action))
+      || (commitReview ? !/^[a-f0-9]{64}$/.test(approval) : approval !== undefined))
+    throw Error('Use list, status ID, fetch ID, preview ID, preview-result ID, prepare-application ID DIGEST, send-approved ID DIGEST or archive ID.');
   if (action === 'status') return request({ action, id });
 
   const dir = folder(folder(folder(root, '.artifacts'), 'pending-lab-reviews'), id);
@@ -84,7 +85,7 @@ function run([action, id, approval, ...extra]) {
 
   const details = JSON.parse(read(join(dir, 'case.json')));
   const panel = JSON.parse(read(join(dir, 'panel.json')));
-  if (details.id !== id || panel.Date !== details.drawDate) throw Error('Check the case and collection date.');
+  if (details.id !== id || !details.drawDate || !panel.Date) throw Error('Check the case and collection date.');
   const reviewed = folder(dir, 'reviewed');
   const names = readdirSync(reviewed).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   if (!names.length || names.length > 37) throw Error('Choose 1 to 37 reviewed pages.');
@@ -95,8 +96,11 @@ function run([action, id, approval, ...extra]) {
   });
   const proofPics = proofs.map((bytes, i) => 'data:image/' + names[i].split('.').at(-1).replace('jpg', 'jpeg')
     + ';base64,' + bytes.toString('base64'));
-  const answer = request({ action, id, review: { panel, proofPics, proofChecked: true }, approval });
-  if (action === 'preview') {
+  const answer = request({ action, id, review: { panel, proofPics, proofChecked: true, submittedDrawDate: details.drawDate }, approval });
+  if (!commitReview) {
+    if (typeof answer.preview.resultInWelcome !== 'boolean' || answer.preview.drawDate !== panel.Date
+        || answer.preview.submittedDrawDate !== details.drawDate)
+      throw Error('Check the deployed review command and collection dates before approval.');
     const hashes = proofs.map(bytes => createHash('sha256').update(bytes).digest('hex'));
     if (JSON.stringify(hashes) !== JSON.stringify(answer.preview.proofHashes))
       throw Error('The server would modify the proof. Check for duplicates, metadata, size and format before approval.');

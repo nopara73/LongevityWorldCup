@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
@@ -41,11 +40,7 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
             parsed.Address != email || SubmissionEmail.IsBlocked(email))
             return BadRequest("Enter a valid private email address.");
         var birth = request.DateOfBirth;
-        if (birth.Year is < 1908 or > 9999 || birth.Month is < 1 or > 12 ||
-            birth.Day < 1 || birth.Day > DateTime.DaysInMonth(birth.Year, birth.Month) ||
-            !DateOnly.TryParseExact(request.DrawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var draw) || draw < new DateOnly(birth.Year, birth.Month, birth.Day) ||
-            draw > DateOnly.FromDateTime(now.UtcDateTime.AddHours(14)))
+        if (!LabSubmission.TryDrawDate(birth, request.DrawDate, now, out var draw))
             return BadRequest("Check your birth date and blood draw date.");
         if (request.Clock == "bortz" && draw.Year != SeasonFinalizerService.SeasonYear)
             return BadRequest($"Pro entries need a blood draw from {SeasonFinalizerService.SeasonYear}.");

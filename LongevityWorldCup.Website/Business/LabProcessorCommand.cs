@@ -14,7 +14,7 @@ internal static class LabProcessorCommand
         AllowDuplicateProperties = false, RespectNullableAnnotations = true
     };
 
-    internal sealed record Review(BiomarkerData Panel, List<string> ProofPics, bool ProofChecked);
+    internal sealed record Review(BiomarkerData Panel, List<string> ProofPics, bool ProofChecked, string? SubmittedDrawDate = null);
     internal sealed record Request(string Action, string? Id = null, Review? Review = null,
         string? Approval = null, string? After = null);
 
@@ -29,7 +29,7 @@ internal static class LabProcessorCommand
                 ?? throw new InvalidDataException();
             SQLitePCL.Batteries.Init();
             using var db = new DatabaseManager(createIfMissing: false);
-            var config = request.Action == "send-approved" ? await Config.LoadAsync() : new Config();
+            var config = request.Action is "send-approved" or "prepare-application" ? await Config.LoadAsync() : new Config();
             var confirmations = new SubmissionConfirmationStore(db);
             var labs = new LabSubmissionStore(db, TimeProvider.System, config, confirmations);
             var answer = Run(request, labs);
@@ -67,24 +67,32 @@ internal static class LabProcessorCommand
                 applied = lab.Application is not null, name = lab.Application?.Data.Name, paymentDue = lab.Application?.PaymentDue, pages };
         }
 
-        if (request.Action is not ("preview" or "send-approved") || request.Review is not { } review)
+        if (request.Action is not ("preview" or "preview-result" or "send-approved" or "prepare-application")
+            || request.Review is not { } review)
             return new { error = "Invalid action or case state." };
+        var applied = lab.Application is not null;
+        if (!applied && request.Action == "prepare-application")
+            return new { error = "No application to prepare." };
+        // A separate result is still available if onboarding will be delayed.
+        var resultInWelcome = applied && request.Action is "preview" or "prepare-application";
 
         var error = ValidateReview(lab, review, new ApplicationImages(NullLogger.Instance),
             default, out var proofs, out var scores);
         if (error is not null) return new { error };
 
-        // Bind approval to this case, its exact values and the final proof bytes.
+        // A changed date, application state or delivery route requires a fresh preview.
         var proofHashes = proofs!.Select(p => Convert.ToHexStringLower(SHA256.HashData(p.Bytes))).ToArray();
-        var preview = new { lab.Id, lab.Clock, lab.DrawDate, review.Panel, proofHashes,
-            chronologicalAge = lab.AgeAtDraw, phenoAge = lab.AgeAtDraw + scores.PhenoDifference,
-            bortzAge = lab.AgeAtDraw + scores.BortzDifference };
+        var reviewed = lab with { DrawDate = review.Panel.Date! };
+        var age = reviewed.AgeAtDraw;
+        var preview = new { lab.Id, lab.Clock, applied, resultInWelcome, submittedDrawDate = lab.DrawDate,
+            reviewed.DrawDate, review.Panel, proofHashes, chronologicalAge = age,
+            phenoAge = age + scores.PhenoDifference, bortzAge = age + scores.BortzDifference };
         var approval = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(preview, Wire)));
-        if (request.Action == "preview") return new { preview, approval };
+        if (request.Action is "preview" or "preview-result") return new { preview, approval };
         if (request.Approval != approval) return new { error = "The approved case or evidence changed. Preview again." };
-        if (!labs.Review(id, review.Panel, proofs!))
+        if (!labs.Review(lab, review.Panel, proofs!, resultInWelcome))
             return new { error = "The report changed. Check result delivery." };
-        return new { lab.Id, queued = true };
+        return new { lab.Id, resultInWelcome, queued = !resultInWelcome };
     }
 
     private static string? ValidateReview(LabSubmission entry, Review request, ApplicationImages images,
@@ -94,7 +102,9 @@ internal static class LabProcessorCommand
         result = default;
         var panel = request.Panel;
         var markers = entry.Pro ? BiomarkerPanelRequirements.Bortz : BiomarkerPanelRequirements.Pheno;
-        if (!request.ProofChecked || panel.Date != entry.DrawDate ||
+        if (!request.ProofChecked || (request.SubmittedDrawDate ?? panel.Date) != entry.DrawDate ||
+            !LabSubmission.TryDrawDate(entry.Birth, panel.Date, entry.ReceivedAt, out var draw) ||
+            (entry.Pro && draw.Year != SeasonFinalizerService.SeasonYear) ||
             markers.Any(m => m.Read(panel) is not double n || !double.IsFinite(n) || n < 0) ||
             (!entry.Pro && BiomarkerPanelRequirements.Bortz.Except(markers).Any(m => m.Read(panel) is not null)) ||
             BiomarkerDraws.HasExcessDifferentials(panel))
