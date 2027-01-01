@@ -109,6 +109,7 @@ public sealed class LeagueFilterResponsiveBrowserTests(
                 const issues = [], panel = document.querySelector('.sidebar');
                 const title = panel.querySelector('.sidebar-title-text').getBoundingClientRect();
                 for (const button of panel.querySelectorAll('.sidebar-heading button')) {
+                    if (!button.getClientRects().length) continue;
                     const box = button.getBoundingClientRect();
                     if (title.left < box.right && title.right > box.left && title.top < box.bottom && title.bottom > box.top)
                         issues.push('Heading overlaps ' + button.id);
