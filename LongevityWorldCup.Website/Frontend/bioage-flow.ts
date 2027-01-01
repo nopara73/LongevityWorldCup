@@ -3356,10 +3356,28 @@ interface Window {
         }
 
         // A repeated key, or the second half of a double press, lands on the
-        // control that replaced the first press. Neither may undo it.
+        // control that replaced the first press. Neither may undo it. Enter
+        // acts as it goes down and emptying moves focus to the year, so its
+        // repeats are held back wherever focus is until the key comes up.
+        let enterHeld = false;
         button.addEventListener('keydown', event => {
-            if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            if (event.repeat) event.preventDefault();
+            else if (event.key === 'Enter') enterHeld = true;
         });
+        window.addEventListener('keydown', event => {
+            if (!enterHeld || event.key !== 'Enter') return;
+            if (!event.repeat) {
+                enterHeld = false;
+                return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+        window.addEventListener('keyup', event => {
+            if (event.key === 'Enter') enterHeld = false;
+        }, true);
+        window.addEventListener('blur', () => { enterHeld = false; });
         button.addEventListener('click', event => {
             const now = performance.now();
             if (event.detail > 1 || now - lastPress < 450) return;
