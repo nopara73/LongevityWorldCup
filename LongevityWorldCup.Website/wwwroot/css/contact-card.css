@@ -1,0 +1,267 @@
+/*
+ * An athlete's email contact, reachable without a mail app (contact-card.ts).
+ *
+ * The card is the hover tip's sibling: the same inverted surface, type and
+ * motion, grown into something to read and copy. A beak points at the icon
+ * that opened it. Colours come from the existing tokens only.
+ */
+
+.lwc-contact-card {
+    --lwc-contact-surface: var(--lwc-tip-surface, var(--lwc-ink, #17212b));
+    --lwc-contact-ink: var(--lwc-tip-ink, var(--lwc-canvas, #f3f5f7));
+    /* The success green the site uses on dark surfaces. */
+    --lwc-contact-success: #68c47d;
+    position: fixed;
+    inset: auto;
+    top: 0;
+    left: 0;
+    z-index: 2147483000;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: max-content;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.3rem 0.3rem 0.3rem 0.85rem;
+    border: 0;
+    border-radius: var(--lwc-radius-md, 8px);
+    background: var(--lwc-contact-surface);
+    color: var(--lwc-contact-ink);
+    font-family: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: 0.01em;
+    text-align: start;
+    overflow: visible;
+    box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.45), 0 2px 6px rgba(15, 23, 42, 0.18);
+    opacity: 0;
+    translate: 0 -4px;
+    scale: 0.96;
+    transform-origin: var(--lwc-contact-beak, 50%) 0;
+    outline: none;
+}
+
+.lwc-contact-card[hidden]:not(:popover-open) {
+    display: none;
+}
+
+.lwc-contact-card[data-side="top"] {
+    translate: 0 4px;
+    transform-origin: var(--lwc-contact-beak, 50%) 100%;
+}
+
+.lwc-contact-card.is-open {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+}
+
+/* The beak: a corner of the card turned toward the icon. */
+.lwc-contact-card::before {
+    content: "";
+    position: absolute;
+    left: calc(var(--lwc-contact-beak, 50%) - 5px);
+    top: -5px;
+    width: 10px;
+    height: 10px;
+    background: inherit;
+    border-radius: 2px 0 0 0;
+    rotate: 45deg;
+    pointer-events: none;
+}
+
+.lwc-contact-card[data-side="top"]::before {
+    top: auto;
+    bottom: -5px;
+    border-radius: 0 0 2px 0;
+}
+
+.lwc-contact-card__address {
+    min-width: 0;
+    padding-block: 0.25rem;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    cursor: text;
+    -webkit-user-select: all;
+    user-select: all;
+}
+
+.lwc-contact-card__address > span {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.lwc-contact-card__copy {
+    position: relative;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    margin: 0 0 0 0.15rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    opacity: 0.86;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* A hairline sets the control apart from the address it copies. */
+.lwc-contact-card__copy::before {
+    content: "";
+    position: absolute;
+    left: -0.3rem;
+    top: 0.45rem;
+    bottom: 0.45rem;
+    width: 1px;
+    background: currentColor;
+    opacity: 0.24;
+}
+
+.lwc-contact-card__copy i {
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.lwc-contact-card__copy:hover,
+.lwc-contact-card__copy:focus-visible {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.lwc-contact-card__copy:focus-visible {
+    outline: 2px solid var(--lwc-accent-bright, #19c3d1);
+    outline-offset: 1px;
+}
+
+.lwc-contact-card__copy:active i {
+    scale: 0.85;
+}
+
+/* Copied: the control answers with a check, and the card takes the success edge. */
+.lwc-contact-card.is-copied .lwc-contact-card__copy {
+    opacity: 1;
+    color: var(--lwc-contact-success);
+}
+
+.lwc-contact-card.is-copied {
+    box-shadow: 0 12px 28px -10px rgba(15, 23, 42, 0.45), 0 2px 6px rgba(15, 23, 42, 0.18), 0 0 0 2px var(--lwc-contact-success);
+}
+
+.lwc-contact-card .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .lwc-contact-card {
+        transition: opacity 90ms var(--lwc-ease-exit, cubic-bezier(0.3, 0, 1, 1)), translate 90ms var(--lwc-ease-exit, cubic-bezier(0.3, 0, 1, 1)), scale 90ms var(--lwc-ease-exit, cubic-bezier(0.3, 0, 1, 1)), box-shadow 200ms ease;
+    }
+
+    .lwc-contact-card.is-open {
+        transition-duration: 180ms, 180ms, 180ms, 200ms;
+        transition-timing-function: var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1));
+    }
+
+    .lwc-contact-card__copy {
+        transition: background-color 120ms ease, color 160ms ease, opacity 120ms ease;
+    }
+
+    .lwc-contact-card__copy i {
+        transition: scale 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+    }
+
+    .lwc-contact-card.is-copied .lwc-contact-card__copy {
+        animation: lwc-contact-copied 320ms var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1));
+    }
+}
+
+@keyframes lwc-contact-copied {
+    40% { scale: 1.14; }
+    100% { scale: 1; }
+}
+
+@media (prefers-color-scheme: dark) {
+    .lwc-contact-card {
+        --lwc-contact-surface: var(--lwc-tip-surface, color-mix(in srgb, var(--lwc-surface, #17212b) 83.333%, var(--lwc-ink, #e6edf3) 16.667%));
+        --lwc-contact-ink: var(--lwc-tip-ink, var(--lwc-ink, #e6edf3));
+        box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--lwc-border, #42515e);
+    }
+
+    .lwc-contact-card::before {
+        box-shadow: -1px -1px 0 0 var(--lwc-border, #42515e);
+    }
+
+    .lwc-contact-card[data-side="top"]::before {
+        box-shadow: 1px 1px 0 0 var(--lwc-border, #42515e);
+    }
+
+    .lwc-contact-card.is-copied {
+        box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.7), 0 0 0 2px var(--lwc-contact-success);
+    }
+}
+
+/* The profile is a dark stage in both schemes: the card takes the ring its Share menu has. */
+#detailsModal .lwc-contact-card {
+    box-shadow: 0 20px 42px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--athlete-modal-border-strong, rgba(246, 244, 237, 0.48));
+}
+
+#detailsModal .lwc-contact-card::before {
+    box-shadow: -1px -1px 0 0 var(--athlete-modal-border-strong, rgba(246, 244, 237, 0.48));
+}
+
+#detailsModal .lwc-contact-card[data-side="top"]::before {
+    box-shadow: 1px 1px 0 0 var(--athlete-modal-border-strong, rgba(246, 244, 237, 0.48));
+}
+
+#detailsModal .lwc-contact-card.is-copied {
+    box-shadow: 0 20px 42px rgba(0, 0, 0, 0.42), 0 0 0 2px var(--lwc-contact-success);
+}
+
+/* The icon that opened the card stays lit while it is open, as Share does. */
+.leaderboard .media-contact[aria-expanded="true"] {
+    color: var(--primary-color-hover);
+    background: var(--primary-color-soft);
+    border-radius: var(--lwc-radius-pill, 999px);
+}
+
+.podium-link-row .podium-media-link[aria-expanded="true"] {
+    color: var(--secondary-color, var(--lwc-accent-hover));
+    background-image: radial-gradient(circle, color-mix(in srgb, var(--lwc-accent, #087685) 18%, transparent) 15px, color-mix(in srgb, var(--lwc-accent, #087685) 55%, transparent) 15px 16px, transparent 16.5px);
+}
+
+#detailsModal #athlete-profile > .athlete-links > a#mediaContact[aria-expanded="true"] {
+    color: #fff;
+}
+
+#detailsModal #athlete-profile > .athlete-links > a#mediaContact[aria-expanded="true"] > i {
+    color: #fff;
+    background: var(--athlete-modal-card-hover);
+    border-color: var(--athlete-modal-cream-border);
+    box-shadow: 0 0 0 3px rgba(246, 244, 237, 0.18);
+}
+
+@media (forced-colors: active) {
+    .lwc-contact-card {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        color: CanvasText;
+    }
+
+    .lwc-contact-card::before {
+        display: none;
+    }
+}
