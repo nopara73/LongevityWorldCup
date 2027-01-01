@@ -3212,7 +3212,8 @@ interface Window {
             value.classList.remove('age-excellent', 'age-good', 'age-average');
             value.classList.add('age-' + tone);
         }
-        const lane = resultElement.querySelector<HTMLElement>('.bioage-age-lane');
+        // An update's review has no scale on the screen, but paper draws one.
+        const lane = ensureAgeLane(resultElement, !isLiveInstrumentBound());
         if (lane && Number.isFinite(chronological)) {
             const decades = Math.max(1, Math.ceil((Math.max(age, chronological) + 1) / 10));
             lane.style.setProperty('--lane-decades', String(decades));
@@ -3573,11 +3574,13 @@ interface Window {
     // Both ages on one scale from birth, as on an athlete's profile: the knob is the
     // biological age, the upright tick the age at the blood draw, and the bar between
     // them the years the result is younger or older. A tick stands every ten years.
-    function ensureAgeLane(resultElement: HTMLElement): HTMLElement | null {
+    function ensureAgeLane(resultElement: HTMLElement, paperOnly = false): HTMLElement | null {
         const difference = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]');
         if (!difference) return null;
         let lane = resultElement.querySelector<HTMLElement>('.bioage-age-lane');
-        if (!lane) {
+        if (lane) {
+            if (!paperOnly) lane.hidden = false;
+        } else {
             lane = document.createElement('div');
             lane.className = 'bioage-age-lane';
             lane.setAttribute('aria-hidden', 'true');
@@ -3586,6 +3589,7 @@ interface Window {
                 piece.className = `bioage-age-lane__${part}`;
                 lane?.appendChild(piece);
             });
+            lane.hidden = paperOnly;
             difference.insertAdjacentElement('afterend', lane);
         }
         return lane;
@@ -3601,6 +3605,7 @@ interface Window {
             const mark = document.createElement('span');
             mark.className = 'bioage-age-lane__decade';
             mark.style.setProperty('--decade', String(decade));
+            mark.dataset.years = String(decade * 10);
             lane.append(mark);
         }
         marks.slice(last + 1).forEach(mark => mark.remove());
@@ -4098,6 +4103,43 @@ interface Window {
         updateBiomarkerExamplePlaceholder,
         updateCalculateButton
     };
+
+    // Paper puts away what only the screen shows, and the screen gets it back
+    // as it was: an entrance that had played doesn't play again after printing.
+    function keepEntrancesThroughPrint(): void {
+        let played: WeakMap<Element, string[]> | null = null;
+        const note = () => {
+            if (played) return;
+            played = new WeakMap();
+            for (const element of document.querySelectorAll('body *')) {
+                const names = getComputedStyle(element).animationName;
+                if (names !== 'none') played.set(element, names.split(/,\s*/));
+            }
+        };
+        const settle = () => {
+            const seen = played;
+            played = null;
+            if (!seen) return;
+            const finish = () => {
+                for (const animation of document.getAnimations()) {
+                    if (!(animation instanceof CSSAnimation)) continue;
+                    const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+                    if (!target || !seen.get(target)?.includes(animation.animationName)) continue;
+                    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+                }
+            };
+            finish();
+            requestAnimationFrame(finish);
+        };
+        window.addEventListener('beforeprint', note);
+        window.addEventListener('afterprint', settle);
+        window.matchMedia('print').addEventListener?.('change', event => {
+            if (event.matches) note();
+            else settle();
+        });
+    }
+
+    keepEntrancesThroughPrint();
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', bindBioageResultActions, { once: true });

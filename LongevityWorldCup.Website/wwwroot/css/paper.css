@@ -22,7 +22,7 @@
        inside each scope check makes WebKit rescan the entire board. */
     :root:has(> body.athlete-scroll-locked),
     :root:has(main[data-leaderboard-page="full"]),
-    :root:has(> body.lab-entry[data-clock]),
+    :root:has(> body.play-flow-route[data-clock]),
     :root:has(> body.lab-result) {
         color-scheme: light !important;
         --paper-ink: #17212b;
@@ -38,7 +38,7 @@
     }
 
     /* Every document is headed by the site's name, in the header's own words. */
-    @scope (:root:has(> body.athlete-scroll-locked), :root:has(main[data-leaderboard-page="full"]), :root:has(> body.lab-entry[data-clock])) {
+    @scope (:root:has(> body.athlete-scroll-locked), :root:has(main[data-leaderboard-page="full"]), :root:has(> body.play-flow-route[data-clock])) {
         #lwc-site-header :is(.main-logo-image, .tagline, .site-header-actions) {
             display: none !important;
         }
@@ -880,20 +880,35 @@
        date it belongs to, then every value it came from, grouped and named as
        on the screen, as typed. The figure prints only while the screen holds
        it as the result of the values beside it. A form still being filled in,
-       or changed since, prints its values alone. */
-    @scope (:root:has(> body.lab-entry[data-clock])) {
+       or changed since, prints its values alone. An athlete's update is
+       headed by whose it is. */
+    @scope (:root:has(> body.play-flow-route[data-clock])) {
         :scope {
             page: bioage-result;
             --paper-excellent: #1f7a38;
             --paper-good: #087685;
             --paper-average: #9a6700;
+            --paper-row: 2.1mm;
+            --paper-name: 10pt;
+            --paper-value: 10.5pt;
+            --paper-unit: 9pt;
+            --paper-group: 8.5pt;
+            --paper-change: 8.5pt;
+        }
+
+        /* Pheno's nine values have the room to read from across a desk. */
+        :scope:has(> body[data-clock="pheno"]) {
+            --paper-row: 2.5mm;
+            --paper-name: 11pt;
+            --paper-value: 11.5pt;
+            --paper-unit: 10pt;
+            --paper-group: 9pt;
+            --paper-change: 9pt;
         }
 
         :scope,
         body,
         main,
-        .lwc-steps-shell,
-        .bioageform,
         #lwc-step-2 {
             position: static !important;
             display: block !important;
@@ -929,10 +944,46 @@
             display: block !important;
         }
 
-        /* The result first, then what it came from. */
+        /* Whose it is, the result, then what it came from. */
         main {
             display: flex !important;
             flex-direction: column;
+        }
+
+        main > .lwc-steps-shell,
+        .lwc-steps-shell > .bioageform {
+            display: contents !important;
+            visibility: visible !important;
+        }
+
+        .lwc-steps-shell > .bioageform > .bioage-update-head {
+            order: -2;
+            display: flex !important;
+            align-items: center;
+            gap: 3.5mm !important;
+            margin: 0 0 4.5mm !important;
+            padding: 0 !important;
+            border: 0 !important;
+            break-after: avoid;
+        }
+
+        .bioage-update-head .bioage-update-portrait-image {
+            flex: 0 0 auto;
+            width: 12mm !important;
+            height: 12mm !important;
+            border-radius: 50% !important;
+            outline: 0.5pt solid var(--paper-hairline);
+        }
+
+        .bioage-update-head .bioage-update-head-text {
+            display: block !important;
+            flex: 1 1 auto;
+        }
+
+        .bioage-update-head #mainPageTitleH2 {
+            margin: 0 !important;
+            font-size: 18pt !important;
+            line-height: 1.15 !important;
         }
 
         main > :is(#phenoAgeResult, #bortzAgeResult) {
@@ -945,11 +996,13 @@
         #lwc-site-header #mainProgressBar,
         main > :not(.lwc-steps-shell, #phenoAgeResult, #bortzAgeResult),
         .lwc-steps-shell > :not(form),
-        .bioageform > :not(#lwc-step-2),
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > :not(fieldset),
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card :is(.toggle-icon, .bioage-biomarker-error, .crp-entry-note, .bioage-fixed-unit-select, .bioage-unit-suggestion),
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(.category-icon, .bioage-domain-tally, .crp-entry-note),
-        .biomarker-card-content > :not(.input-group),
+        .lwc-steps-shell > .bioageform > :not(#lwc-step-2, .bioage-update-head),
+        .bioage-update-head-text > :not(#mainPageTitleH2),
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > :not(fieldset),
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card :is(.toggle-icon, .bioage-biomarker-error, .crp-entry-note, .bioage-fixed-unit-select, .bioage-unit-suggestion),
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(.category-icon, .bioage-domain-tally, .crp-entry-note),
+        .biomarker-card-content > :not(.input-group, .bioage-input-comparison-chip),
+        .biomarker-card-content > .bioage-input-comparison-chip[hidden],
         :is(#phenoAgeResult, #bortzAgeResult) > :not(#validAgeInput, .bioage-rank-preview),
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-rank-preview > :not(.bioage-rank-summary),
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-rank-summary .season-stamp {
@@ -957,8 +1010,8 @@
         }
 
         /* A value nobody typed has nothing to print, nor a group without one. */
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card:has(input:placeholder-shown),
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 fieldset:not(:has(.biomarker-card input:not(:placeholder-shown))) {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card:has(input:placeholder-shown),
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 fieldset:not(:has(.biomarker-card input:not(:placeholder-shown))) {
             display: none !important;
         }
 
@@ -987,7 +1040,7 @@
             max-width: none !important;
             height: auto !important;
             min-height: 0 !important;
-            margin: 0 0 7mm !important;
+            margin: 0 0 6mm !important;
             padding: 0 !important;
             overflow: visible !important;
             border: 0 !important;
@@ -1036,7 +1089,7 @@
             margin: 0 0 1mm !important;
             padding: 0 !important;
             border: 0 !important;
-            font-size: 8pt !important;
+            font-size: 9pt !important;
             font-weight: 700 !important;
             letter-spacing: 0.12em !important;
             text-transform: uppercase;
@@ -1059,7 +1112,7 @@
             display: block !important;
             margin: 0 !important;
             padding: 0 !important;
-            font-size: 40pt !important;
+            font-size: 46pt !important;
             line-height: 1 !important;
             letter-spacing: 0 !important;
             white-space: nowrap;
@@ -1085,7 +1138,7 @@
             margin: 0 !important;
             padding: 0 !important;
             border: 0 !important;
-            font-size: 15pt !important;
+            font-size: 17pt !important;
             font-weight: 700 !important;
             line-height: 1.2 !important;
             white-space: nowrap;
@@ -1098,7 +1151,7 @@
             margin: 1mm 0 0 !important;
             padding: 0 !important;
             border: 0 !important;
-            font-size: 9pt !important;
+            font-size: 10pt !important;
             color: var(--paper-muted) !important;
             white-space: nowrap;
         }
@@ -1112,9 +1165,10 @@
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane {
             --lane-tone: var(--paper-good);
             grid-area: lane;
+            display: block !important;
             width: 100% !important;
             height: 7mm !important;
-            margin: 4mm 0 5mm !important;
+            margin: 3mm 0 9mm !important;
             opacity: 1 !important;
         }
 
@@ -1136,7 +1190,7 @@
             z-index: 1;
         }
 
-        /* A tick every ten years. */
+        /* A tick every ten years, with its figure under it. */
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade {
             left: calc(var(--decade, 0) * 100% / var(--lane-decades, 10));
             z-index: 0;
@@ -1144,6 +1198,28 @@
             height: 2.4mm;
             border-left: 0.75pt solid var(--paper-rule);
             translate: -50% -50%;
+        }
+
+        :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade::after {
+            content: attr(data-years);
+            position: absolute;
+            top: calc(100% + 2.4mm);
+            left: 0;
+            translate: -50% 0;
+            font-size: 8pt;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            color: var(--paper-muted) !important;
+        }
+
+        /* Paper ends at its margin, so the end figures stand inside. */
+        :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade[data-years="0"]::after {
+            translate: 0 0;
+        }
+
+        :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade:last-child::after {
+            translate: -100% 0;
         }
 
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane__bar {
@@ -1199,7 +1275,7 @@
             margin: 0 0 0.6mm !important;
             padding: 0 !important;
             border: 0 !important;
-            font-size: 7pt !important;
+            font-size: 8pt !important;
             font-weight: 700 !important;
             letter-spacing: 0.06em !important;
             text-transform: uppercase;
@@ -1208,7 +1284,7 @@
 
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-paper-facts dd {
             margin: 0 !important;
-            font-size: 11pt !important;
+            font-size: 12.5pt !important;
             font-weight: 700 !important;
             line-height: 1.2 !important;
             white-space: nowrap;
@@ -1219,7 +1295,8 @@
             flex-wrap: wrap;
             justify-content: flex-start !important;
             align-items: baseline;
-            column-gap: 2mm;
+            gap: 0 2mm !important;
+            min-height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
             border: 0 !important;
@@ -1240,8 +1317,9 @@
             width: auto !important;
             margin: 0 !important;
             padding: 0 !important;
+            min-width: 0 !important;
             font-family: inherit !important;
-            font-size: 11pt !important;
+            font-size: 12.5pt !important;
             font-weight: 700 !important;
             line-height: 1.2 !important;
         }
@@ -1251,26 +1329,31 @@
             padding: 0 !important;
             border: 0 !important;
             border-radius: 0 !important;
-            font-size: 8.5pt !important;
+            font-size: 9.5pt !important;
             font-weight: 400 !important;
+            line-height: 1.2 !important;
             color: var(--paper-muted) !important;
         }
 
-        /* Every value, in the screen's groups, as a row of name, value and unit. */
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 {
+        /* Every value, in the screen's groups, as a row of name, value and unit.
+           Each group lines its values and units up under one another, as
+           wide as its longest, so the names keep the rest of the line. */
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 {
             columns: 2;
-            column-gap: 10mm;
+            column-gap: 8mm;
         }
 
         /* Nor does paper keep the screen's focus, wake or settle states. */
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(fieldset, .biomarker-card, .biomarker-card *) {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(fieldset, .biomarker-card, .biomarker-card *) {
             opacity: 1 !important;
             transform: none !important;
             translate: none !important;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 fieldset {
-            display: block !important;
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 fieldset {
+            display: grid !important;
+            grid-template-columns: minmax(0, 1fr) minmax(11mm, max-content) minmax(11.5mm, max-content);
+            column-gap: 2mm;
             min-width: 0 !important;
             margin: 0 0 5mm !important;
             padding: 0 !important;
@@ -1278,7 +1361,7 @@
             break-inside: avoid;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 legend {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 legend {
             position: static !important;
             display: block !important;
             float: none !important;
@@ -1289,7 +1372,7 @@
             padding: 0 0 1mm !important;
             border: 0 !important;
             border-bottom: 0.75pt solid var(--paper-rule) !important;
-            font-size: 7.5pt !important;
+            font-size: var(--paper-group) !important;
             font-weight: 700 !important;
             letter-spacing: 0.08em !important;
             text-transform: uppercase;
@@ -1297,54 +1380,54 @@
             break-after: avoid;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card {
+            grid-column: 1 / -1;
             display: grid !important;
-            grid-template-columns: minmax(0, 1fr) 18mm 22mm;
+            grid-template-columns: subgrid;
             align-items: baseline;
-            column-gap: 2.5mm;
             width: auto !important;
             min-height: 0 !important;
             margin: 0 !important;
-            padding: 1.3mm 0 !important;
+            padding: var(--paper-row) 0 !important;
             border: 0 !important;
             border-bottom: 0.5pt solid var(--paper-hairline) !important;
             border-radius: 0 !important;
             break-inside: avoid;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card::before,
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card::after,
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header::before,
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header::after {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card::before,
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card::after,
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header::before,
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header::after {
             display: none !important;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(.biomarker-card-content, .input-group) {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 :is(.biomarker-card-content, .input-group) {
             display: contents !important;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-header {
             grid-area: 1 / 1 !important;
             display: block !important;
             min-height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
             border: 0 !important;
-            font-size: 8.5pt !important;
+            font-size: var(--paper-name) !important;
             font-weight: 400 !important;
             line-height: 1.3 !important;
             text-align: left !important;
+            text-wrap: pretty;
             cursor: auto;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group .visually-hidden {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group .visually-hidden {
             display: none !important;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group :is(input, select, .bioage-fixed-unit) {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group :is(input, select, .bioage-fixed-unit) {
             appearance: none !important;
             display: block !important;
-            width: 100% !important;
             min-width: 0 !important;
             height: auto !important;
             min-height: 0 !important;
@@ -1355,23 +1438,78 @@
             outline: 0 !important;
             font-family: inherit !important;
             line-height: 1.3 !important;
+            field-sizing: content;
             caret-color: transparent !important;
             -webkit-text-fill-color: currentColor !important;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group input {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group input {
             grid-area: 1 / 2 !important;
-            font-size: 9pt !important;
+            justify-self: end;
+            width: auto !important;
+            font-size: var(--paper-value) !important;
             font-weight: 700 !important;
             text-align: right !important;
             font-variant-numeric: tabular-nums;
         }
 
-        .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group :is(select, .bioage-fixed-unit) {
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content .input-group :is(select, .bioage-fixed-unit) {
             grid-area: 1 / 3 !important;
-            font-size: 8pt !important;
+            justify-self: start;
+            width: auto !important;
+            white-space: nowrap;
+            font-size: var(--paper-unit) !important;
             font-weight: 400 !important;
             color: var(--paper-muted) !important;
+        }
+
+        /* An update says, under each value, how it compares with the last. */
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card:has(.bioage-input-comparison-chip:not([hidden])) {
+            padding: calc(var(--paper-row) - 0.9mm) 0 calc(var(--paper-row) - 1mm) !important;
+        }
+
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content > .bioage-input-comparison-chip {
+            grid-area: 2 / 1 / auto / -1 !important;
+            justify-self: start;
+            display: flex !important;
+            flex-wrap: nowrap;
+            align-items: center;
+            gap: 1.2mm !important;
+            width: auto !important;
+            max-width: none !important;
+            margin: 0.2mm 0 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            font-size: var(--paper-change) !important;
+            font-weight: 400 !important;
+            line-height: 1.15 !important;
+            white-space: nowrap;
+        }
+
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content > .bioage-input-comparison-chip,
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .biomarker-card-content > .bioage-input-comparison-chip * {
+            color: var(--paper-muted) !important;
+        }
+
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .bioage-input-comparison-chip__previous {
+            margin: 0 0.6mm 0 0 !important;
+            padding: 0 1.8mm 0 0 !important;
+            border-right: 0.5pt solid var(--paper-hairline) !important;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .bioage-input-comparison-chip i {
+            display: block;
+            width: 2.6mm !important;
+            height: 2.6mm !important;
+            font-size: 2.6mm !important;
+        }
+
+        .play-flow-route #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 .bioage-input-comparison-chip i svg {
+            display: block;
+            width: 100%;
+            height: 100%;
         }
     }
 
@@ -1475,7 +1613,7 @@
         .lab-score h1 {
             grid-area: title;
             margin: 0 0 1mm !important;
-            font-size: 8pt !important;
+            font-size: 9pt !important;
             font-weight: 700 !important;
             letter-spacing: 0.12em !important;
             text-transform: uppercase;
@@ -1489,13 +1627,13 @@
         }
 
         .lab-age strong {
-            font-size: 40pt !important;
+            font-size: 46pt !important;
             line-height: 1 !important;
             letter-spacing: 0 !important;
         }
 
         .lab-age b {
-            font-size: 15pt !important;
+            font-size: 17pt !important;
             color: var(--paper-good) !important;
         }
 
@@ -1504,7 +1642,7 @@
         }
 
         .lab-age span {
-            font-size: 9pt !important;
+            font-size: 10pt !important;
             color: var(--paper-muted) !important;
         }
 
@@ -1546,7 +1684,7 @@
         .lab-scale {
             grid-area: scale;
             margin: 0 0 5mm !important;
-            font-size: 7.5pt !important;
+            font-size: 8pt !important;
             color: var(--paper-muted) !important;
         }
 
@@ -1558,8 +1696,9 @@
             padding: 1.5mm 0 0 !important;
             border: 0 !important;
             border-top: 0.75pt solid var(--paper-rule) !important;
-            font-size: 7pt !important;
+            font-size: 8pt !important;
             font-weight: 700 !important;
+            line-height: 1.3 !important;
             letter-spacing: 0.06em;
             text-transform: uppercase;
             color: var(--paper-muted) !important;
@@ -1580,7 +1719,7 @@
         .lab-score p b {
             display: block;
             margin-top: 0.6mm;
-            font-size: 11pt !important;
+            font-size: 12.5pt !important;
             letter-spacing: 0;
             text-transform: none;
         }
@@ -1592,16 +1731,22 @@
             margin: 0 !important;
             padding: 1.5mm 0 0 !important;
             border-top: 0.75pt solid var(--paper-rule) !important;
-            font-size: 7pt !important;
+            font-size: 8pt !important;
             font-weight: 700 !important;
+            line-height: 1.3 !important;
             letter-spacing: 0.06em !important;
             text-transform: uppercase;
             color: var(--paper-muted) !important;
         }
 
+        /* Every figure of the row on one baseline. */
+        .lab-score p:not([hidden]),
+        .lab-rank > div:not(.lab-distribution) {
+            align-self: last baseline;
+        }
+
         .lab-rank > div:not(.lab-distribution) {
             grid-area: rank;
-            align-self: end;
             padding-top: 0 !important;
             border-top: 0 !important;
             letter-spacing: 0;
@@ -1611,12 +1756,12 @@
         .lab-rank strong {
             margin-right: 1.5mm !important;
             font-family: inherit !important;
-            font-size: 11pt !important;
+            font-size: 12.5pt !important;
             font-weight: 700 !important;
         }
 
         .lab-rank span {
-            font-size: 8.5pt !important;
+            font-size: 9.5pt !important;
             font-weight: 400 !important;
         }
 
