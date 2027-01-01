@@ -8,9 +8,8 @@ internal static class SubmissionEmail
     private static readonly EmailAddressAttribute Validator = new();
     private static readonly IdnMapping Idn = new();
 
-    // Only exact domains offered as public or self-destructing inboxes. Private relays,
-    // customer domains and random-looking local parts are legitimate.
-    private static readonly HashSet<string> TemporaryInboxDomains = new(StringComparer.OrdinalIgnoreCase)
+    // Match exact domains. Private relays, customer domains and random-looking local parts are legitimate.
+    private static readonly HashSet<string> BlockedInboxDomains = new(StringComparer.OrdinalIgnoreCase)
     {
         "harakirimail.com", "inboxkitten.com", "mailcatch.com", "maildrop.cc",
         "mailforspam.com", "mailinator.com", "mailnesia.com", "yopmail.com",
@@ -24,7 +23,9 @@ internal static class SubmissionEmail
         // Expiring inboxes at fex.plus
         "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua",
         // Expiring inboxes at temp-mail.io
-        "bwmyga.com"
+        "bwmyga.com", "ooynib.com",
+        // Confirmed campaign submissions
+        "leop-probe.io"
     };
 
     internal static string? Normalize(string? input)
@@ -55,6 +56,6 @@ internal static class SubmissionEmail
             try { domain = Idn.GetAscii(domain); }
             catch (ArgumentException) { return false; }
         }
-        return TemporaryInboxDomains.Contains(domain.TrimEnd('.'));
+        return BlockedInboxDomains.Contains(domain.TrimEnd('.'));
     }
 }
