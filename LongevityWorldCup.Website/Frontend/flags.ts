@@ -59,6 +59,225 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         return flagIconCodes.get(getFlagFilterKey(flag)) ?? "";
     }
 
+    // ===== Other names =====
+    // A visitor may call a flag by the name its people write ("Deutschland"),
+    // by its short English name ("UK") or in their own language. The browser
+    // names every two-letter region, so there is no list to keep. The
+    // languages stay few on purpose: all of the browser's languages at once
+    // turn everyday words into countries ("man", "tai", "sec", "bi").
+    // The European Union's flag belongs to no country, and Holland is the
+    // one common name the browser doesn't know.
+    const unnamedRegions = new Set(["EU"]);
+    const extraRegionNames: Readonly<Record<string, readonly string[]>> = { NL: ["Holland"] };
+    const regionNames = new Map<string, FlagOtherName[]>();
+    const regionsByName = new Map<string, Set<string>>();
+    const regionNamers = new Map<string, Intl.DisplayNames | null>();
+    const flagNameListeners = new Set<() => void>();
+    const searchKeys = new Map<string, string>();
+    let flagNamesWork: ((budget: number) => boolean) | null = null;
+    let flagNamesReady: Promise<void> | null = null;
+
+    // Accents fold in Latin, Greek and Cyrillic, as the site's keys already do.
+    // Elsewhere a mark is part of the letter (Thai vowels, Japanese voicing).
+    function searchKey(value: unknown): string {
+        const text = String(value || "");
+        let key = searchKeys.get(text);
+        if (key === undefined) {
+            key = text.normalize("NFD")
+                .replace(/([\u0041-\u052f\u1e00-\u1fff])[\u0300-\u036f\u0483-\u0489]+/g, "$1")
+                .normalize("NFC").toLowerCase()
+                .replace(/[^\p{L}\p{M}\p{Nd}]+/gu, " ")
+                .trim();
+            if (searchKeys.size < 4000) searchKeys.set(text, key);
+        }
+        return key;
+    }
+
+    function regionNamer(language: string, style: "long" | "short"): Intl.DisplayNames | null {
+        const id = language + " " + style;
+        let namer = regionNamers.get(id);
+        if (namer === undefined) {
+            namer = null;
+            try {
+                const candidate = new Intl.DisplayNames([language], { type: "region", style, fallback: "none" });
+                // A language the browser lacks falls back to another; that one is not the one asked for.
+                if (new Intl.Locale(candidate.resolvedOptions().locale).language === new Intl.Locale(language).language) namer = candidate;
+            } catch {
+                // An unknown language names nothing.
+            }
+            regionNamers.set(id, namer);
+        }
+        return namer;
+    }
+
+    function addRegionName(region: string, name: string | undefined, lang: string): void {
+        const key = searchKey(name);
+        if (!name || !key) return;
+        let names = regionNames.get(region);
+        if (!names) regionNames.set(region, names = []);
+        if (!names.some(other => other.key === key)) names.push({ name, key, lang });
+        let regions = regionsByName.get(key);
+        if (!regions) regionsByName.set(key, regions = new Set());
+        regions.add(region);
+    }
+
+    function nameRegion(region: string, language: string, style: "long" | "short" = "long"): void {
+        const namer = regionNamer(language, style);
+        if (namer) addRegionName(region, namer.of(region), namer.resolvedOptions().locale);
+    }
+
+    function later(callback: () => void): void {
+        if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(callback, { timeout: 120 });
+        else window.setTimeout(callback, 16);
+    }
+
+    // Naming some 250 regions takes a slow phone a few hundred milliseconds,
+    // so the names arrive in short slices between key presses, starting when
+    // a flag field is first used. The visitor's languages and English come first.
+    function prepareFlagNames(): Promise<void> {
+        if (flagNamesReady) return flagNamesReady;
+        const regions = Array.from(new Set(Array.from(flagIconCodes.values())
+            .filter(code => /^[a-z]{2}$/.test(code))
+            .map(code => code.toUpperCase())))
+            .filter(region => !unnamedRegions.has(region));
+        const visitor = Array.from(new Set([...(navigator.languages ?? []), navigator.language].filter(Boolean)));
+        const passes: ((region: string) => void)[] = [
+            region => {
+                for (const language of visitor) nameRegion(region, language);
+                nameRegion(region, "en");
+                nameRegion(region, "en", "short");
+                extraRegionNames[region]?.forEach(name => addRegionName(region, name, "en"));
+            },
+            region => {
+                let own = "";
+                try {
+                    own = new Intl.Locale("und", { region }).maximize().language;
+                } catch {
+                    // A region without a likely language keeps the names it has.
+                }
+                if (own && own !== "und") nameRegion(region, own);
+            }
+        ];
+        let pass = 0;
+        let index = 0;
+        flagNamesWork = budget => {
+            const until = performance.now() + budget;
+            while (pass < passes.length) {
+                passes[pass]!(regions[index]!);
+                if (++index === regions.length) {
+                    pass++;
+                    index = 0;
+                    queueMicrotask(() => flagNameListeners.forEach(listener => listener()));
+                }
+                if (performance.now() >= until) break;
+            }
+            return pass === passes.length;
+        };
+        flagNamesReady = new Promise(resolve => {
+            const step = (): void => {
+                if (!flagNamesWork || flagNamesWork(4)) {
+                    flagNamesWork = null;
+                    resolve();
+                } else {
+                    later(step);
+                }
+            };
+            later(step);
+        });
+        return flagNamesReady;
+    }
+
+    // A decision about a typed name waits for every name, not a slice of them.
+    function finishFlagNames(): void {
+        void prepareFlagNames();
+        if (flagNamesWork?.(Infinity)) flagNamesWork = null;
+    }
+
+    function onFlagNames(listener: () => void): void {
+        flagNameListeners.add(listener);
+    }
+
+    // Every key press compares the query with some 400 flags, so what each
+    // flag and the query fold to is worked out once.
+    interface FlagFacts { key: string; filterKey: string; region: string }
+    const flagFacts = new Map<string, FlagFacts>();
+    let queryFacts: { text: string; typed: string; terms: string[]; filterKey: string } | null = null;
+
+    function factsOf(flag: unknown): FlagFacts {
+        const text = String(flag || "");
+        let facts = flagFacts.get(text);
+        if (!facts) {
+            const name = getCanonicalFlagName(text);
+            const filterKey = normalizeFlagKey(name);
+            const code = flagIconCodes.get(filterKey) ?? "";
+            facts = { key: searchKey(name), filterKey, region: /^[a-z]{2}$/.test(code) ? code.toUpperCase() : "" };
+            if (flagFacts.size < 4000) flagFacts.set(text, facts);
+        }
+        return facts;
+    }
+
+    function factsOfQuery(query: unknown) {
+        const text = String(query || "");
+        if (queryFacts?.text !== text) {
+            const typed = searchKey(text);
+            queryFacts = { text, typed, terms: typed.split(" "), filterKey: getFlagFilterKey(text) };
+        }
+        return queryFacts;
+    }
+
+    // Folded between key presses while the field waits, so the first letter
+    // costs no more than the next.
+    function warmFlagFacts(names: readonly unknown[]): void {
+        let index = 0;
+        const step = (): void => {
+            const until = performance.now() + 4;
+            while (index < names.length && performance.now() < until) factsOf(names[index++]);
+            if (index < names.length) later(step);
+        };
+        later(step);
+    }
+
+    function getFlagOtherNames(flag: unknown): readonly FlagOtherName[] {
+        const region = factsOf(flag).region;
+        return region ? regionNames.get(region) ?? [] : [];
+    }
+
+    function startsWord(text: string, term: string): boolean {
+        return text.startsWith(term) || text.includes(" " + term);
+    }
+
+    // A query finds a flag by the site's name for it, as before, or by one of
+    // its other names, which then shows why the flag is there. An exact name
+    // in any of them comes before a partial one.
+    function matchFlagName(flag: unknown, query: unknown): FlagNameMatch | null {
+        const { typed, terms, filterKey } = factsOfQuery(query);
+        if (!typed) return { exact: false };
+        const facts = factsOf(flag);
+        const own = terms.every(term => startsWord(facts.key, term));
+        const exact = facts.filterKey === filterKey;
+        const others = facts.region ? regionNames.get(facts.region) ?? [] : [];
+        const alias = others.find(other => other.key === typed)
+            ?? (own ? undefined : others.find(other => terms.every(term => startsWord(other.key, term))));
+        if (!own && !exact && !alias) return null;
+        return { exact: exact || alias?.key === typed, alias: own ? undefined : alias };
+    }
+
+    // A whole name that belongs to exactly one country on offer. A name the
+    // site already flies, the visitor's own team included, is never replaced.
+    function findFlagByName(query: unknown, options: readonly FlagOption[]): FlagOption | null {
+        const typed = searchKey(query);
+        const flagKey = getFlagFilterKey(query);
+        if (Array.from(typed).length < 2 || options.some(option => option.key === flagKey)) return null;
+        finishFlagNames();
+        const regions = regionsByName.get(typed);
+        if (regions?.size !== 1) return null;
+        const region = Array.from(regions)[0]!;
+        // A flag of its own by that name, such as England, stays itself.
+        const catalogued = flagIconCodes.get(flagKey);
+        if (catalogued && catalogued !== region.toLowerCase()) return null;
+        return options.find(option => factsOf(option.name).region === region) ?? null;
+    }
+
     function escapeHtml(text: unknown): string {
         if (typeof window.escapeHTML === "function") {
             return window.escapeHTML(String(text || ""));
@@ -181,22 +400,39 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
     }
 
     function matchesFlagOption(option: FlagOption, query: unknown): boolean {
-        const normalizedQuery = normalizeFlagKey(query);
-        if (!normalizedQuery) return true;
-        return new RegExp(`(?:^|\\s)${escapeRegExp(normalizedQuery)}`).test(normalizeFlagKey(option.name));
+        return matchFlagName(option.name, query) !== null;
     }
 
+    function foldCharacter(character: string): string {
+        const parts = character.normalize("NFD");
+        return (/^[\u0041-\u052f\u1e00-\u1fff]/.test(parts) ? parts.replace(/[\u0300-\u036f\u0483-\u0489]/g, "") : character).toLowerCase();
+    }
+
+    // "Osterr" lights up the start of "Österreich", as the search found it.
     function renderHighlightedFlagName(name: unknown, query: unknown): string {
         const text = String(name || "");
         const trimmedQuery = String(query || "").trim();
         if (!trimmedQuery) return escapeHtml(text);
 
-        const pattern = new RegExp(`(^|[^\\p{L}\\p{Nd}])${escapeRegExp(trimmedQuery.toLowerCase())}`, "u");
-        const found = pattern.exec(text.toLowerCase());
+        let folded = "";
+        const origins: number[] = [];
+        for (let index = 0; index < text.length;) {
+            const character = String.fromCodePoint(text.codePointAt(index)!);
+            for (const unit of foldCharacter(character).split("")) {
+                folded += unit;
+                origins.push(index);
+            }
+            index += character.length;
+        }
+        const foldedQuery = Array.from(trimmedQuery, foldCharacter).join("");
+        const pattern = new RegExp(`(^|[^\\p{L}\\p{Nd}])${escapeRegExp(foldedQuery)}`, "u");
+        const found = pattern.exec(folded);
         if (!found) return escapeHtml(text);
-        const match = found.index + (found[1] || "").length;
+        const start = found.index + (found[1] || "").length;
+        const from = origins[start] ?? text.length;
+        const to = origins[start + foldedQuery.length] ?? text.length;
 
-        return `${escapeHtml(text.slice(0, match))}<strong>${escapeHtml(text.slice(match, match + trimmedQuery.length))}</strong>${escapeHtml(text.slice(match + trimmedQuery.length))}`;
+        return `${escapeHtml(text.slice(0, from))}<strong>${escapeHtml(text.slice(from, to))}</strong>${escapeHtml(text.slice(to))}`;
     }
 
     function renderFlagOptionLabel(flag: unknown, query: unknown = ""): string {
@@ -245,6 +481,23 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         input.classList.add("lwc-flag-input");
         input.parentElement?.appendChild(slot);
 
+        // A whole country name typed and left without a pick becomes that
+        // country. The words typed wait at the field's end, in the tile a
+        // custom flag wears, one press from coming back. A name brought back
+        // this way is the visitor's own and is never changed again.
+        const undo = document.createElement("button");
+        undo.type = "button";
+        undo.className = "lwc-flag-undo";
+        undo.title = "Restore flag";
+        undo.hidden = true;
+        undo.innerHTML = `<i class="fas fa-undo" aria-hidden="true"></i><span class="lwc-flag-undo__name"></span>`;
+        input.parentElement?.appendChild(undo);
+        let settledFlag = "";
+        let typedFlag = "";
+        let keptFlag = "";
+        let settledAt = -Infinity;
+        let holdOpen = false;
+
         function placeSlot(): void {
             const parent = input.parentElement;
             if (!parent || slot.parentElement !== parent) return;
@@ -252,7 +505,115 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             slot.style.left = input.offsetLeft + "px";
             slot.style.top = input.offsetTop + input.offsetHeight / 2 + "px";
             slot.hidden = input.offsetHeight === 0;
+            placeUndo();
         }
+
+        // Inside the field's end, where a finished field shows its check. At
+        // high zoom it sits on the corner, as the check does, and the flag
+        // name keeps the line.
+        function placeUndo(): void {
+            const parent = input.parentElement;
+            // A tile on its way out gives the field its end back at once.
+            if (undo.hidden || undo.disabled || !parent) return;
+            const corner = getComputedStyle(undo).getPropertyValue("--lwc-flag-undo-corner").trim() === "1";
+            const inset = corner ? -2 : 7;
+            undo.style.right = parent.clientWidth - input.offsetLeft - input.offsetWidth + inset + "px";
+            undo.style.top = input.offsetTop + (corner ? input.offsetHeight + 5 : input.offsetHeight / 2) + "px";
+            if (corner) input.style.removeProperty("padding-right");
+            else input.style.paddingRight = undo.offsetWidth + 2 * inset + "px";
+        }
+
+        function showUndo(typed: string, flag: string): void {
+            const appearing = undo.hidden || undo.disabled;
+            typedFlag = typed;
+            settledFlag = flag;
+            undo.querySelector(".lwc-flag-undo__name")!.textContent = typed;
+            undo.setAttribute("aria-label", "Restore flag: " + typed);
+            undo.disabled = false;
+            undo.hidden = false;
+            undo.getAnimations().forEach(animation => animation.cancel());
+            input.classList.add("lwc-flag-input--undo");
+            placeUndo();
+            if (appearing && prefersMotion()) {
+                undo.animate([{ opacity: 0, translate: "-12px 0" }, { opacity: 1, translate: "0 0" }],
+                    { duration: 220, delay: 120, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "backwards" });
+            }
+        }
+
+        function hideUndo(): void {
+            if (undo.hidden) return;
+            undo.getAnimations().forEach(animation => animation.cancel());
+            undo.hidden = true;
+            undo.disabled = false;
+            settledFlag = "";
+            input.classList.remove("lwc-flag-input--undo");
+            input.style.removeProperty("padding-right");
+        }
+
+        // Turn a typed country name into the country, as a pick would. The
+        // tile flies from its row when the list still shows it.
+        function settleTypedFlag(): boolean {
+            const typed = input.value.trim();
+            if (composing || !typed || typed === settledFlag || searchKey(typed) === keptFlag) return false;
+            const option = findFlagByName(typed, options.getOptions());
+            if (!option) return false;
+            const row = optionRows().find(item => item.dataset["value"] === option.name);
+            const tile = row?.querySelector(".lwc-flag-tile")?.getBoundingClientRect();
+            try {
+                choosing = !!tile?.width && prefersMotion();
+                input.value = option.name;
+                choosing = true;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            } finally {
+                choosing = false;
+            }
+            showUndo(typed, option.name);
+            dismiss();
+            flyToSlot(tile);
+            return true;
+        }
+
+        undo.addEventListener("click", event => {
+            if (undo.disabled || undo.hidden) return;
+            const typed = typedFlag;
+            keptFlag = searchKey(typed);
+            // A second press lands on the fading tile, not on the field under it.
+            undo.disabled = true;
+            if (event.detail === 0) {
+                holdOpen = true;
+                try {
+                    input.focus({ preventScroll: true });
+                } finally {
+                    holdOpen = false;
+                }
+            }
+            try {
+                input.value = typed;
+                choosing = true;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            } finally {
+                choosing = false;
+            }
+            settledFlag = "";
+            input.classList.remove("lwc-flag-input--undo");
+            input.style.removeProperty("padding-right");
+            const leave = () => {
+                if (undo.disabled) {
+                    undo.hidden = true;
+                    undo.disabled = false;
+                }
+            };
+            if (prefersMotion()) {
+                undo.animate([{ opacity: 1 }, { opacity: 0, translate: "8px 0" }],
+                    { duration: 160, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" });
+            } else {
+                undo.style.visibility = "hidden";
+            }
+            window.setTimeout(() => {
+                undo.style.removeProperty("visibility");
+                leave();
+            }, 450);
+        });
 
         let activeFlight: Animation | null = null;
 
@@ -310,10 +671,18 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             Object.defineProperty(input, "value", {
                 configurable: true,
                 get() { return get.call(this); },
-                set(next: string) { set.call(this, next); syncSlot(); }
+                set(next: string) {
+                    set.call(this, next);
+                    syncSlot();
+                    // A restored draft or original replaces the settled flag.
+                    if (!undo.disabled && String(next).trim() !== settledFlag) hideUndo();
+                }
             });
         }
-        input.addEventListener("change", syncSlot);
+        // Leaving the field settles a typed country name before anything else reads it.
+        input.addEventListener("change", () => {
+            if (!settleTypedFlag()) syncSlot();
+        });
         // Native autofill/history restoration can bypass the instance setter.
         window.addEventListener("pageshow", event => {
             if (event.persisted) composing = false;
@@ -496,11 +865,15 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         function render(): void {
             const query = input.value.trim();
             const available = options.getOptions();
-            const terms = query.split(/\s+/).filter(Boolean);
-            const flagKey = getFlagFilterKey(query);
-            const matches = options.hideExactMatch && available.some(option => option.name === query)
+            // The list keeps its order by team size; a whole name, in any
+            // language, comes before every partial one.
+            const found = options.hideExactMatch && available.some(option => option.name === query)
                 ? []
-                : available.filter(option => option.key === flagKey || terms.every(term => matchesFlagOption(option, term))).slice(0, options.limit);
+                : available.flatMap(option => {
+                    const match = matchFlagName(option.name, query);
+                    return match ? [{ option, match }] : [];
+                }).sort((a, b) => Number(b.match.exact) - Number(a.match.exact)).slice(0, options.limit);
+            const matches = found.map(entry => entry.option);
             if (!matches.length || !input.parentElement) {
                 close();
                 return;
@@ -538,7 +911,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 }, { root: activeList, rootMargin: "440px 0px" });
             }
             const busiest = Math.max(1, ...available.map(option => option.count));
-            matches.forEach((option, index) => {
+            found.forEach(({ option, match }, index) => {
                 const item = document.createElement("div");
                 item.className = "autocomplete-item";
                 item.id = listId + "-option-" + index;
@@ -546,8 +919,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 item.setAttribute("aria-selected", "false");
                 item.dataset["value"] = option.name;
                 item.style.setProperty("--lwc-flag-share", String(option.count / busiest));
+                // The site's name stays the row's name. The name that was
+                // typed sits under it, so a row the query doesn't spell explains itself.
+                const alias = match.alias
+                    ? ` <span class="lwc-flag-alias" lang="${escapeHtml(match.alias.lang)}">${renderHighlightedFlagName(match.alias.name, query)}</span>`
+                    : "";
                 item.innerHTML = renderFlagTile(option.name)
-                    + `<span class="lwc-flag-name">${renderHighlightedFlagName(getCanonicalFlagName(option.name), query)}</span>`
+                    + `<span class="lwc-flag-name">${renderHighlightedFlagName(getCanonicalFlagName(option.name), match.alias ? "" : query)}${alias}</span>`
                     + (option.count > 0 ? `<span class="lwc-flag-share" aria-hidden="true"></span>` : "");
                 if (flagObserver && index >= initialRows) {
                     item.classList.add("lwc-flag-pending");
@@ -591,7 +969,15 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             render();
         }
 
-        input.addEventListener("focus", open);
+        input.addEventListener("focus", () => {
+            void prepareFlagNames();
+            warmFlagFacts(options.getOptions().map(option => option.name));
+            if (!holdOpen) open();
+        });
+        // Names arriving while the visitor types can add rows, such as Germany under "Deutsch".
+        onFlagNames(() => {
+            if (wantsSuggestions && !composing && document.activeElement === input && input.value.trim()) render();
+        });
         // Keep the last committed flag while the keyboard is choosing a character.
         function startComposition(): void {
             if (composing) return;
@@ -608,7 +994,9 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (event instanceof InputEvent && event.isComposing) startComposition();
             if (composing) return;
             syncSlot();
-            if (!choosing) open();
+            if (choosing) return;
+            hideUndo();
+            open();
         });
         input.addEventListener("compositionend", () => {
             finishComposition();
@@ -632,10 +1020,21 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             } else if (event.key === "Enter" && currentFocus >= 0 && list) {
                 event.preventDefault();
                 optionRows()[currentFocus]?.dispatchEvent(new MouseEvent("mousedown"));
+            } else if (event.key === "Enter") {
+                // Enter on a typed country name shows the country first; the
+                // form's own Enter waits for a press made after seeing it.
+                if (event.timeStamp < settledAt + 450) {
+                    event.preventDefault();
+                } else if (!event.repeat && settleTypedFlag()) {
+                    event.preventDefault();
+                    settledAt = event.timeStamp;
+                }
             } else if (event.key === "Escape") {
                 if (list) event.preventDefault();
                 dismiss();
             } else if (event.key === "Tab") {
+                // Settle before the list closes, so the tile can fly from its row.
+                settleTypedFlag();
                 dismiss();
             }
         });
@@ -668,9 +1067,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         getFlagFilterKey,
         getFlagHref,
         getFlagIconCode,
+        getFlagOtherNames,
         getFlagRouteSlug,
+        matchFlagName,
         matchesFlagOption,
         normalizeFlagKey,
+        onFlagNames,
+        prepareFlagNames,
         renderFlagIcon,
         renderFlagTile,
         renderFlagLabel,

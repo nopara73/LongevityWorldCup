@@ -4,7 +4,10 @@
  *   over when the value lands on a different flag; custom flags get a
  *   monogram tile of the same size, an empty field a dashed tile.
  * Suggestions keep the active accent on the row as names wrap or filter.
- * Pick: the chosen tile flies into the slot and the field's underline sweeps. */
+ * Pick: the chosen tile flies into the slot and the field's underline sweeps.
+ * Another name: a row found by the name that was typed shows it under the
+ *   site's own; a whole country name left unpicked becomes the country, and
+ *   the typed words wait at the field's end in a custom flag's tile. */
 
 /* ===== Tiles ===== */
 .lwc-flag-tile {
@@ -96,6 +99,69 @@ input.lwc-flag-input.lwc-flag-input--landed {
     animation: lwc-flag-landed 360ms var(--lwc-ease-standard, ease) both;
 }
 
+/* ===== Typed name ===== */
+.lwc-flag-undo {
+    position: absolute;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    box-sizing: border-box;
+    max-width: 45%;
+    min-height: 1.75rem;
+    margin: 0;
+    padding: 0.2em 0.6em;
+    border: 0;
+    border-radius: 4px;
+    background: var(--lwc-surface-muted);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-ink, #17212b) 14%, transparent);
+    color: var(--lwc-muted, #5b6b79);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.2;
+    transform: translateY(-50%);
+    cursor: pointer;
+    transition: color 140ms var(--lwc-ease-standard, ease), box-shadow 140ms var(--lwc-ease-standard, ease);
+}
+
+.lwc-flag-undo[hidden] {
+    display: none;
+}
+
+/* A finger gets the field's height to aim at. */
+.lwc-flag-undo::before {
+    content: "";
+    position: absolute;
+    inset: -0.5rem -0.25rem;
+}
+
+.lwc-flag-undo > i {
+    flex: none;
+    font-size: 0.9em;
+}
+
+.lwc-flag-undo__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lwc-flag-undo:hover:not(:disabled) {
+    color: var(--lwc-accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-accent) 45%, transparent);
+}
+
+.lwc-flag-undo:focus-visible {
+    outline: 2px solid var(--lwc-accent);
+    outline-offset: 2px;
+}
+
+.lwc-flag-undo:disabled {
+    cursor: default;
+}
+
 /* ===== Suggestion tray ===== */
 .autocomplete-items.lwc-flag-suggestions {
     position: absolute;
@@ -161,6 +227,15 @@ input.lwc-flag-input.lwc-flag-input--landed {
     font-weight: 700;
 }
 
+.autocomplete-items.lwc-flag-suggestions .lwc-flag-alias {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--lwc-muted, #5b6b79);
+    font-size: 0.82em;
+    font-weight: 500;
+    line-height: 1.25;
+}
+
 /* How many athletes already fly the flag, as a hairline under the name. */
 .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
     position: absolute;
@@ -214,6 +289,29 @@ input.lwc-flag-input.lwc-flag-input--landed {
     .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
         inset: auto 2cqi 5px 18cqi;
     }
+
+    /* The typed name's tile keeps its arrow on the corner, like the check. */
+    .lwc-flag-undo {
+        --lwc-flag-undo-corner: 1;
+        width: 22px;
+        max-width: none;
+        height: 22px;
+        min-height: 0;
+        padding: 0;
+        justify-content: center;
+        border-radius: var(--lwc-radius-pill, 999px);
+        box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 3px color-mix(in srgb, var(--lwc-ink, #17212b) 14%, transparent);
+        font-size: min(0.8rem, 15px);
+        transform: translateY(-100%);
+    }
+
+    .lwc-flag-undo::before {
+        inset: -11px;
+    }
+
+    .lwc-flag-undo__name {
+        display: none;
+    }
 }
 
 /* Leave a full first suggestion beside the enlarged field and a pinned dock. */
@@ -249,7 +347,8 @@ input.lwc-flag-input.lwc-flag-input--landed {
 
 :root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions > .autocomplete-item,
 :root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions .lwc-flag-tile,
-:root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
+:root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions .lwc-flag-share,
+:root[data-lwc-motion="off"] .lwc-flag-undo {
     transition: none;
 }
 
@@ -265,7 +364,8 @@ input.lwc-flag-input.lwc-flag-input--landed {
 @media (prefers-reduced-motion: reduce) {
     .autocomplete-items.lwc-flag-suggestions > .autocomplete-item,
     .autocomplete-items.lwc-flag-suggestions .lwc-flag-tile,
-    .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
+    .autocomplete-items.lwc-flag-suggestions .lwc-flag-share,
+    .lwc-flag-undo {
         transition: none;
     }
 

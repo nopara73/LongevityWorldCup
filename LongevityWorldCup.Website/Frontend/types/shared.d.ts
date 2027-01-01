@@ -89,13 +89,29 @@ interface LwcFlagsApi {
     getFlagFilterKey(flag: unknown): string;
     getFlagHref(flag: unknown): string;
     getFlagIconCode(flag: unknown): string;
+    getFlagOtherNames(flag: unknown): readonly FlagOtherName[];
     getFlagRouteSlug(flag: unknown): string;
+    matchFlagName(flag: unknown, query: unknown): FlagNameMatch | null;
     matchesFlagOption(option: FlagOption, query: unknown): boolean;
     normalizeFlagKey(flag: unknown): string;
+    onFlagNames(listener: () => void): void;
+    prepareFlagNames(): Promise<void>;
     renderFlagIcon(flag: unknown, className?: string): string;
     renderFlagTile(flag: unknown): string;
     renderFlagLabel(flag: unknown): string;
     renderFlagOptionLabel(flag: unknown, query?: unknown): string;
+}
+
+/** Another name of a flag's country, as the browser writes it in one language. */
+interface FlagOtherName {
+    readonly name: string;
+    readonly key: string;
+    readonly lang: string;
+}
+
+interface FlagNameMatch {
+    readonly exact: boolean;
+    readonly alias?: FlagOtherName | undefined;
 }
 
 interface FlagAutocompleteOptions {

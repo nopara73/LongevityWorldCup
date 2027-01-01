@@ -4106,6 +4106,14 @@ function resetFilterSearch() {
 }
 
 filterSearch?.addEventListener('input', () => filterSidebarChoices(true));
+// A flag can be found by its country's other names ("Deutschland", "UK").
+// They arrive in slices once the finder is first used.
+filterSearch?.addEventListener('focus', () => {
+    Promise.resolve(window.modulesReady).then(() => {
+        window.LwcFlags?.onFlagNames(() => { if (filterSearch.value.trim()) filterSidebarChoices(); });
+        return window.LwcFlags?.prepareFlagNames();
+    }).catch(() => {});
+}, { once: true });
 sidebar?.querySelector('.sidebar-finder button')?.addEventListener('click', () => {
     resetFilterSearch();
     filterSearch.focus({ preventScroll: true });
