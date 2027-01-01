@@ -407,6 +407,11 @@ public sealed class BiomarkerHistoryBrowserTests(
         Assert.All(sheet.PerRow[..^1], count => Assert.Equal(columns, count));
         Assert.InRange(sheet.PerRow[^1], 1, columns);
         Assert.True(sheet.Overflow <= 1, $"The sheet overflowed by {sheet.Overflow}px at {width}px.");
+        Assert.True(await table.Locator(".result-domain-start").EvaluateAllAsync<bool>("""
+            rows => rows.length > 0 && rows.every(row =>
+                getComputedStyle(row).boxShadow.includes('inset') &&
+                [...row.cells].every(cell => getComputedStyle(cell).boxShadow === 'none'))
+            """), $"Each group divider should span the label and value in one line at {width}px.");
 
         // The second biomarker opens below its whole row, across the sheet, and its
         // one dated reading stays in the accessible ledger without repeating on screen.

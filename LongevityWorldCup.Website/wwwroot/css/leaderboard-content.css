@@ -4380,8 +4380,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
 #detailsModal .result-clock + .result-detail-row + .result-first-biomarker > *{ border-top-width:2px; }
-/* Draw the group rule inside the cells, clear of the collapsed row borders. */
-#detailsModal .result-summary.result-domain-start > :is(th,td){
+/* Table cells share a top edge. On a single-test sheet the label and value
+   flex independently, so the row draws the whole group divider. */
+#detailsModal .biomarker-overview-table:not([data-one-test]) .result-domain-start > :is(th,td),
+#detailsModal .biomarker-overview-table[data-one-test] .result-domain-start{
     box-shadow:inset 0 1px var(--athlete-modal-border);
 }
 /* A domain pressed on the radar lights its group in that clock's colour. */
@@ -5085,6 +5087,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     flex-wrap:wrap;
     align-content:center;
     align-items:center;
+    border-top:0;
     border-bottom:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
 }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary > :is(th,td){
