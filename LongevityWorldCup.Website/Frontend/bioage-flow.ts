@@ -695,6 +695,22 @@ interface Window {
     const reportStates = new WeakMap<HTMLFormElement, BioageReportState>();
     const reportSyncs = new WeakSet<BioageBiomarkerEntryController>();
     let movingReportUnits = false;
+    // Strips come and go in fields other than the one in use, often above it
+    // (urea above glucose). The control in use stays where the finger left it.
+    let reportKeepArmed = false;
+    let reportKeepTarget: EventTarget | null | undefined = null;
+    type BioageReportKeep = { element: HTMLElement; top: number };
+    let reportKeep: BioageReportKeep | null = null;
+
+    function beforeReportChange(): void {
+        if (!reportKeepArmed) return;
+        reportKeepArmed = false;
+        // The field just edited, or else the control in use. A pressed band is
+        // already gone by now; its field is what the finger is over.
+        const edited = reportKeepTarget instanceof HTMLElement && reportKeepTarget.getClientRects().length ? reportKeepTarget : null;
+        const focused = edited ?? document.activeElement;
+        if (focused instanceof HTMLElement && focused !== document.body) reportKeep = { element: focused, top: focused.getBoundingClientRect().top };
+    }
 
     function getReportState(form: HTMLFormElement): BioageReportState {
         let state = reportStates.get(form);
@@ -795,7 +811,10 @@ interface Window {
         let strip = document.getElementById(id);
         const key = choices.map(option => option.index).join(' ');
         if (!choices.length) {
-            if (strip && !strip.hidden) strip.hidden = true;
+            if (strip && !strip.hidden) {
+                beforeReportChange();
+                strip.hidden = true;
+            }
             return;
         }
         if (!strip) {
@@ -817,9 +836,11 @@ interface Window {
             });
             guardHeldUnitKey(strip);
             strip.dataset.shownAt = String(performance.now());
+            beforeReportChange();
             (document.getElementById(input.id + '-unit-suggestion') ?? select).after(strip);
         }
         if (strip.dataset.choices !== key) {
+            beforeReportChange();
             strip.dataset.choices = key;
             const lead = document.createElement('span');
             lead.textContent = 'Use';
@@ -837,6 +858,7 @@ interface Window {
             }));
         }
         if (strip.hidden) {
+            beforeReportChange();
             strip.hidden = false;
             strip.dataset.shownAt = String(performance.now());
         }
@@ -870,6 +892,7 @@ interface Window {
         let button = document.getElementById(id) as HTMLButtonElement | null;
         if (!undo && !offer?.moves.length) {
             if (button && !button.hidden) {
+                beforeReportChange();
                 button.hidden = true;
                 button.dispatchEvent(new Event('lwc:unit-follow-hidden'));
             }
@@ -912,6 +935,7 @@ interface Window {
             icon.append(path);
             const text = document.createElement('span');
             created.append(icon, text);
+            beforeReportChange();
             (document.getElementById(input.id + '-unit-choices') ?? document.getElementById(input.id + '-unit-suggestion') ?? select).after(created);
         }
         const mode = undo ? 'undo' : 'follow';
@@ -923,12 +947,14 @@ interface Window {
         const label = undo ? `Undo: ${units} for ${listFields(moves)}` : `Use ${units} for ${listFields(moves)}`;
         const span = button.querySelector('span')!;
         if (button.dataset.bioageFollow !== mode || span.textContent !== text) {
+            beforeReportChange();
             if (button.dataset.bioageFollow !== mode) button.dataset.shownAt = String(performance.now());
             button.dataset.bioageFollow = mode;
             span.textContent = text;
         }
         setAttributeIfChanged(button, 'aria-label', label);
         if (button.hidden) {
+            beforeReportChange();
             button.hidden = false;
             button.dataset.shownAt = String(performance.now());
         }
@@ -974,8 +1000,8 @@ interface Window {
 
     // Check again once the current edit is over: a script that fills several
     // fields (a pasted report) can mark their units chosen after their events.
-    function scheduleReportUnits(controller: BioageBiomarkerEntryController): void {
-        syncReportUnits(controller);
+    function scheduleReportUnits(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
+        syncReportUnits(controller, edit);
         if (reportSyncs.has(controller)) return;
         reportSyncs.add(controller);
         queueMicrotask(() => {
@@ -984,18 +1010,32 @@ interface Window {
         });
     }
 
-    function syncReportUnits(controller: BioageBiomarkerEntryController): void {
+    function syncReportUnits(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
         const { system, anchor } = readReportSystem(controller);
         const undo = getReportState(controller.form).undo;
         const offer = !undo && system && anchor ? { system, moves: reportFollowMoves(controller, system) } : null;
-        for (const input of controller.inputs) {
-            const select = document.getElementById(input.id + 'Unit');
-            if (!(select instanceof HTMLSelectElement) || select.classList.contains('bioage-fixed-unit-select')) continue;
-            syncUnitChoices(input, select, unitChoices(input, select, system));
-            if (bioageReportUnits[input.id] || document.getElementById(input.id + '-unit-follow')) {
-                syncReportFollow(controller, input, select, select === anchor ? offer : null);
+        reportKeepArmed = true;
+        reportKeepTarget = edit;
+        reportKeep = null;
+        try {
+            for (const input of controller.inputs) {
+                const select = document.getElementById(input.id + 'Unit');
+                if (!(select instanceof HTMLSelectElement) || select.classList.contains('bioage-fixed-unit-select')) continue;
+                syncUnitChoices(input, select, unitChoices(input, select, system));
+                if (bioageReportUnits[input.id] || document.getElementById(input.id + '-unit-follow')) {
+                    syncReportFollow(controller, input, select, select === anchor ? offer : null);
+                }
             }
+        } finally {
+            reportKeepArmed = false;
+            reportKeepTarget = null;
         }
+        // Set by beforeReportChange while the fields were synced.
+        const keep = reportKeep as BioageReportKeep | null;
+        reportKeep = null;
+        if (!keep?.element.isConnected) return;
+        const moved = keep.element.getBoundingClientRect().top - keep.top;
+        if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'instant' });
     }
 
     // A report system chosen on an earlier visit starts the fields whose
@@ -2647,7 +2687,7 @@ interface Window {
             controller.nextInput = next;
         }
         syncDomainTallies(controller);
-        if (!controller.restoring) scheduleReportUnits(controller);
+        if (!controller.restoring) scheduleReportUnits(controller, edit);
         controller.inputs.forEach((input, index) => {
             const hasOtherIncompleteInput = incompleteInputs.some(candidate => candidate !== input);
             const enterKeyHint = (controller.isUpdate
