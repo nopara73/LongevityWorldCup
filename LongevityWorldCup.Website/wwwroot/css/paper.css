@@ -1213,13 +1213,25 @@
             color: var(--paper-muted) !important;
         }
 
-        /* Paper ends at its margin, so the end figures stand inside. */
+        /* Paper ends at its margin, so the end ticks and their figures
+           stand inside the scale's ends. */
+        :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade[data-years="0"] {
+            translate: 0 -50%;
+        }
+
+        :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade:last-child {
+            translate: -100% -50%;
+        }
+
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade[data-years="0"]::after {
+            left: -0.75pt;
             translate: 0 0;
         }
 
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane > .bioage-age-lane__decade:last-child::after {
-            translate: -100% 0;
+            right: 0;
+            left: auto;
+            translate: 0 0;
         }
 
         :is(#phenoAgeResult, #bortzAgeResult) .bioage-age-lane__bar {
@@ -1685,6 +1697,10 @@
             grid-area: scale;
             margin: 0 0 5mm !important;
             font-size: 8pt !important;
+            color: var(--paper-muted) !important;
+        }
+
+        .lab-scale span {
             color: var(--paper-muted) !important;
         }
 
