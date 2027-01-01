@@ -43,21 +43,35 @@ internal sealed partial class HtmlTemplateFields(string html)
 
     public void Replace(Capture part, string content) => _edits.Add((part.Index, part.Length, content));
 
-    public string Apply()
+    private void CollectElementEdits()
     {
-        foreach (Match attribute in TemplateId().Matches(html))
-        {
-            var id = attribute.Groups["id"].Value;
-            if (_shown.Contains(id) && attribute.Groups["hidden"] is { Success: true } hidden)
-                Replace(hidden, "");
+        if (_shown.Count == 0 && _values.Count == 0) return;
 
-            if (!_values.TryGetValue(id, out var content)) continue;
+        // Most IDs need no changes. Match their text in place and only
+        // inspect the rest of the tag for fields we actually populate.
+        var shown = _shown.GetAlternateLookup<ReadOnlySpan<char>>();
+        var values = _values.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var attribute in TemplateId().EnumerateMatches(html))
+        {
+            var text = html.AsSpan(attribute.Index, attribute.Length);
+            var id = text[(text.IndexOf('"') + 1)..^1];
+            if (shown.Contains(id))
+            {
+                var hidden = HiddenAttribute().Match(html, attribute.Index + attribute.Length);
+                if (hidden.Success) Replace(hidden.Groups["hidden"], "");
+            }
+
+            if (!values.TryGetValue(id, out var content)) continue;
             var opening = html.LastIndexOf('<', attribute.Index);
             if (opening < 0) continue;
             var body = TemplateElement().Match(html, opening).Groups["body"];
             if (body.Success) Replace(body, content);
         }
+    }
 
+    public string Apply()
+    {
+        CollectElementEdits();
         if (_edits.Count == 0) return html;
         _edits.Sort(static (left, right) => left.Index.CompareTo(right.Index));
         // Skip edits inside a replaced section in both passes.
@@ -89,6 +103,9 @@ internal sealed partial class HtmlTemplateFields(string html)
     [GeneratedRegex(@"\G<(?<tag>[a-z][a-z0-9]*)\b[^>]*>(?<body>.*?)</\k<tag>>", RegexOptions.Singleline)]
     private static partial Regex TemplateElement();
 
-    [GeneratedRegex("""\sid="(?<id>[\w-]+)"(?:[^>]*?(?<hidden> hidden)(?=[\s>]))?""")]
+    [GeneratedRegex(@"\sid=""[\w-]+""")]
     private static partial Regex TemplateId();
+
+    [GeneratedRegex(@"\G[^>]*?(?<hidden> hidden)(?=[\s>])")]
+    private static partial Regex HiddenAttribute();
 }
