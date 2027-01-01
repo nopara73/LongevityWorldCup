@@ -1673,7 +1673,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 const table = tableBody.parentElement;
                 if (!table.tBodies[1]) table.createTBody().className = 'leaderboard-search-results';
                 const guesses = window.LwcGuessState?.getMany(athleteResults);
-                athleteResults.forEach((athlete, index) => leaderboardSearchEntry(athlete, guesses?.[index]?.value));
+                athleteResults.forEach((athlete, index) => leaderboardSearchEntry(athlete, guesses?.[index]));
             }
 
             const athleteParam = getInitialAthleteSlug();
@@ -4719,14 +4719,16 @@ function moveLeaderboardRows(mutate, motion) {
 
 const leaderboardSearchCache = new WeakMap();
 
-function leaderboardSearchEntry(athlete, guess) {
+function leaderboardSearchEntry(athlete, saved) {
+    const guess = saved?.value;
+    const exact = saved?.exact;
     const badges = athlete.Badges || athlete.badges;
     const cached = leaderboardSearchCache.get(athlete);
-    if (cached && cached.guess === guess && cached.badges === badges) return cached;
-    const badgeParts = window.LwcBadges.searchParts(athlete, guess);
+    if (cached && cached.guess === guess && cached.exact === exact && cached.badges === badges) return cached;
+    const badgeParts = window.LwcBadges.searchParts(athlete, guess, exact);
     const text = window.normalizeString([athlete.name, athlete.displayName, badgeParts.join(' '), athlete.mediaContact,
         athlete.flag, athlete.canonicalFlag, athlete.why].join(' '));
-    const entry = { guess, badges, badgeParts, text };
+    const entry = { guess, exact, badges, badgeParts, text };
     leaderboardSearchCache.set(athlete, entry);
     return entry;
 }
@@ -5035,7 +5037,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     if (uniqueSearchTerms.length && !orderingSnapshot) {
         const guesses = window.LwcGuessState?.getMany(athleteResults);
         athleteResults.forEach((athlete, index) => {
-            const entry = leaderboardSearchEntry(athlete, guesses?.[index]?.value);
+            const entry = leaderboardSearchEntry(athlete, guesses?.[index]);
             searchTextByAthlete.set(athlete, entry.text);
             // Name, flag and badge matches are identical across all the
             // proposed sidebar cohorts. Only rank and metric depend on the field.
