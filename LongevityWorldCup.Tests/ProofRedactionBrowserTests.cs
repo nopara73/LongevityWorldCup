@@ -528,6 +528,63 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReloadDuringRedaction_KeepsOtherPagesAndReappliesEveryMaskOnReattachment(bool interruptWrite)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        var files = await ReportsAsync(page, pdf: false);
+        await UploadAsync(page, files);
+        var original = await SourcesAsync(page);
+        // Start from a recovered draft with one mask already baked into the image.
+        await page.Locator(".proof-page-preview").First.ClickAsync();
+        await ReadyAsync(page);
+        await DrawAsync(page, 700, 900, 160, 80);
+        await SavedAsync(page);
+        await RefreshProofsAsync();
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        await page.Locator(".proof-page-preview").First.ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            interruptWrite => {
+                if (!interruptWrite) {
+                    HTMLCanvasElement.prototype.toBlob = () => { window.paused = true; };
+                    return;
+                }
+                // The replacement is ready but the old record with the same page count is still on disk.
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    if (this.transaction.db.name !== 'lwc-proof-keep') return put.call(this, value, key);
+                    this.transaction.addEventListener('complete', event => event.stopImmediatePropagation(), { once: true });
+                    window.paused = true;
+                    return this.get(key);
+                };
+            }
+            """, interruptWrite);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.WaitForFunctionAsync("() => window.paused");
+        await Assertions.Expect(page.Locator("#proofPicInput")).ToBeDisabledAsync();
+
+        await RefreshProofsAsync();
+        Assert.Equal([original[1]], await SourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+        await UploadAsync(page, [files[0]]);
+        var attached = await SourcesAsync(page);
+        Assert.Equal(original[1], attached[0]);
+        AssertFlattened(original[0], attached[1]);
+        using var masked = Image.Load<Rgba32>(Convert.FromBase64String(attached[1].Split(',')[1]));
+        Assert.Equal(new Rgba32(0, 0, 0, 255), masked[780, 940]);
+
+        async Task RefreshProofsAsync()
+        {
+            await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        }
+    }
+
     [Fact]
     public async Task UndoDuringSave_RestoresOnlyFlattenedPixelsToThePageAndDraft()
     {

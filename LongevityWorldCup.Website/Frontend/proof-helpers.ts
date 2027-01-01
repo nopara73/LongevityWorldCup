@@ -70,7 +70,8 @@ interface ProofHelpersWindowApi {
     isAthletePro: (athlete: unknown) => boolean;
     getResultPanelStatus: (draws: unknown, approved: unknown) => ResultPanelStatus;
     getProofChecklistLabelsFromSession: () => string[];
-    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string) => Promise<boolean>;
+    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string,
+        masks?: readonly (ProofMaskRecord | undefined)[]) => Promise<boolean>;
     prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
     prepareApplicationProofs: (images: string[], tracker: HTMLElement, submit: HTMLButtonElement,
         application: { portrait: () => string | null; stage: () => number }) => Promise<ResultProofReturn>;
@@ -287,7 +288,7 @@ function trackProofFileRejected(
 const proofReviews = new WeakMap<HTMLElement, ProofReview>();
 // The review that shows each page list, so the page keeps its layout while seats remain.
 const proofReviewsByPages = new WeakMap<readonly string[], ProofReview>();
-const proofProcessingButtons = new WeakSet<HTMLButtonElement>();
+const proofProcessingButtons = new WeakMap<HTMLButtonElement, 'upload' | 'redaction'>();
 const proofStepIsActive = new WeakMap<HTMLButtonElement, () => boolean>();
 const maxProofImages = 37;
 
@@ -448,15 +449,17 @@ interface ProofTicket {
     id: string;
     secret: number[];
     removals?: [previousCount: number, index: number][];
+    keep?: string[];
 }
 interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
 // Private WebKit sessions can reject Blob writes in IndexedDB. Keep
 // reading existing drafts, but store new pages and portraits as bytes.
 type SealedProofPage = ArrayBuffer | Blob;
-interface SealedProofs { pages: SealedProofPage[]; portrait?: SealedProofPage; }
+interface SealedProofs { pages: SealedProofPage[]; pageIds: string[]; portrait?: SealedProofPage; }
 interface ProofBackup {
     ticket: ProofTicket;
     snapshot: ProofSnapshot;
+    pageIds: string[];
     sealed?: SealedProofs;
     ready: Promise<boolean>;
 }
@@ -538,26 +541,31 @@ async function proofCipher(scope: string, ticket: ProofTicket) {
     const key = await crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
     const additionalData = new TextEncoder().encode(scope);
     return {
-        async seal(page: string, label: string): Promise<ArrayBuffer> {
+        async seal(page: string, label: string, mask?: ProofMaskRecord): Promise<ArrayBuffer> {
             const iv = crypto.getRandomValues(new Uint8Array(12));
-            const bytes = new TextEncoder().encode(JSON.stringify([page, label]));
+            const bytes = new TextEncoder().encode(JSON.stringify([page, label, mask]));
             const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes);
             const data = new Uint8Array(iv.length + encrypted.byteLength);
             data.set(iv);
             data.set(new Uint8Array(encrypted), iv.length);
             return data.buffer;
         },
-        async open(page: SealedProofPage): Promise<[string, string]> {
+        async open(page: SealedProofPage): Promise<[string, string, ProofMaskRecord | undefined]> {
             const data = page instanceof Blob ? await page.arrayBuffer() : page;
             const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData }, key, data.slice(12));
-            const [source, label] = JSON.parse(new TextDecoder().decode(bytes));
+            const [source, label, mask] = JSON.parse(new TextDecoder().decode(bytes));
             if (typeof source !== 'string' || !source.startsWith('data:image/') || typeof label !== 'string') throw new Error('Invalid proof');
-            return [source, label];
+            return [source, label, mask ?? undefined];
         }
     };
 }
 
-window.keepProofPages = async (scope, pages, labels = [], portrait) => {
+function proofPageIndex(snapshot: ProofSnapshot, position: number, source: string, label: string | undefined): number {
+    if (snapshot.pages[position] === source && snapshot.labels[position] === label) return position;
+    return snapshot.pages.findIndex((page, i) => page === source && snapshot.labels[i] === label);
+}
+
+window.keepProofPages = async (scope, pages, labels = [], portrait, masks) => {
     if (!pages.length) {
         discardProofPages(scope);
         return false;
@@ -570,7 +578,11 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
             ? { id: previous.ticket.id, secret: previous.ticket.secret }
             : { id: Date.now() + ':' + crypto.randomUUID(), secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
         const snapshot = { pages: [...pages], labels: [...labels], portrait };
-        const backup: ProofBackup = { ticket, snapshot, ready: Promise.resolve(false) };
+        // A reload can race a replacement with exactly the same page count.
+        // Reuse an opaque ID only for the same pixels and label, never by position.
+        const cachedIndices = pages.map((page, i) => previous ? proofPageIndex(previous.snapshot, i, page, labels[i]) : -1);
+        const pageIds = cachedIndices.map(index => previous?.pageIds[index] ?? crypto.randomUUID());
+        const backup: ProofBackup = { ticket, snapshot, pageIds, ready: Promise.resolve(false) };
         // Removing a page leaves the other pages safely stored. A refresh can
         // race the smaller record's commit, so carry the index for either version.
         if (previous?.sealed && previous.snapshot.portrait === portrait && previous.snapshot.pages.length === pages.length + 1) {
@@ -581,20 +593,19 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
                 return old.pages[index] === page && old.labels[index] === labels[i];
             })) {
                 ticket.removals = [...(previous.ticket.removals || []), [old.pages.length, removed]];
-                backup.sealed = { ...previous.sealed, pages: previous.sealed.pages.filter((_, i) => i !== removed) };
+                backup.sealed = { ...previous.sealed, pageIds, pages: previous.sealed.pages.filter((_, i) => i !== removed) };
             }
         }
         backups.set(scope, backup);
         backup.ready = (async () => {
-            const sealed: SealedProofs = backup.sealed || { pages: [] };
+            const sealed: SealedProofs = backup.sealed || { pages: [], pageIds };
             if (!backup.sealed) {
                 const cipher = await proofCipher(scope, ticket);
                 // Work one page at a time even for a large PDF.
                 for (const [i, source] of snapshot.pages.entries()) {
                     if (backups.get(scope) !== backup) return false;
-                    const index = previous?.snapshot.pages.indexOf(source) ?? -1;
-                    const cached = previous?.snapshot.labels[index] === labels[i] && previous?.sealed?.pages[index];
-                    sealed.pages.push(cached || await cipher.seal(source, labels[i] || ''));
+                    const cached = previous?.sealed?.pages[cachedIndices[i]!];
+                    sealed.pages.push(cached || await cipher.seal(source, labels[i] || '', masks?.[i]));
                 }
                 if (portrait) sealed.portrait = (previous?.snapshot.portrait === portrait && previous.sealed?.portrait)
                     || await cipher.seal(portrait, '');
@@ -617,11 +628,11 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
     }
 };
 
-async function readProofPages(scope: string, ticket: ProofTicket, consume: boolean): Promise<ProofSnapshot | null> {
+async function readProofPages(scope: string, ticket: ProofTicket, restoreTo?: string[]): Promise<ProofSnapshot | null> {
     if (typeof ticket.id !== 'string' || !Array.isArray(ticket.secret) || ticket.secret.length !== 32) return null;
+    const consume = !restoreTo;
     const record = await proofStore(store => {
         const request = store.get(ticket.id);
-        const removals = ticket.removals;
         request.onsuccess = () => {
             // Finish interrupted removals in the same transaction as the read.
             // If that transaction fails, the normal Retry still owns the ticket.
@@ -630,18 +641,30 @@ async function readProofPages(scope: string, ticket: ProofTicket, consume: boole
             // Retire the old cross-tab key when its owner next reads the draft.
             const legacy = 'unlock' in saved;
             if (legacy) delete saved.unlock;
+            // Older drafts have stable slots until the first write assigns IDs.
+            saved.pageIds ??= saved.pages.map((_, i) => String(i));
             const count = saved.pages.length;
-            for (const [previousCount, index] of removals || []) {
-                if (previousCount === saved.pages.length) saved.pages.splice(index, 1);
+            for (const [previousCount, index] of ticket.removals || []) {
+                if (previousCount !== saved.pages.length) continue;
+                saved.pages.splice(index, 1);
+                saved.pageIds.splice(index, 1);
             }
-            if (!consume && (legacy || count !== saved.pages.length)) store.put(saved, ticket.id);
+            if (ticket.keep) {
+                // Select before opening any page. Either the new, flattened copy
+                // was committed or its ID won't exist in the older record.
+                const ids = ticket.keep.filter(id => saved.pageIds.includes(id));
+                saved.pages = ids.map(id => saved.pages[saved.pageIds.indexOf(id)]!);
+                saved.pageIds = ids;
+            }
+            if (!consume && (legacy || ticket.keep || count !== saved.pages.length)) store.put(saved, ticket.id);
         };
         if (consume) store.delete(ticket.id);
         return request;
     }, !consume);
-    if (!record) return null;
+    if (!record || (ticket.keep && record instanceof ArrayBuffer)) return null;
     if ('resumeKey' in ticket) delete ticket.resumeKey;
     delete ticket.removals;
+    delete ticket.keep;
     try {
         // Accept an in-progress Back handoff created before refresh support.
         if (record instanceof ArrayBuffer) {
@@ -654,16 +677,26 @@ async function readProofPages(scope: string, ticket: ProofTicket, consume: boole
             return old;
         }
         const sealed = record as SealedProofs;
-        if (!Array.isArray(sealed.pages) || sealed.pages.length > maxProofImages) return null;
+        if (!Array.isArray(sealed.pages) || !sealed.pages.length || sealed.pages.length > maxProofImages) return null;
         const cipher = await proofCipher(scope, ticket);
         const snapshot: ProofSnapshot = { pages: [], labels: [] };
+        const edits = new Map<string, ProofEditPage>();
         for (const page of sealed.pages) {
-            const [source, label] = await cipher.open(page);
+            const [source, label, mask] = await cipher.open(page);
             snapshot.pages.push(source);
             snapshot.labels.push(label);
+            if (restoreTo && mask) {
+                // The stored pixels already include these boxes. Keep their
+                // coordinates for a reattachment, never an editable original.
+                const { areas, ...draftPage } = mask;
+                edits.set(source, { ...newProofEditPage(source), draftPage, flattenedAreas: areas });
+            }
         }
         if (sealed.portrait) snapshot.portrait = (await cipher.open(sealed.portrait))[0];
-        if (!consume) backups.set(scope, { ticket, sealed, snapshot, ready: Promise.resolve(true) });
+        if (restoreTo) {
+            proofEdits.set(restoreTo, edits);
+            backups.set(scope, { ticket, sealed, snapshot, pageIds: sealed.pageIds, ready: Promise.resolve(true) });
+        }
         return snapshot;
     } catch {
         // A changed identity or draft must never adopt someone else's pages.
@@ -677,7 +710,7 @@ window.takeKeptProofPages = async (scope, labels) => {
     const backup = backups.get(scope);
     if (!backup || !await backup.ready || backups.get(scope) !== backup) return [];
     backups.delete(scope);
-    const snapshot = await readProofPages(scope, backup.ticket, true);
+    const snapshot = await readProofPages(scope, backup.ticket);
     if (!snapshot) return [];
     labels?.push(...snapshot.labels);
     return snapshot.pages;
@@ -712,13 +745,14 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         try { ticket = JSON.parse(raw); } catch { /* Ignore invalid session data. */ }
         if (ticket) {
             // Keep the handoff available for InitialView's Retry on a storage error.
-            restored = await readProofPages(scope, ticket, false);
+            const interrupted = !!ticket.keep;
+            restored = await readProofPages(scope, ticket, images);
             if (restored) {
                 stage = ticket.stage || 0;
                 images.push(...restored.pages);
                 try {
                     const ticks = JSON.parse(getProofSessionItem('proofTrackerTicks') || 'null');
-                    if (ticks?.sheet === getProofSessionItem('biomarkerSheet') && (!ticks.id || ticks.id === ticket.id)
+                    if (!interrupted && ticks?.sheet === getProofSessionItem('biomarkerSheet') && (!ticks.id || ticks.id === ticket.id)
                         && Array.isArray(ticks.ids)) checked = ticks.ids;
                 } catch { /* Unrecognized checks stay empty. */ }
             }
@@ -735,20 +769,24 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
 
     let completed = false;
     let pageLabels = new Map<string, string>();
+    function savedPages(): string[] {
+        const edits = proofEdits.get(images);
+        return images.filter(source => {
+            const page = edits?.get(source);
+            return !page || page.revision === page.savedRevision;
+        });
+    }
     const save = () => {
         if (completed) return Promise.resolve(false);
         if (images.length) window.proofRecovery.discard();
         // A removal or a step change can request a snapshot mid-encode.
-        // Never seal the previous pixels while a kept page is being redacted.
-        const edits = proofEdits.get(images);
-        if (edits && images.some(source => {
-            const page = edits.get(source);
-            return page && page.revision !== page.savedRevision;
-        })) {
-            discardProofPages(scope);
-            return Promise.resolve(false);
-        }
-        return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
+        const pages = savedPages();
+        const masks = pages.map(source => {
+            const page = proofEdits.get(images)?.get(source);
+            return page?.draftPage && { ...page.draftPage, areas: proofMaskAreas(page) };
+        });
+        const saved = window.keepProofPages(scope, pages, pages.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined, masks);
+        return pages.length === images.length ? saved : saved.then(() => false);
     };
     // A replacement removes the history entry needed for recovery.
     let replacing = false;
@@ -757,24 +795,32 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
     });
     window.navigation?.addEventListener('navigateerror', () => { replacing = false; });
 
-    function matches(backup: ProofBackup): boolean {
-        return !!backup.sealed && !proofProcessingButtons.has(submit)
-            && images.length === backup.snapshot.pages.length && images.every((x, i) => backup.snapshot.pages[i] === x)
-            && backup.snapshot.portrait === (application?.portrait() || undefined);
-    }
-    function reloadTicket(backup: ProofBackup): string {
+    function reloadTicket(backup: ProofBackup): string | null {
+        if (backup.snapshot.portrait !== (application?.portrait() || undefined)) return null;
+        const processing = proofProcessingButtons.get(submit);
+        if (processing === 'redaction') {
+            // Leave the encoder alone during drawing. On exit, hand off only
+            // the versions that are still attached and have no pending edits.
+            const keep = savedPages().map((page, i) =>
+                backup.pageIds[proofPageIndex(backup.snapshot, i, page, pageLabels.get(page) || '')]).filter(Boolean);
+            return keep.length ? JSON.stringify({ ...backup.ticket, keep, stage: application?.stage() }) : null;
+        }
+        if (processing || !backup.sealed || images.length !== backup.snapshot.pages.length
+            || !images.every((x, i) => backup.snapshot.pages[i] === x)) return null;
         return JSON.stringify({ ...backup.ticket, stage: application?.stage() });
     }
     let hidden = false;
     window.proofRecovery.track(() => {
         const backup = backups.get(scope);
-        return backup && matches(backup) ? reloadTicket(backup) : null;
+        return backup ? reloadTicket(backup) : null;
     });
     function canReload(): boolean {
         if (hidden) return true; // Revalidating a cached document on pageshow.
+        // Partial recovery still warrants the unsaved-file warning.
+        if (replacing || proofProcessingButtons.has(submit) || !ticksSaved) return false;
         const backup = backups.get(scope);
-        return !replacing && !!backup && matches(backup) && ticksSaved
-            && window.proofRecovery.save(reloadTicket(backup), true);
+        const ticket = backup && reloadTicket(backup);
+        return !!ticket && window.proofRecovery.save(ticket, true);
     }
 
     window.addEventListener('pageshow', event => {
@@ -786,8 +832,8 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         hidden = true;
         try {
             if (!backup || completed || getProofSessionItem('proofReturn')) return;
-            // Never revive an earlier version while a new redaction is encoding.
-            if (!replacing && matches(backup) && window.proofRecovery.save(reloadTicket(backup))) return;
+            const ticket = !replacing && reloadTicket(backup);
+            if (ticket && window.proofRecovery.save(ticket)) return;
             sessionStorage.setItem('abandonedProofId', backup.ticket.id);
             const transaction = proofConnection?.transaction('pages', 'readwrite');
             transaction?.objectStore('pages').delete(backup.ticket.id);
@@ -1249,6 +1295,7 @@ function projectPdfRedaction(area: ProofArea, previous: { content: ProofArea }, 
 
 export interface ProofEditPage {
     draftPage?: ProofMaskPage;
+    flattenedAreas?: ProofArea[];
     original: string;
     current: string;
     areas: ProofArea[];
@@ -1268,6 +1315,10 @@ export interface ProofEditPage {
 // Editable originals live only in this tab's working state. Upload/submission
 // arrays and duplicate caches contain the flattened current images.
 const proofEdits = new WeakMap<string[], Map<string, ProofEditPage>>();
+
+function proofMaskAreas(page: ProofEditPage): ProofArea[] {
+    return page.flattenedAreas?.length ? [...page.flattenedAreas, ...page.committedAreas] : page.committedAreas;
+}
 
 export function newProofEditPage(source: string): ProofEditPage {
     return { original: source, current: source, areas: [], committedAreas: [], undo: [], revision: 0, savedRevision: 0,
@@ -2658,6 +2709,7 @@ class ProofReview {
             // already attached from a different report keeps its own pixels.
             const restored = this.editPage(flattened);
             restored.original = page.original;
+            delete restored.flattenedAreas;
             restored.areas = areas;
             restored.committedAreas = areas.map(a => ({ ...a }));
             restored.draftPage = identity;
@@ -2715,7 +2767,7 @@ class ProofReview {
     private rememberDraft(page: ProofEditPage): void {
         try {
             if (!page.draftPage) throw new Error('Missing proof source identity.');
-            this.maskDraft.save(page.draftPage, page.committedAreas);
+            this.maskDraft.save(page.draftPage, proofMaskAreas(page));
         } catch {
             this.announce('Keep this tab open. Your browser could not save these redactions for a refresh.');
         }
@@ -2990,7 +3042,7 @@ window.setupProofUploadHTML = function (
     let isProofEditPending = false;
     const updateProcessing = (): void => {
         const processing = isProofUploadProcessing || isProofEditPending;
-        if (processing) proofProcessingButtons.add(nextButton);
+        if (processing) proofProcessingButtons.set(nextButton, isProofEditPending ? 'redaction' : 'upload');
         else proofProcessingButtons.delete(nextButton);
         uploadProofButton.disabled = processing;
         proofPicInput.disabled = processing;
