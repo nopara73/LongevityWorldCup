@@ -415,6 +415,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
         if (window.LwcPointer?.isStationary(event)) return;
+        // A held button is a drag selecting the rows: no card over them.
+        if (event.buttons) {
+            cancelPeekTimer();
+            return;
+        }
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
         if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {
