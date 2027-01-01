@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.Extensions.Caching.Memory;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing;
@@ -36,9 +38,9 @@ public sealed class CustomEventImageService
     private const float PreferredVerticalFill = 0.64f;
     private const float PreferredHorizontalFill = 0.9f;
 
-    private static readonly Color CardDarkTintColor = new Rgba32(0, 0, 0, 8);
-    private static readonly Color CardFillColor = new Rgba32(255, 255, 255, 52);
-    private static readonly Rgba32 CardStrokeColor = new(255, 255, 255, 70);
+    // Effective opacities after the original mask and tint were combined.
+    private static readonly Rgba32 CardFillColor = new(255, 255, 255, 10);
+    private static readonly Rgba32 CardStrokeColor = new(255, 255, 255, 19);
     private static readonly Rgba32 CardGlowColor = new(255, 255, 255, 68);
     private static readonly Rgba32 CardSheenColor = new(255, 255, 255, 18);
     private static readonly Rgba32 RegularTextColor = new(255, 255, 255, 255);
@@ -50,9 +52,13 @@ public sealed class CustomEventImageService
     private readonly SemaphoreSlim _renderLock = new(1, 1);
     private readonly string _templatePath;
     private readonly string _outputDir;
+    private readonly IMemoryCache? _cache;
+    private readonly object _backgroundKey = new();
 
-    public CustomEventImageService(IWebHostEnvironment env, ILogger<CustomEventImageService> log)
+    public CustomEventImageService(IWebHostEnvironment env, ILogger<CustomEventImageService> log,
+        IMemoryCache? cache = null)
     {
+        _cache = cache;
         _env = env;
         _log = log;
         _templatePath = IOPath.Combine(_env.WebRootPath, "assets", "custom_event.png");
@@ -70,29 +76,8 @@ public sealed class CustomEventImageService
         await _renderLock.WaitAsync(ct);
         try
         {
-            Directory.CreateDirectory(_outputDir);
-
-            // Different channels may resolve mentions differently for the same event.
-            // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
-            var pending = IOPath.Combine(_outputDir, $".{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork))
-                    await image.SaveAsPngAsync(pending, ct);
-
-                var hash = await ImageHashAsync(pending, ct);
-                var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
-                var outputPath = IOPath.Combine(_outputDir, fileName);
-                // A partial restore can leave an occupied path with the wrong bytes.
-                if (!File.Exists(outputPath) || await ImageHashAsync(outputPath, ct) != hash)
-                    File.Move(pending, outputPath, overwrite: true);
-
-                return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
-            }
-            finally
-            {
-                File.Delete(pending);
-            }
+            using var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork);
+            return await PublishPngAsync(eventId, path => image.SaveAsPngAsync(path, ct), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -102,6 +87,33 @@ public sealed class CustomEventImageService
         finally
         {
             _renderLock.Release();
+        }
+    }
+
+    internal async Task<(string FullPath, string PublicUrl)> PublishPngAsync(
+        string eventId, Func<string, Task> write, CancellationToken ct)
+    {
+        Directory.CreateDirectory(_outputDir);
+
+        // Different channels may resolve mentions differently for the same event.
+        // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
+        var pending = IOPath.Combine(_outputDir, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await write(pending);
+
+            var hash = await ImageHashAsync(pending, ct);
+            var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
+            var outputPath = IOPath.Combine(_outputDir, fileName);
+            // A partial restore can leave an occupied path with the wrong bytes.
+            if (!File.Exists(outputPath) || await ImageHashAsync(outputPath, ct) != hash)
+                File.Move(pending, outputPath, overwrite: true);
+
+            return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
+        }
+        finally
+        {
+            File.Delete(pending);
         }
     }
 
@@ -445,41 +457,7 @@ public sealed class CustomEventImageService
     {
         var cardX = (CanvasWidth - layout.CardWidth) / 2f;
         var cardY = (CanvasHeight - layout.CardHeight) / 2f;
-        using var glassCard = CreateGlassCardSurface(image, cardX, cardY, layout.CardWidth, layout.CardHeight);
-        using var darkTintMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectMask(darkTintMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, CardDarkTintColor.ToPixel<Rgba32>().A);
-        TintMask(darkTintMask, CardDarkTintColor.ToPixel<Rgba32>());
-        using var fillMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectMask(fillMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, CardFillColor.ToPixel<Rgba32>().A);
-        TintMask(fillMask, CardFillColor.ToPixel<Rgba32>());
-
-        using var sheenMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectMask(sheenMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, 255);
-        ApplyVerticalFade(sheenMask, 0.52f);
-        TintMask(sheenMask, CardSheenColor);
-
-        using var strokeMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectBorderMask(strokeMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, 1.0f, CardStrokeColor.A);
-        TintMask(strokeMask, CardStrokeColor);
-
-        using var glowCoreMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectMask(glowCoreMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, 255);
-
-        using var glowMask = new Image<Rgba32>(CanvasWidth, CanvasHeight, Color.Transparent);
-        FillRoundedRectMask(glowMask, cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius, 255);
-        glowMask.Mutate(ctx => ctx.GaussianBlur(CardGlowBlur));
-        SubtractMask(glowMask, glowCoreMask);
-        TintMask(glowMask, CardGlowColor);
-
-        image.Mutate(ctx =>
-        {
-            ctx.DrawImage(glassCard, new Point((int)Math.Round(cardX), (int)Math.Round(cardY)), 1f);
-            ctx.DrawImage(glowMask, new Point(0, 0), 1f);
-            ctx.DrawImage(darkTintMask, new Point(0, 0), 1f);
-            ctx.DrawImage(fillMask, new Point(0, 0), 1f);
-            ctx.DrawImage(sheenMask, new Point(0, 0), 1f);
-            ctx.DrawImage(strokeMask, new Point(0, 0), 1f);
-        });
+        PrepareBackground(image, layout, cardX, cardY);
 
         var lineHeight = LineHeightFor(layout.FontSize);
         var textY = cardY + ((layout.CardHeight - layout.TextBlockHeight) / 2f);
@@ -509,67 +487,115 @@ public sealed class CustomEventImageService
         }
     }
 
-    private static void TintMask(Image<Rgba32> mask, Rgba32 color)
+    // Both render paths hold _renderLock. Only the text-free surface is reusable.
+    private sealed record Background(int Width, int Height, byte[] TemplateHash, Rgba32[] Pixels);
+
+    private void PrepareBackground(Image<Rgba32> image, LayoutResult layout, float cardX, float cardY)
     {
-        mask.ProcessPixelRows(accessor =>
+        if (_cache is null || image.Frames.Count != 1)
         {
-            for (var y = 0; y < accessor.Height; y++)
+            DrawBackground(image, layout, cardX, cardY);
+            return;
+        }
+
+        // Hash the pixels we actually decoded, even if the file is replaced mid-render.
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        image.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height; y++)
+                hash.AppendData(MemoryMarshal.AsBytes(rows.GetRowSpan(y)));
+        });
+        var templateHash = hash.GetHashAndReset();
+        var cached = _cache.Get<Background>(_backgroundKey);
+        if (cached is not null && cached.Width == layout.CardWidth && cached.Height == layout.CardHeight &&
+            templateHash.AsSpan().SequenceEqual(cached.TemplateHash))
+        {
+            image.ProcessPixelRows(rows =>
             {
-                var row = accessor.GetRowSpan(y);
+                for (var y = 0; y < rows.Height; y++)
+                    cached.Pixels.AsSpan(y * CanvasWidth, CanvasWidth).CopyTo(rows.GetRowSpan(y));
+            });
+            return;
+        }
+
+        DrawBackground(image, layout, cardX, cardY);
+        var pixels = cached?.Pixels ?? new Rgba32[CanvasWidth * CanvasHeight];
+        image.CopyPixelDataTo(pixels);
+        _cache.Set(_backgroundKey, new Background(layout.CardWidth, layout.CardHeight, templateHash, pixels),
+            new MemoryCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(5), Size = pixels.Length * 4 });
+    }
+
+    private static void DrawBackground(Image<Rgba32> image, LayoutResult layout, float cardX, float cardY)
+    {
+        var card = new RoundedRect(cardX, cardY, layout.CardWidth, layout.CardHeight, CardCornerRadius);
+        var inner = new RoundedRect(cardX + 1, cardY + 1, layout.CardWidth - 2, layout.CardHeight - 2, CardCornerRadius - 1);
+        using (var glass = CreateGlassCardSurface(image, cardX, cardY, layout.CardWidth, layout.CardHeight))
+            image.Mutate(ctx => ctx.DrawImage(glass, new Point((int)Math.Round(cardX), (int)Math.Round(cardY)), 1f));
+
+        // Composite each effect before reusing the same canvas for the next one.
+        using var layer = new Image<Rgba32>(CanvasWidth, CanvasHeight);
+        void DrawLayer() => image.Mutate(ctx => ctx.DrawImage(layer, Point.Empty, 1f));
+
+        FillLayer(layer, card, _ => new Rgba32(255, 255, 255));
+        layer.Mutate(ctx => ctx.GaussianBlur(CardGlowBlur));
+        layer.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height; y++)
+            {
+                var row = rows.GetRowSpan(y);
+                row[card.Row(y)].Clear(); // Only the glow outside the card is visible.
                 for (var x = 0; x < row.Length; x++)
-                {
-                    var alpha = row[x].A;
-                    if (alpha == 0)
-                        continue;
-
-                    row[x] = new Rgba32(color.R, color.G, color.B, (byte)(alpha * (color.A / 255f)));
-                }
+                    row[x] = Tint(CardGlowColor, row[x].A);
             }
         });
-    }
+        DrawLayer();
 
-    private static void ApplyVerticalFade(Image<Rgba32> mask, float endOpacityAt)
-    {
-        var clampedEndOpacity = Math.Clamp(endOpacityAt, 0f, 1f);
-        mask.ProcessPixelRows(accessor =>
+        FillLayer(layer, card, _ => CardFillColor);
+        DrawLayer();
+        FillLayer(layer, card, y =>
         {
-            for (var y = 0; y < accessor.Height; y++)
-            {
-                var row = accessor.GetRowSpan(y);
-                var t = accessor.Height <= 1 ? 1f : y / (float)(accessor.Height - 1);
-                var opacity = 1f - ((1f - clampedEndOpacity) * t);
-                for (var x = 0; x < row.Length; x++)
-                {
-                    if (row[x].A == 0)
-                        continue;
-
-                    row[x].A = (byte)Math.Clamp((int)Math.Round(row[x].A * opacity), 0, 255);
-                }
-            }
+            var opacity = 1f - (1f - 0.52f) * (y / (float)(CanvasHeight - 1));
+            return Tint(CardSheenColor, (byte)Math.Round(255 * opacity));
         });
+        DrawLayer();
+        FillLayer(layer, card, _ => CardStrokeColor, inner);
+        DrawLayer();
     }
 
-    private static void SubtractMask(Image<Rgba32> target, Image<Rgba32> source)
+    private static Rgba32 Tint(Rgba32 color, byte alpha) =>
+        new(color.R, color.G, color.B, (byte)(alpha * (color.A / 255f)));
+
+    private static void FillLayer(Image<Rgba32> layer, RoundedRect card, Func<int, Rgba32> color, RoundedRect? cutout = null)
     {
-        target.ProcessPixelRows(source, (targetAccessor, sourceAccessor) =>
+        layer.ProcessPixelRows(rows =>
         {
-            for (var y = 0; y < targetAccessor.Height; y++)
+            for (var y = 0; y < rows.Height; y++)
             {
-                var targetRow = targetAccessor.GetRowSpan(y);
-                var sourceRow = sourceAccessor.GetRowSpan(y);
-                for (var x = 0; x < targetRow.Length; x++)
-                {
-                    if (targetRow[x].A == 0)
-                        continue;
-
-                    var alpha = Math.Max(0, targetRow[x].A - sourceRow[x].A);
-                    targetRow[x] = new Rgba32(255, 255, 255, (byte)alpha);
-                }
+                var row = rows.GetRowSpan(y);
+                row.Clear();
+                row[card.Row(y)].Fill(color(y));
+                if (cutout is { } inner) row[inner.Row(y)].Clear();
             }
         });
     }
 
-    private Image<Rgba32> CreateGlassCardSurface(Image<Rgba32> source, float cardX, float cardY, int cardWidth, int cardHeight)
+    // Each horizontal scanline through a rounded rectangle has a single run
+    // of pixels. Sample their centers, including the boundary of the curve.
+    private readonly record struct RoundedRect(float X, float Y, int Width, int Height, float Radius)
+    {
+        public Range Row(int y)
+        {
+            var edge = Math.Min(y + 0.5f - Y, Y + Height - (y + 0.5f));
+            if (edge < 0) return 0..0;
+            var dy = Math.Max(0, Radius - edge);
+            var inset = Radius - MathF.Sqrt(Radius * Radius - dy * dy);
+            var start = (int)MathF.Ceiling(X + inset - 0.5f);
+            var end = (int)MathF.Floor(X + Width - inset + 0.5f);
+            return start..end;
+        }
+    }
+
+    private static Image<Rgba32> CreateGlassCardSurface(Image<Rgba32> source, float cardX, float cardY, int cardWidth, int cardHeight)
     {
         var inflateX = Math.Max(10, (int)Math.Round(cardWidth * 0.015f));
         var inflateY = Math.Max(8, (int)Math.Round(cardHeight * 0.02f));
@@ -589,103 +615,18 @@ public sealed class CustomEventImageService
             ctx.Contrast(1.12f);
         });
 
-        ClipRoundedRect(glass, 0, 0, cardWidth, cardHeight, CardCornerRadius);
+        var bounds = new RoundedRect(0, 0, cardWidth, cardHeight, CardCornerRadius);
+        glass.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height; y++)
+            {
+                var row = rows.GetRowSpan(y);
+                var range = bounds.Row(y);
+                row[..range.Start].Clear();
+                row[range.End..].Clear();
+            }
+        });
         return glass;
-    }
-
-    private static void ClipRoundedRect(Image<Rgba32> image, float x, float y, float width, float height, float radius)
-    {
-        image.ProcessPixelRows(accessor =>
-        {
-            for (var py = 0; py < accessor.Height; py++)
-            {
-                var row = accessor.GetRowSpan(py);
-                var sampleY = py + 0.5f;
-                for (var px = 0; px < row.Length; px++)
-                {
-                    var sampleX = px + 0.5f;
-                    if (IsInsideRoundedRect(sampleX, sampleY, x, y, width, height, radius))
-                        continue;
-
-                    row[px] = new Rgba32(0, 0, 0, 0);
-                }
-            }
-        });
-    }
-
-    private static void FillRoundedRectMask(Image<Rgba32> mask, float x, float y, float width, float height, float radius, byte alpha)
-    {
-        mask.ProcessPixelRows(accessor =>
-        {
-            for (var py = 0; py < accessor.Height; py++)
-            {
-                var row = accessor.GetRowSpan(py);
-                var sampleY = py + 0.5f;
-                for (var px = 0; px < row.Length; px++)
-                {
-                    var sampleX = px + 0.5f;
-                    if (!IsInsideRoundedRect(sampleX, sampleY, x, y, width, height, radius))
-                        continue;
-
-                    row[px] = new Rgba32(255, 255, 255, alpha);
-                }
-            }
-        });
-    }
-
-    private static void FillRoundedRectBorderMask(Image<Rgba32> mask, float x, float y, float width, float height, float radius, float thickness, byte alpha)
-    {
-        var innerX = x + thickness;
-        var innerY = y + thickness;
-        var innerWidth = Math.Max(0f, width - (thickness * 2f));
-        var innerHeight = Math.Max(0f, height - (thickness * 2f));
-        var innerRadius = Math.Max(0f, radius - thickness);
-
-        mask.ProcessPixelRows(accessor =>
-        {
-            for (var py = 0; py < accessor.Height; py++)
-            {
-                var row = accessor.GetRowSpan(py);
-                var sampleY = py + 0.5f;
-                for (var px = 0; px < row.Length; px++)
-                {
-                    var sampleX = px + 0.5f;
-                    var inOuter = IsInsideRoundedRect(sampleX, sampleY, x, y, width, height, radius);
-                    if (!inOuter)
-                        continue;
-
-                    var inInner = innerWidth > 0f &&
-                                  innerHeight > 0f &&
-                                  IsInsideRoundedRect(sampleX, sampleY, innerX, innerY, innerWidth, innerHeight, innerRadius);
-                    if (inInner)
-                        continue;
-
-                    row[px] = new Rgba32(255, 255, 255, alpha);
-                }
-            }
-        });
-    }
-
-    private static bool IsInsideRoundedRect(float sampleX, float sampleY, float x, float y, float width, float height, float radius)
-    {
-        var left = x;
-        var top = y;
-        var right = x + width;
-        var bottom = y + height;
-        if (sampleX < left || sampleX > right || sampleY < top || sampleY > bottom)
-            return false;
-
-        var clampedRadius = Math.Min(radius, Math.Min(width, height) / 2f);
-        if (sampleX >= left + clampedRadius && sampleX <= right - clampedRadius)
-            return true;
-        if (sampleY >= top + clampedRadius && sampleY <= bottom - clampedRadius)
-            return true;
-
-        var cx = sampleX < left + clampedRadius ? left + clampedRadius : right - clampedRadius;
-        var cy = sampleY < top + clampedRadius ? top + clampedRadius : bottom - clampedRadius;
-        var dx = sampleX - cx;
-        var dy = sampleY - cy;
-        return (dx * dx) + (dy * dy) <= clampedRadius * clampedRadius;
     }
 
     private static string SanitizeFileName(string value)

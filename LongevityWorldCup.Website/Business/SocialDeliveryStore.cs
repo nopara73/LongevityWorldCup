@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
+using LongevityWorldCup.Website.Jobs;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -30,7 +33,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
             CREATE TABLE IF NOT EXISTS SocialDeliveryChannels (Platform TEXT PRIMARY KEY, IntroducedAtUtc TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS SocialDeliveries (
                 EventId TEXT NOT NULL, Platform TEXT NOT NULL, Status TEXT NOT NULL,
-                RecordKey TEXT, RecordJson TEXT, ContentHash TEXT, RemoteUri TEXT, RemoteCid TEXT,
+                RecordKey TEXT, RecordJson TEXT, DailyJson TEXT, ContentHash TEXT, RemoteUri TEXT, RemoteCid TEXT,
                 SubjectSlug TEXT, AttemptCount INTEGER NOT NULL DEFAULT 0,
                 FirstAttemptAtUtc TEXT, NextAttemptAtUtc TEXT, LastErrorCode TEXT, UpdatedAtUtc TEXT NOT NULL,
                 PRIMARY KEY (EventId, Platform)
@@ -41,8 +44,18 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         // Preserve delivery tables left by an earlier integration while adding our retry marker.
         cmd.CommandText = "PRAGMA table_info(SocialDeliveries);";
         var hasFirstAttempt = false;
+        var hasDaily = false;
         using (var reader = cmd.ExecuteReader())
-            while (reader.Read()) hasFirstAttempt |= reader.GetString(1) == "FirstAttemptAtUtc";
+            while (reader.Read())
+            {
+                hasFirstAttempt |= reader.GetString(1) == "FirstAttemptAtUtc";
+                hasDaily |= reader.GetString(1) == "DailyJson";
+            }
+        if (!hasDaily)
+        {
+            cmd.CommandText = "ALTER TABLE SocialDeliveries ADD COLUMN DailyJson TEXT;";
+            cmd.ExecuteNonQuery();
+        }
         if (!hasFirstAttempt)
         {
             cmd.CommandText = "ALTER TABLE SocialDeliveries ADD COLUMN FirstAttemptAtUtc TEXT;";
@@ -109,6 +122,17 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                   )
                 """;
         }
+        // A chart, reminder or division update has no public event. Still retry the
+        // exact prepared payload through the same minute poll as event deliveries.
+        if (platform is Bluesky or Mastodon or Nostr)
+            cmd.CommandText += """
+
+                UNION ALL
+                SELECT EventId, 0, '', UpdatedAtUtc, 0, 0, AttemptCount, RecordKey, RecordJson, FirstAttemptAtUtc, 0, NULL
+                FROM SocialDeliveries WHERE Platform = @platform AND EventId GLOB 'daily:*'
+                  AND Status = 'pending' AND RecordJson IS NOT NULL
+                  AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)
+                """;
         cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
@@ -129,20 +153,21 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
             .ThenBy(x => x.Event.Id, StringComparer.Ordinal).ToArray();
     });
 
-    internal (string Key, string Json) Prepare(string platform, string id, string json, string? subject, DateTimeOffset now, string? recordKey = null) => db.Run(sqlite =>
+    internal (string Key, string Json) Prepare(string platform, string id, string json, string? subject, DateTimeOffset now, string? recordKey = null, DailyCoverage? coverage = null) => db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO SocialDeliveries (EventId, Platform, Status, RecordKey, RecordJson, ContentHash, SubjectSlug, UpdatedAtUtc)
-            VALUES (@id, @platform, 'pending', @key, @json, @hash, @subject, @now)
+            INSERT INTO SocialDeliveries (EventId, Platform, Status, RecordKey, RecordJson, ContentHash, SubjectSlug, UpdatedAtUtc, DailyJson)
+            VALUES (@id, @platform, 'pending', @key, @json, @hash, @subject, @now, @daily)
             ON CONFLICT(EventId, Platform) DO UPDATE SET
-                RecordKey = @key, RecordJson = @json, ContentHash = @hash, SubjectSlug = @subject, UpdatedAtUtc = @now
+                RecordKey = @key, RecordJson = @json, DailyJson = @daily, ContentHash = @hash, SubjectSlug = @subject, UpdatedAtUtc = @now
             WHERE SocialDeliveries.Status = 'pending' AND SocialDeliveries.RecordJson IS NULL;
             """;
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@key", recordKey ?? "lwc-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(platform + ":" + id))));
         cmd.Parameters.AddWithValue("@json", json);
+        cmd.Parameters.AddWithValue("@daily", coverage is null ? DBNull.Value : JsonSerializer.Serialize(coverage));
         cmd.Parameters.AddWithValue("@hash", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))));
         cmd.Parameters.AddWithValue("@subject", (object?)subject ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
@@ -157,10 +182,12 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     internal bool BeginAttempt(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) => db.RunDurable(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
+        // Another worker can schedule a retry while this one is preparing the post.
         cmd.CommandText = """
             UPDATE SocialDeliveries SET FirstAttemptAtUtc = COALESCE(FirstAttemptAtUtc, @now)
             WHERE EventId = @id AND Platform = @platform AND Status = 'pending'
-              AND (@firstOnly = 0 OR (FirstAttemptAtUtc IS NULL AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)));
+              AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)
+              AND (@firstOnly = 0 OR FirstAttemptAtUtc IS NULL);
             """;
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@platform", platform);
@@ -169,14 +196,17 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         return cmd.ExecuteNonQuery() == 1;
     });
 
-    internal void Complete(string platform, string id, SocialPostReceipt receipt, DateTimeOffset now) => Update(platform, id, "sent", null, receipt, null, false, now);
+    internal void Complete(string platform, string id, SocialPostReceipt receipt, DateTimeOffset now, FillerPostLogStore? history = null) =>
+        Update(platform, id, "sent", null, receipt, null, false, now, history: history);
     internal void Skip(string platform, string id, string reason, DateTimeOffset now) => Update(platform, id, "skipped", reason, null, null, false, now);
     internal void SkipUnattempted(string platform, string id, string reason, DateTimeOffset now) =>
         Update(platform, id, "skipped", reason, null, null, false, now, onlyIfUnattempted: true);
     internal void Reject(string platform, string id, string reason, DateTimeOffset now) => Update(platform, id, "failed", reason, null, null, false, now);
-    internal void RequireReview(string platform, string id, DateTimeOffset now) => Update(platform, id, "review", "UnconfirmedPost", null, null, false, now);
-    internal void Fail(string platform, string id, string code, TimeSpan retryDelay, bool clearFirstAttempt, DateTimeOffset now) =>
-        Update(platform, id, "pending", code, null, now.Add(retryDelay), clearFirstAttempt, now);
+    internal void RequireReview(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) =>
+        Update(platform, id, "review", "UnconfirmedPost", null, null, false, now, onlyIfUnattempted);
+    internal void Fail(string platform, string id, string code, TimeSpan retryDelay, bool clearFirstAttempt, DateTimeOffset now,
+        bool onlyIfUnattempted = false) =>
+        Update(platform, id, "pending", code, null, now.Add(retryDelay), clearFirstAttempt, now, onlyIfUnattempted);
 
     internal bool SuppressIfSuperseded(string platform, string id, SocialEventSkipReason? reason, DateTimeOffset now)
     {
@@ -230,7 +260,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     }
 
     private void Update(string platform, string id, string status, string? reason, SocialPostReceipt? receipt, DateTimeOffset? retryAt,
-        bool clearFirstAttempt, DateTimeOffset now, bool onlyIfUnattempted = false)
+        bool clearFirstAttempt, DateTimeOffset now, bool onlyIfUnattempted = false, FillerPostLogStore? history = null)
     {
         // Persist a provider receipt before acknowledging the send. Routine
         // filtering and retry scheduling keep the shared WAL policy.
@@ -239,7 +269,9 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
 
         void Write(SqliteConnection sqlite)
         {
+            using var tx = history is null ? null : sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = """
                 INSERT INTO SocialDeliveries (EventId, Platform, Status, LastErrorCode, RemoteUri, RemoteCid, NextAttemptAtUtc, AttemptCount, UpdatedAtUtc)
                 VALUES (@id, @platform, @status, @reason, @uri, @remoteId, @retry, @failed, @now)
@@ -248,9 +280,12 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                     NextAttemptAtUtc = @retry, AttemptCount = SocialDeliveries.AttemptCount + @failed,
                     FirstAttemptAtUtc = CASE WHEN @clear = 1 THEN NULL ELSE SocialDeliveries.FirstAttemptAtUtc END,
                     UpdatedAtUtc = @now
-                WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+                WHERE (@dailyReceipt = 0 OR SocialDeliveries.Status = 'pending')
+                  AND (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+                  AND (@retry IS NULL OR SocialDeliveries.NextAttemptAtUtc IS NULL OR @retry >= SocialDeliveries.NextAttemptAtUtc)
                   AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
-                  AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
+                  AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL
+                      AND (@status = 'skipped' OR SocialDeliveries.NextAttemptAtUtc IS NULL OR SocialDeliveries.NextAttemptAtUtc <= @now)));
                 """;
             cmd.Parameters.AddWithValue("@id", id);
             cmd.Parameters.AddWithValue("@platform", platform);
@@ -259,11 +294,36 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
             cmd.Parameters.AddWithValue("@uri", (object?)receipt?.Url ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@remoteId", (object?)receipt?.Id ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@retry", (object?)retryAt?.UtcDateTime.ToString("o") ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@dailyReceipt", history is null ? 0 : 1);
             cmd.Parameters.AddWithValue("@failed", retryAt.HasValue ? 1 : 0);
             cmd.Parameters.AddWithValue("@unattempted", onlyIfUnattempted ? 1 : 0);
             cmd.Parameters.AddWithValue("@clear", clearFirstAttempt ? 1 : 0);
             cmd.Parameters.AddWithValue("@now", Timestamp(now));
-            cmd.ExecuteNonQuery();
+            if (cmd.ExecuteNonQuery() == 0 || tx is null || history is null) return;
+
+            cmd.CommandText = "SELECT DailyJson FROM SocialDeliveries WHERE EventId = @id AND Platform = @platform";
+            if (cmd.ExecuteScalar() is string json && JsonSerializer.Deserialize<DailyCoverage>(json) is { } coverage)
+            {
+                foreach (var entry in coverage.Entries)
+                    if (entry.Type.HasValue || !string.IsNullOrWhiteSpace(entry.Subject))
+                        history.Insert(sqlite, tx, now.UtcDateTime, (int?)entry.Type ?? -1, entry.Token, entry.Subject);
+
+                // Only acknowledge secondary headlines if the grouped post actually landed.
+                cmd.CommandText = """
+                    INSERT INTO SocialDeliveries (EventId, Platform, Status, RemoteUri, RemoteCid, UpdatedAtUtc)
+                    VALUES (@other, @platform, 'sent', @uri, @remoteId, @now)
+                    ON CONFLICT(EventId, Platform) DO UPDATE SET Status = 'sent', RemoteUri = @uri,
+                        RemoteCid = @remoteId, LastErrorCode = NULL, NextAttemptAtUtc = NULL, UpdatedAtUtc = @now
+                    WHERE SocialDeliveries.Status = 'pending' AND SocialDeliveries.RecordJson IS NULL
+                    """;
+                var other = cmd.Parameters.Add("@other", SqliteType.Text);
+                foreach (var eventId in coverage.EventIds.Where(e => e != id))
+                {
+                    other.Value = eventId;
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            tx.Commit();
         }
     }
 
@@ -281,10 +341,40 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
     });
 
+    internal FillerPostLogStore DailyHistory(SocialPlatform platform) => new NetworkHistory(db, platform, this);
+
+    private sealed class NetworkHistory(DatabaseManager database, SocialPlatform platform, SocialDeliveryStore deliveries)
+        : FillerPostLogStore(database, platform switch
+        {
+            SocialPlatform.Mastodon => "MastodonFillerPostLog",
+            SocialPlatform.Bluesky => "BlueskyFillerPostLog",
+            SocialPlatform.Nostr => "NostrFillerPostLog",
+            _ => throw new ArgumentOutOfRangeException(nameof(platform))
+        }, platform)
+    {
+        // Honour successful event deliveries from before the daily history table existed.
+        public override bool IsSubjectOnCooldown(string subjectSlug, TimeSpan cooldown, DateTime? nowUtc = null) =>
+            base.IsSubjectOnCooldown(subjectSlug, cooldown, nowUtc) ||
+            (cooldown == DailyFiller.SubjectCooldown &&
+             deliveries.IsSubjectOnCooldown(Platform.ToString().ToLowerInvariant(), subjectSlug, nowUtc ?? DateTime.UtcNow));
+    }
+
+    internal bool DailySlotTaken(string platform, DateTimeOffset now) => db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM SocialDeliveries WHERE Platform = @platform AND DailyJson IS NOT NULL
+                AND (Status = 'pending' OR (Status IN ('sent', 'review') AND UpdatedAtUtc >= @today)))
+            """;
+        cmd.Parameters.AddWithValue("@platform", platform);
+        cmd.Parameters.AddWithValue("@today", now.UtcDateTime.Date.ToString("o"));
+        return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
+    });
+
     internal bool IsSubjectOnCooldown(string platform, string subject, DateTimeOffset now) => db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = "SELECT EXISTS(SELECT 1 FROM SocialDeliveries WHERE Platform = @platform AND Status = 'sent' AND SubjectSlug = @subject AND UpdatedAtUtc >= @since);";
+        cmd.CommandText = "SELECT EXISTS(SELECT 1 FROM SocialDeliveries WHERE Platform = @platform AND Status = 'sent' AND SubjectSlug = @subject AND DailyJson IS NULL AND UpdatedAtUtc >= @since);";
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@subject", subject);
         cmd.Parameters.AddWithValue("@since", Timestamp(now.AddDays(-2)));

@@ -30,6 +30,13 @@ public sealed class BlueskyIntegrationTests
         Assert.Equal(Encoding.UTF8.GetByteCount(prefix + link), facet["index"]!["byteEnd"]!.GetValue<int>());
         Assert.Equal(link, facet["features"]![0]!["uri"]!.GetValue<string>());
         Assert.Matches("^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$", BlueskyPost.NewRecordKey(Now));
+
+        var longLink = link + new string('z', 150);
+        var caption = prefix + new string('a', 195) + "\n\n";
+        var daily = BlueskyPost.CreateDailyRecord(caption + longLink, Now);
+        Assert.Equal(caption + "longevityworldcup.com", daily["text"]!.GetValue<string>());
+        Assert.Equal(longLink, daily["facets"]![0]!["features"]![0]!["uri"]!.GetValue<string>());
+        Assert.Equal(Encoding.UTF8.GetByteCount(caption), daily["facets"]![0]!["index"]!["byteStart"]!.GetValue<int>());
     }
 
     [Fact]

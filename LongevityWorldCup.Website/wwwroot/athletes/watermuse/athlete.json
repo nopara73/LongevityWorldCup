@@ -1,0 +1,40 @@
+{
+  "Name": "WaterMuse",
+  "DisplayName": null,
+  "MediaContact": "fullerene.life",
+  "DateOfBirth": {
+    "Year": 1981,
+    "Month": 11,
+    "Day": 6
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-08-28",
+      "AlbGL": 50.99999999999999,
+      "CreatUmolL": 76.99115044247787,
+      "GluMmolL": 5.328596802841918,
+      "CrpMgL": 1,
+      "LymPc": 39.8,
+      "McvFL": 94.2,
+      "RdwPc": 11.9,
+      "AlpUL": 35,
+      "Wbc1000cellsuL": 5.5
+    },
+    {
+      "Date": "2025-05-05",
+      "AlbGL": 47.99999999999999,
+      "CreatUmolL": 63.716814159292035,
+      "GluMmolL": 5.217584369449379,
+      "CrpMgL": 1,
+      "LymPc": 34.5,
+      "McvFL": 95.6,
+      "RdwPc": 12.3,
+      "AlpUL": 37,
+      "Wbc1000cellsuL": 6.3
+    }
+  ],
+  "Division": "Women's",
+  "Flag": "Cyberspace",
+  "Why": "Functional water, solar IR, Earth grounding & ancient minerals.",
+  "PersonalLink": "https://62northlabs.com/"
+}

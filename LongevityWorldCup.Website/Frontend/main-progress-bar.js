@@ -1,3 +1,12 @@
+// Move the one live progress indicator before the first paint. The compact
+// header keeps its label and all existing progress/animation semantics.
+if (document.body.classList.contains('lab-entry') && new URLSearchParams(location.search).get('update') === '1') {
+    document.body.classList.remove('entry-journey', 'lab-entry');
+}
+if (document.body.classList.contains('entry-journey')) {
+    document.getElementById('lwc-site-header')?.append(document.getElementById('mainProgressBar'));
+}
+
 var MAIN_PROGRESS_STAGE_LABELS = ['Test', 'Calculate', 'Submit'];
 
 function setMainProgressAccessibility(container, hidden) {
@@ -73,6 +82,9 @@ function setMainProgressAccessibility(container, hidden) {
             var threshold = mainProgressBar && mainProgressBar.offsetHeight
                 ? Math.max(0, progressBarBottomDoc - combinedStickyBottom)
                 : 1e9;
+            if (document.body.classList.contains('entry-journey')) {
+                threshold = document.getElementById('lwc-site-header')?.offsetHeight || Infinity;
+            }
             if (scrollY >= threshold) {
                 stickyProgress.classList.add('visible');
                 stickyProgress.setAttribute('aria-hidden', 'false');

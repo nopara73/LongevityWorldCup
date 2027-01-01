@@ -55,3 +55,108 @@
         transform: translate3d(0, 0, 0);
     }
 }
+
+/* The choice itself is the introduction. Keep any underlying play-menu
+   header available when the user goes back to the menu. */
+@media screen {
+    html[data-play-entry="join"] body.play-route-hydrating :is(#lwc-site-header, #site-sticky-header),
+    body:has(#joinTrackPanel:not([hidden])) :is(#lwc-site-header, #site-sticky-header) {
+        display: none !important;
+    }
+}
+
+@media (max-width: 849px) {
+    html:has(body.entry-journey) { scroll-padding-top: 16px; }
+    .entry-journey :is(#lwc-site-header, #site-sticky-header, #site-sticky-progress) {
+        display: none !important;
+    }
+}
+
+@media (min-width: 850px) {
+    /* Reserve the 44px progress strip and its 12px gap even before
+       scrollIntoView moves the header off screen and the strip appears. */
+    html:has(body.entry-journey) { scroll-padding-top: 56px; }
+    body.entry-journey #lwc-site-header {
+        display: flex;
+        flex-flow: row nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0 max(26px, (100% - 1192px) / 2);
+        height: 68px;
+        min-height: 68px;
+        background: linear-gradient(105deg, #0c1319, #28363f);
+    }
+    .entry-journey #lwc-site-header .header-link {
+        padding: 0;
+        margin: 0;
+        flex: 0 1 auto;
+        width: auto;
+        max-width: none;
+        align-self: center;
+    }
+    .entry-journey #lwc-site-header .main-logo-image { width: 40px; height: 40px; }
+    .entry-journey #lwc-site-header .bannertext { font-size: 20px; line-height: 1.13; white-space: nowrap; }
+    .entry-journey #mainProgressBar {
+        margin: 0;
+        padding: 0;
+        width: 360px;
+        max-width: 100%;
+        flex: 0 1 360px;
+    }
+    .entry-journey #mainProgressBar .stages {
+        width: 100%;
+        max-width: none;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: nowrap;
+    }
+    .entry-journey #mainProgressBar .stage {
+        display: flex;
+        align-items: center;
+        flex: none;
+        padding: 0;
+        gap: 8px;
+    }
+    .entry-journey #mainProgressBar .stage-label {
+        margin: 0;
+        width: auto;
+        font: 700 14px/1.22 Roboto, sans-serif;
+        letter-spacing: 0;
+        color: #c4d1d8;
+    }
+    .entry-journey #mainProgressBar .stage-dot {
+        width: 26px;
+        height: 26px;
+        margin: 0;
+        font-size: 13px;
+        border: 1.5px solid #8d9faa;
+        background: transparent;
+        color: #c4d1d8;
+    }
+    .entry-journey #mainProgressBar .stage:not(:last-child)::after {
+        position: static;
+        width: 35px;
+        height: 2px;
+        margin-left: 6px;
+        background-image: linear-gradient(#60ccd4 0 0), linear-gradient(#596d79 0 0);
+        background-repeat: no-repeat;
+    }
+    .entry-journey #mainProgressBar .completed .stage-dot { border-color: #63dce6; color: #78e1e9; background: #1f3942; }
+    .entry-journey #mainProgressBar .completed .stage-label { color: #80e2e6; }
+    .entry-journey #mainProgressBar .active .stage-dot {
+        background: #c6f6f6;
+        color: #13404b;
+        border-color: transparent;
+        box-shadow: 0 0 0 3.5px #5997a255;
+    }
+    .entry-journey #mainProgressBar .active .stage-dot::after {
+        inset: -5px;
+        background: conic-gradient(#7ce2e9 calc(var(--journey-progress, 0) * 100%), transparent 0);
+        padding: 2px;
+    }
+    .entry-journey #mainProgressBar .active .stage-label { color: white; }
+}
+@media (min-width: 850px) and (max-height: 815px) {
+    body.entry-journey #lwc-site-header { height: 62px; min-height: 62px; }
+}

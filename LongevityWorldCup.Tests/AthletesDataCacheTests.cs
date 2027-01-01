@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -64,10 +65,66 @@ public sealed class AthletePublicationTests
 
             var ranked = Assert.Single(athletes.GetPublicLeaderboard().Athletes);
             Assert.Equal(day, ranked.Stats.BortzRankResult?.DateUtc);
+            // Both charts use the age at this draw and the original inputs.
+            var comparison = JsonSerializer.SerializeToElement(athletes.GetPlayComparison("legacy"));
+            var peers = comparison.GetProperty("peers");
+            Assert.Equal(2, peers.GetArrayLength());
+            Assert.All(peers.EnumerateArray(), peer =>
+                Assert.Equal(ranked.Stats.BortzRankResult!.ChronologicalAge, peer.GetProperty("age").GetDouble()));
+            Assert.Equal(ranked.Stats.BestCrpMgL, peers[0].GetProperty("pheno")[4].GetDouble());
+            Assert.Equal(ranked.Stats.LowestBortzCells.MonocytePc, peers[1].GetProperty("bortz")[13].GetDouble());
+            Assert.Equal(ranked.Stats.LowestBortzCells.NeutrophilPc, peers[1].GetProperty("bortz")[14].GetDouble());
+
             var published = JsonNode.Parse(athletes.GetAthletesJson().Content);
             Assert.Equal("2026-02-01", published![0]!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+            Assert.Equal(athletes.GetAthletesJson().ETag, athletes.GetSelectedAthlete("legacy", null).ETag);
             var original = athletes.GetAthleteSnapshot("legacy");
             Assert.Equal(day.ToLongDateString(), original!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SelectedProfileRequiresUniqueIdentifiersAfterEveryRosterChange()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-selected-");
+        try
+        {
+            foreach (var slug in new[] { "one", "two" })
+            {
+                var folder = root.CreateSubdirectory($"athletes/{slug}");
+                File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), RedemptionArcTests.Athlete(slug).ToJsonString());
+            }
+            using var factory = new TestWebApplicationFactory(builder => builder.UseWebRoot(root.FullName));
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            athletes.UpdateAthletesJsonInPlace(row => row["ProfileImageId"] = "photo-" + row["AthleteSlug"]!.GetValue<string>());
+
+            var first = athletes.GetSelectedAthlete("one", null);
+            Assert.Equal("one", JsonNode.Parse(first.Content)![0]!["AthleteSlug"]!.GetValue<string>());
+            Assert.Same(first, athletes.GetSelectedAthlete(null, "photo-one"));
+            IAthleteSnapshotProvider roster = athletes;
+            var before = roster.GetActiveIdentities();
+
+            void ChangeOther(string name, string portrait) => athletes.UpdateAthletesJsonInPlace(row =>
+            {
+                if (row["AthleteSlug"]!.GetValue<string>() != "two") return;
+                row["Name"] = name;
+                row["ProfileImageId"] = portrait;
+                row["Disqualification"] = new JsonObject();
+            });
+
+            ChangeOther("two", "photo-one");
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete(null, "photo-one").Content)!.AsArray());
+            Assert.Equal(first.ETag, athletes.GetSelectedAthlete("one", null).ETag);
+
+            ChangeOther("one", "photo-two");
+            Assert.Equal("two", before.Single(a => a.Slug == "two").Name);
+            Assert.Equal("one", roster.GetActiveIdentities().Single(a => a.Slug == "two").Name);
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete("one", null).Content)!.AsArray());
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete(null, "photo-one").Content)!.AsArray());
         }
         finally
         {
@@ -282,11 +339,20 @@ public sealed class AthletePublicationTests
 
         Assert.Same(directory, athletes.GetSocialDirectory());
         Assert.Same(directory.Athletes, athletes.GetAthletesForX());
+        var profiles = athletes.GetPublicProfileDirectory();
+        Assert.Same(profiles, athletes.GetPublicProfileDirectory());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
-            if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
+            if (row["AthleteSlug"]?.GetValue<string>() != first.Row.Slug) return;
+            row["DisplayName"] = "Updated name";
+            row["Flag"] = "Revised Flag";
         });
         var revised = source.GetPublicLeaderboard();
+        var updated = athletes.GetPublicProfileDirectory();
+        Assert.Equal("/flag/revised-flag", updated.Flags["revised-flag"].Path);
+        Assert.DoesNotContain("revised-flag", profiles.Flags.Keys);
+        Assert.Equal("Updated name", updated.Links.Single(p => p.Slug == first.Row.Slug).DisplayName);
+        Assert.NotEqual("Updated name", profiles.Links.Single(p => p.Slug == first.Row.Slug).DisplayName);
         Assert.Same(revised, source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());

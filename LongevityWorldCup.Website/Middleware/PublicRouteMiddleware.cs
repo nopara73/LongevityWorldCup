@@ -11,7 +11,7 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
     {
         "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt",
         "/.well-known/agent-card.json", "/ai/index.md", "/ai/leaderboard.md", "/ai/athlete-names.md",
-        McpDiscovery.CatalogPath, McpDiscovery.CardPath, McpDiscovery.ManifestPath, McpDiscovery.WellKnownPath, "/plugin/support"
+        McpDiscovery.CatalogPath, McpDiscovery.CardPath, McpDiscovery.ManifestPath, McpDiscovery.WellKnownPath
     };
 
     public async Task Invoke(HttpContext context, AthleteDataService athletes, HighlightCatalog highlights)
@@ -69,7 +69,7 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
                         canonicalPath = "/athlete/" + athleteSlug.Replace('_', '-');
                     break;
                 case "flag":
-                    if (FlagRouteCatalog.TryResolve(slug, athletes.GetPublicProfileFlags(), out var flag))
+                    if (athletes.TryResolvePublicFlag(slug, out var flag))
                         canonicalPath = flag.Path;
                     break;
                 case "league":

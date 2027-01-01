@@ -1,4 +1,5 @@
 type Kind = 'watch' | 'listen' | 'read';
+type CardPosition = 'lead' | 'side' | 'grid';
 type Role = 'by' | 'with' | 'about';
 type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 
@@ -48,12 +49,12 @@ interface Contributor {
 
 type Story = RecordEntry & { people: Contributor[] };
 type MediaWindow = Window & {
-    getSharedAthletes(): Promise<Athlete[]>;
-    fetchPublicJson(url: string): Promise<RecordEntry[]>;
+    getSharedAthletes(refresh?: boolean): Promise<Athlete[]>;
+    fetchPublicJson(url: string, options?: { force: boolean }): Promise<RecordEntry[]>;
     trapFocusWithin(container: HTMLElement, event: KeyboardEvent): void;
 };
 const api = window as unknown as MediaWindow;
-const formats: Filter[] = ['all', 'watch', 'listen', 'read'];
+const formats: (Kind | 'all')[] = ['all', 'watch', 'listen', 'read'];
 const labels: Record<Filter, string> = {
     all: 'All', watch: 'Watch', listen: 'Listen', read: 'Read',
     recent: 'Recent', by: 'By athletes', combat: 'Immortal Combat'
@@ -79,21 +80,60 @@ function loadStyle(url: string) {
             stylesheet = undefined;
             reject(new Error('Media stylesheet unavailable'));
         };
-        document.head.append(link);
+        // A stylesheet discovered while parsing can hold up later profile
+        // scripts. Keep the page usable even if the reader's CSS stalls.
+        const attach = () => document.head.append(link);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
+        else attach();
     });
+}
+
+function followsProfile(event: MouseEvent) {
+    return !event.defaultPrevented && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+// The site header consumes this once, before the server-rendered profile is interactive.
+function rememberProfile(link: HTMLAnchorElement) {
+    try {
+        const from = window.navigation?.activation ? window.navigation.currentEntry?.key : location.href.split('#')[0];
+        sessionStorage.setItem('lwc.athlete-media.profile-return', JSON.stringify({ from, to: link.href }));
+    } catch { /* Keep ordinary profile navigation when tab storage is unavailable. */ }
+}
+
+async function readCatalog(url: string, force = false): Promise<RecordEntry[]> {
+    const records = await api.fetchPublicJson(url, { force });
+    // Reject unusable responses before caching them or mounting a partial reader.
+    if (!Array.isArray(records) || records.some(s =>
+        !s?.credits || typeof s.credits !== 'object' || Array.isArray(s.credits) ||
+        ![s.id, s.title, s.source, s.format, s.url].every(value => typeof value === 'string' && value.length > 0) ||
+        (s.date && Number.isNaN(Date.parse(s.date)))))
+        throw new Error('Invalid story catalog');
+    return records;
+}
+
+function loadCatalog(url: string, retry = false) {
+    return catalog ??= readCatalog(url, retry).catch(error => {
+        catalog = undefined;
+        throw error;
+    });
+}
+
+export async function loadProfileCatalog(assets: DOMStringMap, embedded?: RecordEntry[]) {
+    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
+    const source = embedded ?? loadCatalog(assets.catalog!);
+    const [records] = await Promise.all([source, stylesheet]);
+    return records;
+}
+
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
+    const records = await loadProfileCatalog(assets, profile?.stories);
+    return creditStories(records, profile ? roster.concat(profile.contributors) : roster);
 }
 
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
-export async function loadStories(assets: DOMStringMap, roster: Athlete[],
-    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
-    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
-        catalog = undefined;
-        throw error;
-    }));
-    const [records] = await Promise.all([source, stylesheet]);
-    if (profile) roster = roster.concat(profile.contributors);
+function creditStories(records: RecordEntry[], roster: Athlete[]): Story[] {
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
     const safe = (address: string) => {
         if (!URL.canParse(address) || /\s/.test(address)) return false;
@@ -127,6 +167,7 @@ const paths = {
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
     link: '<path d="m10 14 4-4m-5-2 3-3a5 5 0 1 1 7 7l-3 3M8 9l-3 3a5 5 0 0 0 7 7l3-3"/>',
     refine: '<path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     cup: '<path d="M6 3h12v5c0 4-2.6 7-6 7s-6-3-6-7zM6 5H2a6 6 0 0 0 5 6m11-6h4a6 6 0 0 1-5 6m-5 4v6m-5 0h10"/>'
 };
@@ -134,9 +175,9 @@ function icon(key: keyof typeof paths, size = 18) {
     return `<svg aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">${paths[key]}</svg>`;
 }
 
-function portrait(who: Contributor, size: 'thumb' | 'picture' | 'large' = 'thumb') {
+function portrait(who: Contributor, size: 'thumb' | 'picture' | 'large' = 'thumb', priority = false) {
     const src = who[size];
-    return `<span class="am-portrait" aria-hidden="true"><span>${escape(who.name[0] || '')}</span>${src ? `<img src="${escape(src)}" alt="" loading="lazy" decoding="async">` : ''}</span>`;
+    return `<span class="am-portrait" aria-hidden="true"><span>${escape(who.name[0] || '')}</span>${src ? `<img src="${escape(src)}" alt="" ${priority ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">` : ''}</span>`;
 }
 
 // Keep the initials visible if an old thumbnail disappears.
@@ -210,7 +251,8 @@ function filterStories(stories: Story[], filter: Filter) {
 function tabs(stories: Story[], selected: Filter, page = false) {
     return formats.map(filter => {
         const n = filterStories(stories, filter).length;
-        return n ? `<button type="button" data-filter="${filter}" aria-pressed="${filter === selected}">${labels[filter]}${page ? '' : ` <span>${n}</span>`}</button>` : '';
+        const symbol = page && filter !== 'all' ? icon(filter, 16) : '';
+        return n ? `<button type="button" data-filter="${filter}" aria-pressed="${filter === selected}">${symbol}${labels[filter]}${page ? '' : ` <span>${n}</span>`}</button>` : '';
     }).join('');
 }
 
@@ -387,6 +429,13 @@ type View = {
     credit?: { path: string; offset: number; focusVisible: boolean };
 };
 
+// Reading controls can change faster than WebKit allows URL replacements.
+// Copy the latest selection into the reader's entry when actually navigating.
+function mediaState() {
+    const entry = window.navigation?.currentEntry?.getState() as { mediaPage?: unknown } | undefined;
+    return entry?.mediaPage ? { ...history.state, mediaPage: entry.mediaPage } : history.state;
+}
+
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
 function viewer(parent: HTMLElement, stories: Story[], profile?: {
@@ -429,7 +478,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         dialog.replaceChildren();
         state = undefined;
     }
-    // Back from a guest can rebuild the page. Give the dialog its original opener again.
+    // A history traversal or reload can rebuild the page without its original focus.
     function restoreOpener(view: View) {
         const opener = list.findIndex(story => story.id === view.openerId);
         const selector = profile ? '.am-ring'
@@ -491,7 +540,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         title.id = item ? 'am-story-title' : 'am-dialog-title';
         dialog.setAttribute('aria-labelledby',title.id);
         if (!wasOpen) {
-            if (next.credit && !next.direct) restoreOpener(next);
+            if (!next.direct && (profile || next.credit)) restoreOpener(next);
             dialog.showModal();
         }
         let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
@@ -556,7 +605,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     }
     function navigate(view: View, replace = false) {
         const story = view.url && pool.find(s => s.url === view.url);
-        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const snapshot = { ...mediaState(), mediaView: story ? { ...view, storyId: story.id } : view };
         const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
@@ -594,7 +643,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (closing) return;
         closing = { focusVisible };
         if (state?.direct) {
-            history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
+            history.replaceState({ ...mediaState(), mediaView: undefined }, '', '/stories');
             render();
             return;
         }
@@ -607,10 +656,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (event.target === dialog || button?.hasAttribute('data-close')) return exit(event.detail === 0);
         if (!button) {
             const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
-            if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (!link || !followsProfile(event)) return;
             const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
-            history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            history.replaceState({ ...mediaState(), mediaView: { ...state, credit } }, '');
+            rememberProfile(link);
             return;
         }
         const { index: row, filter, move: step } = button.dataset;
@@ -622,7 +672,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({owner, filter: filter as Filter, scroll: 0}, true);
         } else if (row !== undefined) {
             const current = { ...state, scroll: select(dialog,'.am-items').scrollTop };
-            history.replaceState({ ...history.state, mediaView: current }, '');
+            history.replaceState({ ...mediaState(), mediaView: current }, '');
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
@@ -749,7 +799,9 @@ function browse(root: HTMLElement, stories: Story[]) {
     const refine = select(root, '#am-refine');
     const results = select(root, '#am-results');
     const status = select(root, '#am-status');
-    const feature = select(root, '#am-feature');
+    const feature = document.createElement('section');
+    feature.id = 'am-feature';
+    feature.setAttribute('aria-label', 'Featured stories');
     const more = select(root, '.am-more');
     const clear = select(root, '[data-clear]');
     const directory = select<HTMLAnchorElement>(root, '#am-directory');
@@ -774,6 +826,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     let isNew: IsNew | undefined;
     let filter: Filter;
     let collection: Filter;
+    let recent: boolean;
     let language: string;
     let limit: number;
     let featured: number;
@@ -782,9 +835,17 @@ function browse(root: HTMLElement, stories: Story[]) {
     field.disabled = false;
     directory.hidden = false;
     root.addEventListener('error', onImageError, true);
-    const save = () => history.replaceState({ ...history.state, mediaPage: {
-        section, filter, collection, language, limit, featured, search: field.value, expanded: !refine.hidden
-    } }, '');
+    function save() {
+        const mediaPage = {
+            section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
+        };
+        const entry = window.navigation?.currentEntry;
+        if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState() as object, mediaPage } });
+        else history.replaceState({ ...history.state, mediaPage }, '');
+    }
+    function publicationDate(s: Story) {
+        return s.date ? `<time datetime="${escape(s.date)}">${dateLabel.format(new Date(s.date))}</time>` : '';
+    }
     function spotlight() {
         const item = picks[featured];
         if (!item) return;
@@ -792,27 +853,49 @@ function browse(root: HTMLElement, stories: Story[]) {
                 ${artwork(item,true)}
                 <span class="am-state"></span>
                 <span class="am-intro">
-                    <span class="am-type">${icon(item.kind,15)}${escape(item.source)}</span>
+                    <span class="am-type">Featured ${publicationDate(item)}</span>
                     <strong>${escape(item.title)}</strong>
-                    <span class="am-byline">${item.people.map(p => escape(p.name)).join(' · ')}</span>
-                    <span class="am-action">${icon(item.kind,16)}${item.kind === 'listen' ? 'Listen now' : labels[item.kind] + ' ' + escape(item.format)}</span>
+                    <span class="am-byline">${icon(item.kind,16)}${item.people.map(p => escape(p.name)).join(' · ')} · ${escape(item.source)}</span>
                 </span>
             </button>
             <div class="am-turn"><span>${featured + 1} / ${picks.length}</span>${buttons(picks.length)}</div>`;
     }
-    function byline(s: Story) {
-        const slug = selected?.person.slug;
-        if (!slug) return s.people.map(p => escape(p.name)).join(' · ');
-        const others = s.people.filter(p => p.slug !== slug).map(p => p.name);
-        const details = [s.language && languages.of(s.language), s.date && dateLabel.format(new Date(s.date))];
-        return (others.length ? others : details).filter(Boolean).map(t => escape(String(t))).join(' · ');
+    function card(s: Story, i: number, position: CardPosition = 'grid') {
+        const lead = position === 'lead';
+        const stacked = lead && (s.people.length > 1 || s.title.length > 32);
+        const people = s.people.filter(p => p.slug !== selected?.person.slug).map(p => escape(p.name));
+        const date = publicationDate(s);
+        const lang = s.language && s.language !== 'en' ? `<span>${languages.of(s.language)}</span>` : '';
+        const duration = s.duration ? escape(s.duration) : '';
+        const art = cardArt(s, i, position);
+        const action = s.kind === 'listen' ? 'Listen now' : `${labels[s.kind]} ${escape(s.format)}`;
+        const medium = duration || escape(s.format.charAt(0).toUpperCase() + s.format.slice(1));
+        return `<button class="am-card${lead ? ' am-cover' : ''}${stacked ? ' am-stacked' : ''}" data-index="${i}">
+            <span class="am-tile">${art}<span class="am-state"></span></span>
+            <span class="am-headline">
+                <small>${escape(s.source)}${lead ? date + lang : ''}</small>
+                <strong>${escape(s.title)}</strong>
+                ${people.length ? `<span class="am-byline">${people.join(' · ')}</span>` : ''}
+                ${lead && s.summary ? `<span class="am-deck">${escape(s.summary)}</span>` : ''}
+                ${lead ? `<span class="am-action">${icon(s.kind,16)}<span>${action}</span>${duration ? `<span>${duration}</span>` : ''}</span>`
+                    : `<span class="am-info"><span>${icon(s.kind,15)}<span class="visually-hidden">${labels[s.kind]}</span>${medium}</span>${date}${lang}</span>`}
+            </span>
+        </button>`;
     }
-    const card = (s: Story, i: number) => `<button class="am-card" data-index="${i}">
-        <span class="am-tile">${artwork(s)}<span class="am-state"></span><i>${icon(s.kind,17)}${s.duration ? escape(s.duration) : ''}</i></span>
-        <small>${escape(s.source)} · ${escape(s.format)}</small>
-        <strong>${escape(s.title)}</strong>
-        <span>${byline(s)}</span>
-    </button>`;
+    function cardArt(s: Story, i: number, position: CardPosition) {
+        // A nearby repeat can use the publication or waveform instead of the same photograph.
+        if (position === 'grid') {
+            const repeat = s.people.length === 1 &&
+                matches.slice(Math.max(0, i - 4), i).some(other => other.people[0]?.slug === s.people[0]?.slug);
+            if (repeat && s.kind === 'read' && !s.cover && !s.imprint)
+                return `<span aria-hidden="true" class="am-art am-paper"><span>${escape(s.source)}</span></span>`;
+            if (s.kind !== 'listen' || repeat) return artwork(s);
+        }
+        // Keep publisher graphics clear of the lead headline.
+        const lead = position === 'lead';
+        const photos = s.people.slice(0,3).map(p => portrait(p, lead ? 'large' : 'picture', lead));
+        return `<span class="am-art">${photos.join('')}</span>`;
+    }
     function syncViewed(event?: Event) {
         if (!syncOpened(stories, event)) return;
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
@@ -820,7 +903,7 @@ function browse(root: HTMLElement, stories: Story[]) {
             if (story) markStory(button, story, isNew);
         }
         const pick = picks[featured];
-        if (pick && !feature.hidden) markStory(select(feature, '.am-lead'), pick);
+        if (pick && feature.isConnected) markStory(select(feature, '.am-lead'), pick);
         if (selected && isNew && matches.length === selected.items.length)
             status.innerHTML = progress(selected.items, isNew);
     }
@@ -844,23 +927,23 @@ function browse(root: HTMLElement, stories: Story[]) {
         const pool = selected?.items ?? stories;
         const options = [...new Set(pool.map(s => s.language).filter((s): s is string => !!s))]
             .map(code => ({ code, name: languages.of(code)! })).sort((a,b) => a.name.localeCompare(b.name));
-        const extra: Filter[] = ['recent','combat','by'];
+        const extra: Filter[] = ['combat','by'];
         const choices = extra.filter(key => filterStories(pool,key).length);
-        filters.innerHTML = tabs(pool,filter,true) + (choices.length || options.length ? `<button data-refine aria-label="More filters" aria-controls="am-refine">${icon('refine',18)}</button>` : '');
+        filters.innerHTML = tabs(pool,filter,true) +
+            (pool.some(s => s.date) ? `<button data-recent title="Dated stories, newest first">${icon('clock',17)}${labels.recent}</button>` : '') +
+            (choices.length || options.length ? `<button data-refine aria-label="More filters" aria-controls="am-refine">${icon('refine',18)}<span>Filters</span></button>` : '');
         refine.innerHTML = choices.map(key => `<button data-filter="${key}">${labels[key]}</button>`).join('') +
             (options.length ? `<select aria-label="Story language"><option value="">All languages</option>
                 ${options.map(({code,name}) => `<option value="${escape(code)}">${escape(name)}</option>`).join('')}</select>` : '');
         const picker = refine.querySelector('select');
         if (picker) picker.value = language;
-        spotlight();
     }
     function update(advance = false) {
         const terms = normalize(field.value.trim()).split(/\s+/);
         const listing = section === '#athletes';
         const active = collection !== 'all' || !!language;
-        const home = !section && !field.value.trim() && filter === 'all' && !active;
-        feature.hidden = !home || !picks.length;
-        clear.hidden = !field.value && (listing || (filter === 'all' && !active));
+        const home = !section && !field.value.trim() && filter === 'all' && !active && !recent;
+        clear.hidden = !field.value && (listing || (filter === 'all' && !active && !recent));
         if (listing) {
             const names = people.filter(({person}) => terms.every(t => normalize(person.name).includes(t)));
             results.innerHTML = names.map(({person,items}) => `<a href="#athlete/${encodeURIComponent(person.slug.replaceAll('_','-'))}">
@@ -872,18 +955,32 @@ function browse(root: HTMLElement, stories: Story[]) {
             const pool = selected?.items ?? (home ? gallery : stories);
             matches = filterStories(filterStories(pool,filter),collection).filter(s =>
                 (!language || s.language === language) && terms.every(t => text.get(s)!.includes(t)));
-            if (!selected && collection !== 'recent') matches = orderStories(matches, today);
+            if (recent) matches = filterStories(matches, 'recent');
+            else if (!selected) matches = orderStories(matches, today);
             if (home) matches.push(...picks);
             for (const button of root.querySelectorAll<HTMLElement>('[data-filter]')) {
                 button.setAttribute('aria-pressed', String(button.dataset.filter === (refine.contains(button) ? collection : filter)));
             }
+            filters.querySelector('[data-recent]')?.setAttribute('aria-pressed', String(recent));
             const toggle = filters.querySelector('[data-refine]');
             toggle?.setAttribute('aria-expanded', String(!refine.hidden));
             toggle?.classList.toggle('am-active',active);
-            status.textContent = matches.length ? storiesLabel(matches.length) : 'No stories found. Try another athlete or format.';
-            const start = advance ? limit - 12 : 0;
-            if (!advance) results.replaceChildren();
+            status.textContent = storiesLabel(matches.length);
+            const front = home && gallery.length >= 4;
+            const start = advance ? limit - 12 : front ? 4 : 0;
+            if (!advance) {
+                results.innerHTML = front ? `<section class="am-front" aria-label="Top stories">
+                    ${matches.slice(0,4).map((s,i) => card(s,i,i === 0 ? 'lead' : 'side')).join('')}
+                </section>` : '';
+            }
             results.insertAdjacentHTML('beforeend',matches.slice(start,limit).map((s,i) => card(s,start+i)).join(''));
+            if (!matches.length) results.innerHTML = '<p class="am-empty">No stories found. Try another athlete or format.</p>';
+            if (!advance && home && picks.length) {
+                spotlight();
+                const eighth = results.querySelector('[data-index="7"]');
+                if (eighth) eighth.after(feature);
+                else results.append(feature);
+            }
             more.hidden = matches.length <= limit;
             if (advance) select(results, `[data-index="${start}"]`).focus();
             syncViewed();
@@ -891,20 +988,21 @@ function browse(root: HTMLElement, stories: Story[]) {
         save();
     }
     function restore() {
-        const page = history.state?.mediaPage;
+        const page = mediaState()?.mediaPage;
         const direct = location.hash.startsWith('#story/');
         const target = direct ? page?.section || '' : location.hash;
         const saved = page?.section === target ? page : undefined;
         // Back can change a search before Forward reopens a story in the same section.
         // Keep the original card for focus only when its collection is still current.
         const changed = saved && (saved.search !== field.value || saved.filter !== filter ||
-            saved.collection !== collection || saved.language !== language || saved.limit !== limit ||
+            saved.collection !== collection || saved.recent !== recent || saved.language !== language || saved.limit !== limit ||
             saved.featured !== featured || saved.expanded !== !refine.hidden);
         if (section !== target || changed) {
             section = target;
             field.value = saved?.search ?? '';
             filter = saved?.filter ?? 'all';
-            collection = saved?.collection ?? 'all';
+            collection = saved?.collection === 'recent' ? 'all' : saved?.collection ?? 'all';
+            recent = saved?.recent ?? (saved?.collection === 'recent');
             language = saved?.language ?? '';
             limit = saved?.limit ?? 12;
             featured = picks[saved?.featured] ? saved.featured : 0;
@@ -938,7 +1036,25 @@ function browse(root: HTMLElement, stories: Story[]) {
     window.addEventListener('pageshow',syncViewed);
     window.addEventListener('storage',syncViewed);
     document.body.addEventListener('story-viewed',syncViewed);
+    function restoreProfileLink() {
+        const via = history.state?.storyVia;
+        if (!via || history.state.mediaView) return;
+        const link = selection.querySelector<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!link || link.pathname !== via.path) return;
+        history.replaceState({ ...mediaState(), storyVia: undefined }, '');
+        link.focus({ preventScroll: true, focusVisible: via.focusVisible });
+    }
     restore();
+    restoreProfileLink();
+    window.addEventListener('pageshow', event => { if (event.persisted) restoreProfileLink(); });
+    selection.addEventListener('click', event => {
+        if (!(event.target instanceof Element) || !followsProfile(event)) return;
+        const profile = event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!profile) return;
+        const storyVia = { path: profile.pathname, focusVisible: profile.matches(':focus-visible') };
+        history.replaceState({ ...mediaState(), storyVia }, '');
+        rememberProfile(profile);
+    });
     root.addEventListener('click', e => {
         if (!(e.target instanceof Element)) return;
         const link = e.target.closest<HTMLAnchorElement>('#am-directory, #am-selection a[href="/stories"], .am-people-list a');
@@ -960,6 +1076,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (button === clear) {
             field.value = '';
             filter = collection = 'all';
+            recent = false;
             language = '';
             limit = 12;
             refine.hidden = true;
@@ -967,6 +1084,10 @@ function browse(root: HTMLElement, stories: Story[]) {
             if (picker) picker.value = '';
             update();
             field.focus({preventScroll:true});
+        } else if (button.hasAttribute('data-recent')) {
+            recent = !recent;
+            limit = 12;
+            update();
         } else if (data.filter) {
             if (refine.contains(button)) collection = data.filter === collection ? 'all' : data.filter as Filter;
             else filter = data.filter as Filter;
@@ -1000,15 +1121,34 @@ function browse(root: HTMLElement, stories: Story[]) {
 
 const page = document.getElementById('athlete-media');
 if (page) {
-    const start = async () => {
-        const status = select(page, '#am-status');
+    const status = select(page, '#am-status');
+    let directory: Promise<Athlete[]> | undefined;
+    const start = async (retry = false) => {
+        if (status.querySelector('button:focus-visible')) {
+            status.tabIndex = -1;
+            status.addEventListener('blur', () => status.removeAttribute('tabindex'), { once: true });
+            status.focus({ preventScroll: true });
+        }
         status.textContent = 'Loading stories…';
         try {
-            browse(page, await loadStories(page.dataset, await api.getSharedAthletes()));
+            // If one request fails, the other can still be loading or already complete.
+            const [records, roster] = await Promise.all([
+                loadCatalog(page.dataset.catalog!, retry),
+                directory ??= api.getSharedAthletes(retry).catch(error => {
+                    directory = undefined;
+                    throw error;
+                })
+            ]);
+            // A failure rendering the combined results needs fresh data from both.
+            catalog = directory = undefined;
+            browse(page, creditStories(records, roster));
+            if (document.activeElement === status) select(page, '#am-directory').focus();
         } catch (error) {
             console.warn('Athlete media unavailable',error);
             status.innerHTML = 'Stories unavailable. <button type="button">Retry</button>';
-            select(status,'button').onclick = start;
+            const button = select(status, 'button');
+            button.onclick = () => start(true);
+            if (document.activeElement === status) button.focus();
         }
     };
     void start();

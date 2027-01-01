@@ -9,32 +9,26 @@ namespace LongevityWorldCup.Tests;
 public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Theory]
-    [InlineData("open")]
-    [InlineData("clear")]
-    [InlineData("close")]
-    public async Task LeagueFilters_KeepFocusChosenBeforeTheNextFrame(string action)
+    [Fact]
+    public async Task LeagueFilters_KeepFocusChosenBeforeTheNextFrame()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        if (action != "open")
-        {
-            await page.Locator(".sidebar-toggle").ClickAsync();
-            await Assertions.Expect(page.Locator(".sidebar-close")).ToBeFocusedAsync();
-        }
-        if (action == "clear") await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
-        var trigger = action switch
-        {
-            "open" => ".sidebar-toggle",
-            "clear" => "#clearSidebarFiltersBtn",
-            _ => ".sidebar-close"
-        };
-        var next = action == "close" ? "#athleteSearch" : "input[name=leagueTrack][value=Amateur i]";
+        const string amateur = "input[name=leagueTrack][value=Amateur i]";
+        await AssertFocusAfterClickAsync(page, ".sidebar-toggle", amateur);
+        await page.Locator(amateur).CheckAsync();
+        await AssertFocusAfterClickAsync(page, "#clearSidebarFiltersBtn", amateur);
+        await Assertions.Expect(page.Locator(amateur)).Not.ToBeCheckedAsync();
+        await AssertFocusAfterClickAsync(page, ".sidebar-close", "#athleteSearch");
+    }
+
+    private static async Task AssertFocusAfterClickAsync(IPage page, string trigger, string next)
+    {
         Assert.True(await page.Locator(trigger).EvaluateAsync<bool>("""
             (button, selector) => {
                 button.focus();
@@ -58,7 +52,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         if (width > 768)
         {
@@ -145,7 +139,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 195, Height = 422 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await page.Locator(".sidebar-toggle").ClickAsync();
@@ -172,7 +166,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = width, Height = height }, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         // Exercise the obsolete page-level touch listener independently of the
         // site's intentional pointer-based Back gesture.
@@ -234,7 +228,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();

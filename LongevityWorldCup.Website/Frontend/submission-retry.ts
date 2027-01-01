@@ -3,7 +3,8 @@
 interface Window {
     beginFormSubmission(action: string, input: object | string): Promise<{
         id: string;
-        post(url: string, payload: object | null, readBody: (response: Response) => Promise<unknown> | null):
+        post(url: string, payload: object | null, readBody: (response: Response) => Promise<unknown> | null,
+            headers?: Record<string, string>):
             Promise<{ response: Response; body: unknown }>;
         confirmed(): void;
     }>;
@@ -47,7 +48,7 @@ interface Window {
         if (!existing) save([...attempts.slice(-63), { fingerprint, id, expires: Date.now() + 86_400_000 }]);
         return {
             id,
-            async post(url, payload, readBody) {
+            async post(url, payload, readBody, headers) {
                 // Allow the server's 60-second public work limit, plus time for the receipt.
                 // A stalled body is just as uncertain as a lost connection before the headers.
                 const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -56,6 +57,7 @@ interface Window {
                     const request = fetch(url, {
                         method: "POST", redirect: "error", signal: controller?.signal ?? null,
                         headers: {
+                            ...headers,
                             "Idempotency-Key": id,
                             ...(payload && { "Content-Type": "application/json", "Accept": "application/json" })
                         },

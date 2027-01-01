@@ -18,11 +18,18 @@ public sealed class DashboardAthleteCardBrowserTests(
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Todd Cus'");
+        // A successful response with no comparison must not rank Todd against himself.
+        var attempts = 0;
+        await page.RouteAsync("**/api/data/athlete-comparison*", route => Interlocked.Increment(ref attempts) == 1
+            ? route.FulfillAsync(new() { ContentType = "application/json", Body = "null" })
+            : route.ContinueAsync());
         await page.GotoAsync("/play");
         await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
         await page.Locator("#continueGameBtn").ClickAsync();
         await page.Locator("#athleteDashboardProfile").ClickAsync();
         var dashboard = await ReadCharts();
+        Assert.Equal(2, attempts);
+        await Assertions.Expect(page.Locator("#athleteDashboardProfile")).ToHaveCountAsync(1);
         await page.ReloadAsync();
         Assert.Equal(dashboard, await ReadCharts());
 

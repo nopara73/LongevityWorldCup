@@ -26,7 +26,11 @@ public sealed class ApplyJourneyBrowserTests(
             Body = accepted ? """{"success":true,"paymentRequired":false}""" : """{"message":"Rejected"}"""
         }));
         await page.GotoAsync("/apply");
-        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '1'");
+        // Stage 1 is in the HTML before initialization adds the divisions that fillFakeData selects from.
+        await page.WaitForFunctionAsync("""
+            () => document.body.dataset.convergenceStage === '1'
+                && !document.documentElement.hasAttribute('data-initial-view')
+            """);
         await page.EvaluateAsync("""
             () => {
                 localStorage.selectedAthleteName = 'Another athlete';
@@ -55,6 +59,83 @@ public sealed class ApplyJourneyBrowserTests(
         await input.PressAsync("Enter");
         await page.WaitForURLAsync("**/review?from=waiting-application");
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("fake.athlete@longevityworldcup.com");
+    }
+
+    [Fact]
+    public async Task LabUpload_ContinuesToApplyWithoutRepeatingProofOrEmail()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var id = Guid.NewGuid().ToString();
+        const string email = "labs@example.test";
+        await page.RouteAsync("**/api/labs/submit", route => route.FulfillAsync(new()
+        {
+            Json = new { applicationId = id }
+        }));
+        await page.RouteAsync("**/api/labs/resume", route => route.FulfillAsync(new()
+        {
+            Json = new { applicationId = id, email, clock = "pheno", draft = new { stage = 1 }, version = 0 }
+        }));
+        await page.RouteAsync("**/api/labs/progress", route => route.FulfillAsync(new() { Json = new { version = 1 } }));
+        await page.RouteAsync("**/api/application/submission-report", route => route.FulfillAsync(new() { Status = 204 }));
+        await page.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            Json = new { success = true, paymentRequired = false }
+        }));
+
+        await page.GotoAsync("/pheno-age");
+        await FillBioageStepOneAsync(page, "2026-09-01");
+        await page.Locator("#wbc").FillAsync("6.5");
+        await page.Locator("#uploadLabs").ClickAsync();
+        var files = ProofReviewWorkspaceBrowserTests.CreatePages(3);
+        // Paste one more page while the selected reports are still being read.
+        await page.Locator("#lab-files").EvaluateAsync("""
+            (input, bytes) => {
+                const data = new DataTransfer();
+                data.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'extra.png', { type: 'image/png' }));
+                input.addEventListener('change', () => input.dispatchEvent(
+                    new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })), { once: true });
+            }
+            """, Convert.ToBase64String(files[2].Buffer));
+        await page.Locator("#lab-files").SetInputFilesAsync(files[..2]);
+        await page.Locator("#lab-email").FillAsync(email);
+        var intake = await page.RunAndWaitForRequestAsync(() => page.Locator(".lab-submit").ClickAsync(), "**/api/labs/submit");
+        using var upload = JsonDocument.Parse(intake.PostData!);
+        Assert.Equal(3, upload.RootElement.GetProperty("proofPics").GetArrayLength());
+        Assert.Equal("2026-09-01", upload.RootElement.GetProperty("drawDate").GetString());
+        Assert.Equal(email, upload.RootElement.GetProperty("accountEmail").GetString());
+
+        await page.WaitForSelectorAsync("#name:visible");
+        await Assertions.Expect(page.Locator("[data-received].completed")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#backButton")).ToBeHiddenAsync();
+        await page.Locator("#name").FillAsync("Lina Fox");
+        await page.Locator("#division").SelectOptionAsync(new SelectOptionValue { Label = "Open" });
+        await page.Locator("#flag").FillAsync("Cyberspace");
+        await page.Locator("#flag").BlurAsync();
+        var next = page.Locator("#nextButton");
+        await next.ClickAsync();
+        await page.Locator("#why").FillAsync("I want to keep running with my grandchildren when I turn ninety.");
+        await next.ClickAsync();
+        await page.WaitForSelectorAsync("body[data-convergence-stage='3']");
+        await next.ClickAsync();
+        await page.WaitForSelectorAsync("body[data-convergence-stage='4']");
+        await page.Locator("#profilePicInput").SetInputFilesAsync(files[0]);
+        await page.Locator("#cropButton").ClickAsync();
+        await next.ClickAsync();
+        await page.Locator("#mediaContact").FillAsync("@lina_runs");
+        await Assertions.Expect(next).ToHaveTextAsync("Apply");
+        var submit = await page.RunAndWaitForRequestAsync(() => next.ClickAsync(), "**/api/application/application");
+        using var request = JsonDocument.Parse(submit.PostData!);
+        var applicant = request.RootElement;
+        Assert.Equal(upload.RootElement.GetProperty("token").GetString(), applicant.GetProperty("labToken").GetString());
+        Assert.Equal(id, applicant.GetProperty("submissionId").GetString());
+        Assert.Equal(email, applicant.GetProperty("accountEmail").GetString());
+        Assert.False(applicant.TryGetProperty("proofPics", out _));
+        Assert.False(applicant.TryGetProperty("biomarkers", out _));
     }
 
     private static Task StubAthleteChoicesAsync(IBrowserContext context) =>
@@ -594,7 +675,8 @@ public sealed class ApplyJourneyBrowserTests(
     [InlineData(390, 844)]
     [InlineData(320, 640)]
     [InlineData(768, 700)]
-    [InlineData(1024, 600)]
+    // The shorter header now lets the first stage fit inline at 600px.
+    [InlineData(1024, 510)]
     public async Task DockedStages_EndTheCardAtItsContent(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()

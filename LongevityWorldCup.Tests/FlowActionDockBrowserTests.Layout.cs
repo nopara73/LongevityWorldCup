@@ -365,8 +365,8 @@ public sealed class FlowActionDockLayoutBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age", "#lwcStepOneActions", 560)]
-    [InlineData("/apply?fake=1", ".convergence-actions", 640)]
+    [InlineData("/pheno-age", "#lwcStepOneActions", 420)]
+    [InlineData("/apply?fake=1", ".convergence-actions", 510)]
     public async Task DesktopDocks_UseCompactCommandBarHeight(
         string path,
         string actionSelector,
@@ -420,7 +420,7 @@ public sealed class FlowActionDockLayoutBrowserTests(
             "element => element.getBoundingClientRect().height");
         Assert.True(inlineHeight > 0, "The inline action stack had no measurable height.");
 
-        await page.SetViewportSizeAsync(1366, 560);
+        await page.SetViewportSizeAsync(1366, 420);
         await ExpectActionStackDockedInViewportAsync(page, "#lwcStepOneActions");
         var samples = await page.EvaluateAsync<double[][]>(
             """

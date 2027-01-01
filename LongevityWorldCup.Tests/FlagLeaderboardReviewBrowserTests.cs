@@ -10,22 +10,37 @@ public sealed class FlagLeaderboardReviewBrowserTests(PlaywrightBrowserFixture b
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
-    public async Task ServerRenderedTeamPortraits_CarryTheSamePublicNamesAsTheirMembers()
+    public async Task WithoutJavaScript_FlagsExpandAndPortraitsMatchTheirMembers()
     {
         await using var context = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/league/pheno?group=flags");
-        var teams = page.Locator(".flag-team");
-        Assert.True(await teams.CountAsync() > 0);
-        foreach (var team in await teams.AllAsync())
+        await Assertions.Expect(page.Locator("#group-flags")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#flag-filter-section")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveAttributeAsync("placeholder", "Search flags or athletes");
+        await Assertions.Expect(page.Locator(".leaderboard > table")).ToBeHiddenAsync();
+        await page.Locator(".flag-team summary").First.ClickAsync();
+        await Assertions.Expect(page.Locator(".flag-team-athletes").First).ToBeVisibleAsync();
+
+        var teams = await page.Locator(".flag-team").EvaluateAllAsync<TeamNames[]>("""
+            teams => teams.map(team => ({
+                Members: Array.from(team.querySelectorAll('.flag-athlete-name'), name => name.firstChild.textContent),
+                Portraits: Array.from(team.querySelectorAll('.flag-team-portraits img'), image => image.dataset.athleteName)
+            }))
+            """);
+        Assert.NotEmpty(teams.SelectMany(team => team.Portraits));
+        foreach (var team in teams)
         {
-            var expected = await team.Locator(".flag-athlete-name").EvaluateAllAsync<string[]>("names=>names.map(name=>name.firstChild.textContent)");
-            var portraits = team.Locator(".flag-team-portraits img");
-            var actual = await portraits.EvaluateAllAsync<string[]>("images=>images.map(image=>image.dataset.athleteName)");
-            Assert.Equal(expected, actual);
-            Assert.All(actual, name => Assert.False(string.IsNullOrWhiteSpace(name)));
-            foreach (var image in await portraits.AllAsync()) await Assertions.Expect(image).ToHaveAttributeAsync("alt", "");
+            Assert.Equal(team.Members, team.Portraits);
+            Assert.All(team.Portraits, name => Assert.False(string.IsNullOrWhiteSpace(name)));
         }
+        await Assertions.Expect(page.Locator(".flag-team-portraits img:not([alt=''])")).ToHaveCountAsync(0);
+    }
+
+    private sealed class TeamNames
+    {
+        public string[] Members { get; init; } = [];
+        public string[] Portraits { get; init; } = [];
     }
 
     [Fact]

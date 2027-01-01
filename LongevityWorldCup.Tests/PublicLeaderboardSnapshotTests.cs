@@ -34,7 +34,11 @@ public sealed class PublicLeaderboardSnapshotTests
         var third = Athlete("third", 1990);
         third["Flag"] = "Hungary";
         var snapshot = new PublicLeaderboardSnapshot(new JsonArray(first, second, third, Athlete("unflagged", 1995)), Today);
-        Assert.Equal(2, snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows.Count);
+        var team = snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows;
+        Assert.Equal(2, team.Count);
+        foreach (var row in team)
+            Assert.Equal(row.Rank, snapshot.ProfileRanksFor(row.Slug).Flag?.Rank);
+        Assert.Null(snapshot.ProfileRanksFor("unflagged").Flag);
         var selected = snapshot.Select("/flag/united-states", QueryString.Create("filters", "hungary").ToQuery());
         Assert.Equal("third", Assert.Single(selected.Snapshot.Rows).Slug);
         Assert.Equal(1, selected.Snapshot.Rows[0].Rank);
@@ -80,6 +84,23 @@ public sealed class PublicLeaderboardSnapshotTests
         Assert.DoesNotContain("<img", html);
         Assert.DoesNotContain("private@example.com", html);
         Assert.DoesNotContain("DateOfBirth", html);
+    }
+
+    [Fact]
+    public void ArchivedProfile_OnlyAddsRulingLinksToTheTemplate()
+    {
+        var profile = Athlete("example", 1980);
+        profile["DisplayName"] = "Example data-ruling-link";
+        profile["Disqualification"] = new JsonObject { ["Ruling"] = "/ruling", ["Evidence"] = "/evidence" };
+        const string template = """
+            <img id="modalProfilePic" src="" alt="">
+            <a data-ruling-link></a><a data-ruling-link></a>
+            """;
+
+        var html = PublicProfileHtmlRenderer.RenderArchive(template, new PublicLeaderboardSnapshot([], Today), profile, Today);
+
+        Assert.Contains("alt=\"Example data-ruling-link Profile Picture\"", html);
+        Assert.Contains("""<a data-ruling-link href="/ruling"></a><a data-ruling-link href="/ruling"></a>""", html);
     }
 
     [Theory]

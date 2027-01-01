@@ -42,10 +42,17 @@ in a query parameter.
 The daily job selects at most one eligible Event at **15:12 UTC**. The minute job
 handles selected Custom Events and retries of prepared announcements. Both share a
 dispatch gate. Instagram announces every recorded donation and every athlete-count
-milestone the competition emits. Milestones use their designated artwork when available.
-Overall podium changes use the standings card. The individual clock card can appear
-when an athlete first enters the overall top ten at #4–10 or beats their previous
-best age reduction by at least three years on the same Ultimate League clock.
+milestone the competition emits. Donations show the amount and prize split.
+Milestones keep their designated artwork. Other milestones can compare the two
+clock podiums or show the largest groups of entrants by flag. A changed athlete
+count alone does not repeat a comparison with the same overlap or flag order.
+
+Overall podium posts verify the place against the current field. One standings
+card covers the same ordered top three for seven days. A new league title from the
+same result can appear in the caption. The individual card can feature an athlete
+at #4–10 overall on their first entry or when that result also earns a current
+top-three improvement place. A card can also feature a personal best that improves
+age reduction by at least three years on the same Ultimate League clock.
 For personal bests the accepted panel must be the latest ranked result, tested
 within 30 days of acceptance. A first submission or clock switch alone cannot qualify.
 Athlete updates expire after seven days and have a two-day posting cooldown.
@@ -81,6 +88,8 @@ Instagram does not provide an idempotency key for `media_publish`. The ledger re
 the public-write attempt before making that call. A lost response, uncertain error,
 or restart without a saved media ID sets `review` / `UnconfirmedPost`; automatic
 resubmission stops. Explicit HTTP 401, 403, and 429 rejections are safely retryable.
+A rejected session (HTTP 401) or account mismatch retries after six hours.
+Container status checks continue to use the one-minute interval.
 Review uncertain deliveries against the account's posts and reconcile the remote
 receipt before resetting anything. Do not clear a write marker blindly.
 

@@ -43,6 +43,8 @@ public static class PhenoStatsCalculator
         public double? PhenoAgeImprovementFromWorst { get; init; }
         public double? BortzAgeDiffFromBaseline { get; init; }
         public double? BortzAgeImprovementFromWorst { get; init; }
+        internal double? LatestPhenoAge { get; init; }
+        internal double? LatestBortzAge { get; init; }
         public double? CrowdAge { get; init; }
         public int CrowdCount { get; init; }
         public double[]? BestBortzValues { get; init; }
@@ -251,6 +253,8 @@ public static class PhenoStatsCalculator
             PhenoAgeImprovementFromWorst = phenoHistory.FromWorst,
             BortzAgeDiffFromBaseline = bortzHistory.FromBaseline,
             BortzAgeImprovementFromWorst = bortzHistory.FromWorst,
+            LatestPhenoAge = phenoHistory.LatestAge,
+            LatestBortzAge = bortzHistory.LatestAge,
             CrowdAge = crowdAge,
             CrowdCount = crowdCount,
             BestBortzValues = bestBortzValues,
@@ -266,6 +270,7 @@ public static class PhenoStatsCalculator
         private double _worstAge;
 
         public int Count { get; private set; }
+        public readonly double? LatestAge => Count > 0 ? _latest.Age : null;
         public readonly double? FromBaseline => Count > 0 ? _latest.Age - _first.Age : null;
         public readonly double? FromWorst => Count >= 2 ? _latest.Age - _worstAge : null;
 

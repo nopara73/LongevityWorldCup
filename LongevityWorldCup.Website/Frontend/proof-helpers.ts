@@ -63,13 +63,15 @@ export interface PdfJsLibrary {
 }
 
 interface ProofHelpersWindowApi {
+    pastedUploadFiles: (event: ClipboardEvent) => FileList | null;
     clearProofRedactionDraft: (scope: string) => Promise<void>;
     getMainProofInstructionsInnerHTML: () => string;
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
     getResultPanelStatus: (draws: unknown, approved: unknown) => ResultPanelStatus;
     getProofChecklistLabelsFromSession: () => string[];
-    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string) => Promise<boolean>;
+    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string,
+        masks?: readonly (ProofMaskRecord | undefined)[]) => Promise<boolean>;
     prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
     prepareApplicationProofs: (images: string[], tracker: HTMLElement, submit: HTMLButtonElement,
         application: { portrait: () => string | null; stage: () => number }) => Promise<ResultProofReturn>;
@@ -284,7 +286,9 @@ function trackProofFileRejected(
 }
 
 const proofReviews = new WeakMap<HTMLElement, ProofReview>();
-const proofProcessingButtons = new WeakSet<HTMLButtonElement>();
+// The review that shows each page list, so the page keeps its layout while seats remain.
+const proofReviewsByPages = new WeakMap<readonly string[], ProofReview>();
+const proofProcessingButtons = new WeakMap<HTMLButtonElement, 'upload' | 'redaction'>();
 const proofStepIsActive = new WeakMap<HTMLButtonElement, () => boolean>();
 const maxProofImages = 37;
 
@@ -445,15 +449,17 @@ interface ProofTicket {
     id: string;
     secret: number[];
     removals?: [previousCount: number, index: number][];
+    keep?: string[];
 }
 interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
 // Private WebKit sessions can reject Blob writes in IndexedDB. Keep
 // reading existing drafts, but store new pages and portraits as bytes.
 type SealedProofPage = ArrayBuffer | Blob;
-interface SealedProofs { pages: SealedProofPage[]; portrait?: SealedProofPage; }
+interface SealedProofs { pages: SealedProofPage[]; pageIds: string[]; portrait?: SealedProofPage; }
 interface ProofBackup {
     ticket: ProofTicket;
     snapshot: ProofSnapshot;
+    pageIds: string[];
     sealed?: SealedProofs;
     ready: Promise<boolean>;
 }
@@ -535,26 +541,31 @@ async function proofCipher(scope: string, ticket: ProofTicket) {
     const key = await crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
     const additionalData = new TextEncoder().encode(scope);
     return {
-        async seal(page: string, label: string): Promise<ArrayBuffer> {
+        async seal(page: string, label: string, mask?: ProofMaskRecord): Promise<ArrayBuffer> {
             const iv = crypto.getRandomValues(new Uint8Array(12));
-            const bytes = new TextEncoder().encode(JSON.stringify([page, label]));
+            const bytes = new TextEncoder().encode(JSON.stringify([page, label, mask]));
             const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes);
             const data = new Uint8Array(iv.length + encrypted.byteLength);
             data.set(iv);
             data.set(new Uint8Array(encrypted), iv.length);
             return data.buffer;
         },
-        async open(page: SealedProofPage): Promise<[string, string]> {
+        async open(page: SealedProofPage): Promise<[string, string, ProofMaskRecord | undefined]> {
             const data = page instanceof Blob ? await page.arrayBuffer() : page;
             const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData }, key, data.slice(12));
-            const [source, label] = JSON.parse(new TextDecoder().decode(bytes));
+            const [source, label, mask] = JSON.parse(new TextDecoder().decode(bytes));
             if (typeof source !== 'string' || !source.startsWith('data:image/') || typeof label !== 'string') throw new Error('Invalid proof');
-            return [source, label];
+            return [source, label, mask ?? undefined];
         }
     };
 }
 
-window.keepProofPages = async (scope, pages, labels = [], portrait) => {
+function proofPageIndex(snapshot: ProofSnapshot, position: number, source: string, label: string | undefined): number {
+    if (snapshot.pages[position] === source && snapshot.labels[position] === label) return position;
+    return snapshot.pages.findIndex((page, i) => page === source && snapshot.labels[i] === label);
+}
+
+window.keepProofPages = async (scope, pages, labels = [], portrait, masks) => {
     if (!pages.length) {
         discardProofPages(scope);
         return false;
@@ -567,7 +578,11 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
             ? { id: previous.ticket.id, secret: previous.ticket.secret }
             : { id: Date.now() + ':' + crypto.randomUUID(), secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
         const snapshot = { pages: [...pages], labels: [...labels], portrait };
-        const backup: ProofBackup = { ticket, snapshot, ready: Promise.resolve(false) };
+        // A reload can race a replacement with exactly the same page count.
+        // Reuse an opaque ID only for the same pixels and label, never by position.
+        const cachedIndices = pages.map((page, i) => previous ? proofPageIndex(previous.snapshot, i, page, labels[i]) : -1);
+        const pageIds = cachedIndices.map(index => previous?.pageIds[index] ?? crypto.randomUUID());
+        const backup: ProofBackup = { ticket, snapshot, pageIds, ready: Promise.resolve(false) };
         // Removing a page leaves the other pages safely stored. A refresh can
         // race the smaller record's commit, so carry the index for either version.
         if (previous?.sealed && previous.snapshot.portrait === portrait && previous.snapshot.pages.length === pages.length + 1) {
@@ -578,20 +593,19 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
                 return old.pages[index] === page && old.labels[index] === labels[i];
             })) {
                 ticket.removals = [...(previous.ticket.removals || []), [old.pages.length, removed]];
-                backup.sealed = { ...previous.sealed, pages: previous.sealed.pages.filter((_, i) => i !== removed) };
+                backup.sealed = { ...previous.sealed, pageIds, pages: previous.sealed.pages.filter((_, i) => i !== removed) };
             }
         }
         backups.set(scope, backup);
         backup.ready = (async () => {
-            const sealed: SealedProofs = backup.sealed || { pages: [] };
+            const sealed: SealedProofs = backup.sealed || { pages: [], pageIds };
             if (!backup.sealed) {
                 const cipher = await proofCipher(scope, ticket);
                 // Work one page at a time even for a large PDF.
                 for (const [i, source] of snapshot.pages.entries()) {
                     if (backups.get(scope) !== backup) return false;
-                    const index = previous?.snapshot.pages.indexOf(source) ?? -1;
-                    const cached = previous?.snapshot.labels[index] === labels[i] && previous?.sealed?.pages[index];
-                    sealed.pages.push(cached || await cipher.seal(source, labels[i] || ''));
+                    const cached = previous?.sealed?.pages[cachedIndices[i]!];
+                    sealed.pages.push(cached || await cipher.seal(source, labels[i] || '', masks?.[i]));
                 }
                 if (portrait) sealed.portrait = (previous?.snapshot.portrait === portrait && previous.sealed?.portrait)
                     || await cipher.seal(portrait, '');
@@ -614,11 +628,11 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
     }
 };
 
-async function readProofPages(scope: string, ticket: ProofTicket, consume: boolean): Promise<ProofSnapshot | null> {
+async function readProofPages(scope: string, ticket: ProofTicket, restoreTo?: string[]): Promise<ProofSnapshot | null> {
     if (typeof ticket.id !== 'string' || !Array.isArray(ticket.secret) || ticket.secret.length !== 32) return null;
+    const consume = !restoreTo;
     const record = await proofStore(store => {
         const request = store.get(ticket.id);
-        const removals = ticket.removals;
         request.onsuccess = () => {
             // Finish interrupted removals in the same transaction as the read.
             // If that transaction fails, the normal Retry still owns the ticket.
@@ -627,18 +641,30 @@ async function readProofPages(scope: string, ticket: ProofTicket, consume: boole
             // Retire the old cross-tab key when its owner next reads the draft.
             const legacy = 'unlock' in saved;
             if (legacy) delete saved.unlock;
+            // Older drafts have stable slots until the first write assigns IDs.
+            saved.pageIds ??= saved.pages.map((_, i) => String(i));
             const count = saved.pages.length;
-            for (const [previousCount, index] of removals || []) {
-                if (previousCount === saved.pages.length) saved.pages.splice(index, 1);
+            for (const [previousCount, index] of ticket.removals || []) {
+                if (previousCount !== saved.pages.length) continue;
+                saved.pages.splice(index, 1);
+                saved.pageIds.splice(index, 1);
             }
-            if (!consume && (legacy || count !== saved.pages.length)) store.put(saved, ticket.id);
+            if (ticket.keep) {
+                // Select before opening any page. Either the new, flattened copy
+                // was committed or its ID won't exist in the older record.
+                const ids = ticket.keep.filter(id => saved.pageIds.includes(id));
+                saved.pages = ids.map(id => saved.pages[saved.pageIds.indexOf(id)]!);
+                saved.pageIds = ids;
+            }
+            if (!consume && (legacy || ticket.keep || count !== saved.pages.length)) store.put(saved, ticket.id);
         };
         if (consume) store.delete(ticket.id);
         return request;
     }, !consume);
-    if (!record) return null;
+    if (!record || (ticket.keep && record instanceof ArrayBuffer)) return null;
     if ('resumeKey' in ticket) delete ticket.resumeKey;
     delete ticket.removals;
+    delete ticket.keep;
     try {
         // Accept an in-progress Back handoff created before refresh support.
         if (record instanceof ArrayBuffer) {
@@ -651,16 +677,26 @@ async function readProofPages(scope: string, ticket: ProofTicket, consume: boole
             return old;
         }
         const sealed = record as SealedProofs;
-        if (!Array.isArray(sealed.pages) || sealed.pages.length > maxProofImages) return null;
+        if (!Array.isArray(sealed.pages) || !sealed.pages.length || sealed.pages.length > maxProofImages) return null;
         const cipher = await proofCipher(scope, ticket);
         const snapshot: ProofSnapshot = { pages: [], labels: [] };
+        const edits = new Map<string, ProofEditPage>();
         for (const page of sealed.pages) {
-            const [source, label] = await cipher.open(page);
+            const [source, label, mask] = await cipher.open(page);
             snapshot.pages.push(source);
             snapshot.labels.push(label);
+            if (restoreTo && mask) {
+                // The stored pixels already include these boxes. Keep their
+                // coordinates for a reattachment, never an editable original.
+                const { areas, ...draftPage } = mask;
+                edits.set(source, { ...newProofEditPage(source), draftPage, flattenedAreas: areas });
+            }
         }
         if (sealed.portrait) snapshot.portrait = (await cipher.open(sealed.portrait))[0];
-        if (!consume) backups.set(scope, { ticket, sealed, snapshot, ready: Promise.resolve(true) });
+        if (restoreTo) {
+            proofEdits.set(restoreTo, edits);
+            backups.set(scope, { ticket, sealed, snapshot, pageIds: sealed.pageIds, ready: Promise.resolve(true) });
+        }
         return snapshot;
     } catch {
         // A changed identity or draft must never adopt someone else's pages.
@@ -674,7 +710,7 @@ window.takeKeptProofPages = async (scope, labels) => {
     const backup = backups.get(scope);
     if (!backup || !await backup.ready || backups.get(scope) !== backup) return [];
     backups.delete(scope);
-    const snapshot = await readProofPages(scope, backup.ticket, true);
+    const snapshot = await readProofPages(scope, backup.ticket);
     if (!snapshot) return [];
     labels?.push(...snapshot.labels);
     return snapshot.pages;
@@ -709,13 +745,14 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         try { ticket = JSON.parse(raw); } catch { /* Ignore invalid session data. */ }
         if (ticket) {
             // Keep the handoff available for InitialView's Retry on a storage error.
-            restored = await readProofPages(scope, ticket, false);
+            const interrupted = !!ticket.keep;
+            restored = await readProofPages(scope, ticket, images);
             if (restored) {
                 stage = ticket.stage || 0;
                 images.push(...restored.pages);
                 try {
                     const ticks = JSON.parse(getProofSessionItem('proofTrackerTicks') || 'null');
-                    if (ticks?.sheet === getProofSessionItem('biomarkerSheet') && (!ticks.id || ticks.id === ticket.id)
+                    if (!interrupted && ticks?.sheet === getProofSessionItem('biomarkerSheet') && (!ticks.id || ticks.id === ticket.id)
                         && Array.isArray(ticks.ids)) checked = ticks.ids;
                 } catch { /* Unrecognized checks stay empty. */ }
             }
@@ -732,10 +769,24 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
 
     let completed = false;
     let pageLabels = new Map<string, string>();
+    function savedPages(): string[] {
+        const edits = proofEdits.get(images);
+        return images.filter(source => {
+            const page = edits?.get(source);
+            return !page || page.revision === page.savedRevision;
+        });
+    }
     const save = () => {
         if (completed) return Promise.resolve(false);
         if (images.length) window.proofRecovery.discard();
-        return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
+        // A removal or a step change can request a snapshot mid-encode.
+        const pages = savedPages();
+        const masks = pages.map(source => {
+            const page = proofEdits.get(images)?.get(source);
+            return page?.draftPage && { ...page.draftPage, areas: proofMaskAreas(page) };
+        });
+        const saved = window.keepProofPages(scope, pages, pages.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined, masks);
+        return pages.length === images.length ? saved : saved.then(() => false);
     };
     // A replacement removes the history entry needed for recovery.
     let replacing = false;
@@ -744,24 +795,32 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
     });
     window.navigation?.addEventListener('navigateerror', () => { replacing = false; });
 
-    function matches(backup: ProofBackup): boolean {
-        return !!backup.sealed && !proofProcessingButtons.has(submit)
-            && images.length === backup.snapshot.pages.length && images.every((x, i) => backup.snapshot.pages[i] === x)
-            && backup.snapshot.portrait === (application?.portrait() || undefined);
-    }
-    function reloadTicket(backup: ProofBackup): string {
+    function reloadTicket(backup: ProofBackup): string | null {
+        if (backup.snapshot.portrait !== (application?.portrait() || undefined)) return null;
+        const processing = proofProcessingButtons.get(submit);
+        if (processing === 'redaction') {
+            // Leave the encoder alone during drawing. On exit, hand off only
+            // the versions that are still attached and have no pending edits.
+            const keep = savedPages().map((page, i) =>
+                backup.pageIds[proofPageIndex(backup.snapshot, i, page, pageLabels.get(page) || '')]).filter(Boolean);
+            return keep.length ? JSON.stringify({ ...backup.ticket, keep, stage: application?.stage() }) : null;
+        }
+        if (processing || !backup.sealed || images.length !== backup.snapshot.pages.length
+            || !images.every((x, i) => backup.snapshot.pages[i] === x)) return null;
         return JSON.stringify({ ...backup.ticket, stage: application?.stage() });
     }
     let hidden = false;
     window.proofRecovery.track(() => {
         const backup = backups.get(scope);
-        return backup && matches(backup) ? reloadTicket(backup) : null;
+        return backup ? reloadTicket(backup) : null;
     });
     function canReload(): boolean {
         if (hidden) return true; // Revalidating a cached document on pageshow.
+        // Partial recovery still warrants the unsaved-file warning.
+        if (replacing || proofProcessingButtons.has(submit) || !ticksSaved) return false;
         const backup = backups.get(scope);
-        return !replacing && !!backup && matches(backup) && ticksSaved
-            && window.proofRecovery.save(reloadTicket(backup), true);
+        const ticket = backup && reloadTicket(backup);
+        return !!ticket && window.proofRecovery.save(ticket, true);
     }
 
     window.addEventListener('pageshow', event => {
@@ -773,8 +832,8 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         hidden = true;
         try {
             if (!backup || completed || getProofSessionItem('proofReturn')) return;
-            // Never revive an earlier version while a new redaction is encoding.
-            if (!replacing && matches(backup) && window.proofRecovery.save(reloadTicket(backup))) return;
+            const ticket = !replacing && reloadTicket(backup);
+            if (ticket && window.proofRecovery.save(ticket)) return;
             sessionStorage.setItem('abandonedProofId', backup.ticket.id);
             const transaction = proofConnection?.transaction('pages', 'readwrite');
             transaction?.objectStore('pages').delete(backup.ticket.id);
@@ -1236,6 +1295,7 @@ function projectPdfRedaction(area: ProofArea, previous: { content: ProofArea }, 
 
 export interface ProofEditPage {
     draftPage?: ProofMaskPage;
+    flattenedAreas?: ProofArea[];
     original: string;
     current: string;
     areas: ProofArea[];
@@ -1255,6 +1315,10 @@ export interface ProofEditPage {
 // Editable originals live only in this tab's working state. Upload/submission
 // arrays and duplicate caches contain the flattened current images.
 const proofEdits = new WeakMap<string[], Map<string, ProofEditPage>>();
+
+function proofMaskAreas(page: ProofEditPage): ProofArea[] {
+    return page.flattenedAreas?.length ? [...page.flattenedAreas, ...page.committedAreas] : page.committedAreas;
+}
 
 export function newProofEditPage(source: string): ProofEditPage {
     return { original: source, current: source, areas: [], committedAreas: [], undo: [], revision: 0, savedRevision: 0,
@@ -1300,8 +1364,6 @@ export class ProofRedaction {
         this.element.setAttribute('role', 'region');
         this.element.setAttribute('aria-label', 'Hide details on proof page');
         this.element.setAttribute('aria-description', 'Drag to hide an area. Scroll to zoom at the pointer. Hold Space or the middle mouse button and drag to pan. Enter adds an area. Page Up and Page Down select areas. Arrow keys move the selection; Shift and arrows resize it; Alt makes fine adjustments. Delete removes it. Escape deselects. Control Z undoes. Plus and minus zoom. With no selection, arrows pan.');
-        this.image.alt = '';
-        this.image.draggable = false;
         this.sheet.className = 'proof-edit-sheet';
         this.sheet.append(this.image, this.overlay);
         this.element.append(this.sheet);
@@ -1418,20 +1480,29 @@ export class ProofRedaction {
         this.page = null;
         this.deleteButton.hidden = true;
         this.sheet.hidden = true;
-        this.image.src = page.original;
+        // Firefox can reject decode() when an image changes source. A new image
+        // also distinguishes two visits to the same page while it loads.
+        const image = new Image();
+        image.alt = '';
+        image.draggable = false;
+        this.image.replaceWith(image);
+        this.image = image;
+        image.src = page.original;
         this.status.textContent = 'Loading page…';
         try {
-            await this.image.decode();
-            if (this.index !== index || !this.element.isConnected) return;
+            await image.decode();
+            if (this.image !== image || !this.element.isConnected) return;
             this.page = page;
             page.selected = -1;
-            this.sheet.style.width = `${this.image.naturalWidth}px`;
-            this.sheet.style.height = `${this.image.naturalHeight}px`;
-            this.overlay.setAttribute('viewBox', `0 0 ${this.image.naturalWidth} ${this.image.naturalHeight}`);
+            this.sheet.style.width = `${image.naturalWidth}px`;
+            this.sheet.style.height = `${image.naturalHeight}px`;
+            this.overlay.setAttribute('viewBox', `0 0 ${image.naturalWidth} ${image.naturalHeight}`);
             this.sheet.hidden = false;
             this.fit();
         } catch (_) {
-            if (this.index === index) this.status.textContent = 'This page could not be opened. Close and try again.';
+            if (this.image === image && this.element.isConnected) {
+                this.status.textContent = 'This page could not be opened. Close and try again.';
+            }
         }
     }
 
@@ -1802,9 +1873,41 @@ interface ProofTile {
     image: HTMLImageElement;
     title: HTMLElement;
     remove: HTMLButtonElement;
+    move: HTMLButtonElement;
+    // When the page last came back from its seat.
+    returned?: number;
 }
 
-// Removing a page moves focus to the next Remove button or back to Upload.
+// A removed page leaves an empty seat in its place in the grid until pages are
+// added or the step is entered again. The page itself lives only here, in this
+// tab's memory: it has already left the submission, the draft and a reload.
+interface ProofSeat {
+    tile: ProofTile;
+    page: ProofEditPage | undefined;
+    element: HTMLElement;
+    button: HTMLButtonElement;
+    at: number;
+}
+
+// Focus moves to Restore after removal. Guard the next keyboard activation
+// and the preview under a double click on Restore.
+const proofSeatSettle = 500;
+const proofUndoIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12"/></svg>';
+
+interface ProofPageDrag {
+    card: HTMLElement;
+    handle: HTMLElement;
+    pointerId: number;
+    x: number;
+    y: number;
+    grabX: number;
+    grabY: number;
+    live: boolean;
+    startIndex: number;
+    frame: number;
+}
+
+// Removing a page moves focus to Restore.
 // Only a new Enter press should activate the control that receives focus.
 function preventRepeatedProofAction(event: KeyboardEvent): void {
     if (event.key === 'Enter' && event.repeat) event.preventDefault();
@@ -1813,8 +1916,11 @@ function preventRepeatedProofAction(event: KeyboardEvent): void {
 class ProofReview {
     private head = document.createElement('div');
     private heading = document.createElement('h3');
+    private position = document.createElement('span');
     private grid = document.createElement('div');
     private tiles: ProofTile[] = [];
+    private seats: ProofSeat[] = [];
+    private readonly isActive: () => boolean;
     private trackerItems: HTMLFieldSetElement | null;
     readonly labels = new Map<string, string>();
     private notice = '';
@@ -1838,6 +1944,7 @@ class ProofReview {
     private container: HTMLElement;
     private uploadButton: HTMLButtonElement;
     private images: string[];
+    private drag: ProofPageDrag | null = null;
     private changed: () => Promise<boolean> | undefined;
     private shouldWarnBeforeLeaving: () => boolean;
     private warnBeforeLeaving = (event: BeforeUnloadEvent): void => {
@@ -1848,7 +1955,7 @@ class ProofReview {
 
     constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => Promise<boolean> | undefined, shouldWarnBeforeLeaving: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
-        maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
+        maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null, isActive: () => boolean) {
         this.container = container;
         this.uploadButton = uploadButton;
         this.images = images;
@@ -1857,19 +1964,66 @@ class ProofReview {
         this.replaceSources = replaceSources;
         this.editingPending = editingPending;
         this.maskDraft = maskDraft;
+        proofReviewsByPages.set(images, this);
         this.editPages = proofEdits.get(images) || new Map();
         proofEdits.set(images, this.editPages);
         images.forEach(image => this.shown.add(image));
         this.trackerItems = trackerItems;
+        this.isActive = isActive;
         this.head.className = 'proof-review-head';
         this.heading.className = 'proof-review-heading';
         this.grid.className = 'proof-page-grid';
-        this.head.appendChild(this.heading);
+        this.position.className = 'visually-hidden';
+        this.position.setAttribute('role', 'status');
+        this.head.append(this.heading, this.position);
         container.classList.add('proof-review-panel');
         container.replaceChildren(this.head, this.grid);
+        document.addEventListener('keydown', this.undoKey);
+    }
+
+    // Ctrl+Z brings back the latest removed page while focus is in the proof
+    // section. A text field and the page editor keep their own undo.
+    private undoKey = (event: KeyboardEvent): void => {
+        if (!this.seats.length || event.defaultPrevented || event.isComposing || this.progress || this.drag || this.container.hidden) return;
+        if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+        if (!this.isActive() || !this.container.getClientRects().length) return;
+        const active = document.activeElement ?? document.body;
+        if (document.querySelector(':modal')) return;
+        let section: Element | null = this.container;
+        while (section && !section.contains(this.uploadButton)) section = section.parentElement;
+        if ((active !== document.body && !section?.contains(active)) || active.closest('textarea, select, [contenteditable]:not([contenteditable="false"]), '
+            + 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="file"])')) return;
+        event.preventDefault();
+        if (!event.repeat) this.restore(this.seats[this.seats.length - 1]!);
+    };
+
+    get hasSeats(): boolean {
+        return this.seats.length > 0;
+    }
+
+    // Re-entering the step, or adding pages, closes every seat in one move.
+    closeSeats(animate: boolean): void {
+        if (!this.seats.length) return;
+        const motion = animate && typeof HTMLElement.prototype.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const before = motion ? this.tiles.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
+        for (const { element } of this.seats.splice(0)) element.remove();
+        const shifts = before.map(({ card, x, y }) => ({ card, dx: x - card.offsetLeft, dy: y - card.offsetTop }));
+        for (const { card, dx, dy } of shifts) {
+            if (dx || dy) card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+    }
+
+    revealPastedPage(): void {
+        // Keep Upload in the frame when it fits alongside the latest page.
+        const slot = this.grid.lastElementChild;
+        if (slot) window.LwcFlowActionDock?.ensureClear?.(slot, { context: this.uploadButton, behavior: 'instant' });
     }
 
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
+        // A paste can start while a pointer is still down.
+        if (progress) this.finishDrag();
+        // New pages join the end, so the seats left by removed pages close first.
+        if (progress && !this.progress) this.closeSeats(true);
         this.progress = progress;
         // Pages lay out for preparing files too, so the first page lands without a second layout.
         document.body?.classList.toggle('proof-upload-preparing', Boolean(progress));
@@ -1890,10 +2044,11 @@ class ProofReview {
             window.removeEventListener('beforeunload', this.warnBeforeLeaving);
         }
         const pending = this.pendingPages();
-        this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length;
+        // With every page removed, the seats still offer the way back.
+        this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length && !this.seats.length;
         const count = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
         if (this.heading.textContent !== count) this.heading.textContent = count;
-        this.renderPages();
+        this.renderPages(pending.length > 0);
         this.renderFeedback(pending);
     }
 
@@ -1927,7 +2082,7 @@ class ProofReview {
         }
     }
 
-    private renderPages(): void {
+    private renderPages(savingEdits: boolean): void {
         const preparing = Boolean(this.progress);
         this.grid.setAttribute('aria-busy', String(preparing));
         // Keep the actual decoded image and its focused button in the document while
@@ -1940,28 +2095,21 @@ class ProofReview {
             const elapsed = this.shown.has(source) ? 0 : arriving++ * 70;
             return this.createTile(source, elapsed);
         });
+        this.layout();
         previous.forEach(tile => tile.card.remove());
 
+        const singlePage = this.images.length < 2;
+        const busy = preparing || savingEdits;
         this.tiles.forEach((tile, index) => {
-            const next = this.grid.children[index];
-            if (next !== tile.card) this.grid.insertBefore(tile.card, next ?? null);
-            const number = index + 1;
-            const page = `Page ${number}`;
-            if (tile.title.textContent !== page) {
-                tile.title.textContent = page;
-                tile.image.alt = `Proof image ${number}`;
-                tile.remove.setAttribute('aria-label', `Remove proof page ${number}`);
-            }
-            const label = this.labels.get(tile.source);
-            const action = preparing ? 'Inspect' : 'Hide details on';
-            const name = `${action} proof page ${number}${label ? ': ' + label : ''}`;
-            if (tile.preview.getAttribute('aria-label') !== name) tile.preview.setAttribute('aria-label', name);
+            this.numberTile(tile, index);
+            if (tile.move.hidden !== singlePage) tile.move.hidden = singlePage;
+            if (tile.move.disabled !== busy) tile.move.disabled = busy;
             if (tile.remove.disabled !== preparing) tile.remove.disabled = preparing;
         });
         this.updateInspectability();
 
         const pending = this.progress ? Math.max(1, this.progress.total - Math.floor(this.progress.completed)) : 0;
-        const slots = this.images.length + Math.min(pending, Math.max(0, maxProofImages - this.images.length));
+        const slots = this.images.length + this.seats.length + Math.min(pending, Math.max(0, maxProofImages - this.images.length));
         while (this.grid.children.length > slots) this.grid.lastElementChild!.remove();
         while (this.grid.children.length < slots) {
             const placeholder = document.createElement('div');
@@ -1970,6 +2118,62 @@ class ProofReview {
             placeholder.innerHTML = '<span class="proof-page-pending-sheet"><i class="fas fa-file-medical"></i></span><span class="proof-page-pending-line"></span><span class="proof-page-pending-line"></span>';
             this.grid.appendChild(placeholder);
         }
+    }
+
+    // Pages fill the grid's places in order. A seat keeps its place, so the
+    // pages around it never slide under a pointer. The card that holds focus or
+    // a drag never leaves the DOM; everything else is placed around it.
+    private layout(pinned?: Element | null): void {
+        const seats = new Map<Element, ProofSeat>(this.seats.map(seat => [seat.element, seat]));
+        const desired: Element[] = [];
+        let next = 0;
+        for (const child of Array.from(this.grid.children)) {
+            const seat = seats.get(child);
+            if (seat) {
+                const name = `Restore proof page ${next + 1}`;
+                if (seat.button.getAttribute('aria-label') !== name) {
+                    seat.button.setAttribute('aria-label', name);
+                    seat.button.title = name;
+                }
+                desired.push(child);
+            } else if (child.classList.contains('proof-page-card') && next < this.tiles.length) desired.push(this.tiles[next++]!.card);
+        }
+        while (next < this.tiles.length) desired.push(this.tiles[next++]!.card);
+        pinned ??= this.drag?.card ?? (this.grid.contains(document.activeElement) ? document.activeElement!.closest('.proof-page-card') : null);
+        const at = pinned ? desired.indexOf(pinned) : -1;
+        if (at < 0) {
+            desired.forEach((node, i) => { if (this.grid.children[i] !== node) this.grid.insertBefore(node, this.grid.children[i] ?? null); });
+        } else {
+            for (let i = at - 1; i >= 0; i--) if (desired[i]!.nextElementSibling !== desired[i + 1]) this.grid.insertBefore(desired[i]!, desired[i + 1]!);
+            for (let i = at + 1; i < desired.length; i++) {
+                const after = desired[i - 1]!.nextElementSibling;
+                if (after !== desired[i]) this.grid.insertBefore(desired[i]!, after);
+            }
+        }
+    }
+
+    private seatIndex(seat: ProofSeat): number {
+        let index = 0;
+        for (const child of Array.from(this.grid.children)) {
+            if (child === seat.element) break;
+            if (child.classList.contains('proof-page-card')) index++;
+        }
+        return index;
+    }
+
+    private numberTile(tile: ProofTile, index: number): void {
+        const number = index + 1;
+        const page = `Page ${number}`;
+        if (tile.title.textContent !== page) {
+            tile.title.textContent = page;
+            tile.image.alt = `Proof image ${number}`;
+            tile.remove.setAttribute('aria-label', `Remove proof page ${number}`);
+            tile.move.setAttribute('aria-label', `Move proof page ${number}`);
+        }
+        const label = this.labels.get(tile.source);
+        const action = this.progress ? 'Inspect' : 'Hide details on';
+        const name = `${action} proof page ${number}${label ? ': ' + label : ''}`;
+        if (tile.preview.getAttribute('aria-label') !== name) tile.preview.setAttribute('aria-label', name);
     }
 
     private updateInspectability(): void {
@@ -2002,6 +2206,9 @@ class ProofReview {
             }
         }
         const preview = this.button('', 'proof-page-preview', () => {
+            // The page just came back under this press's twin.
+            if (performance.now() - (tile.returned ?? -Infinity) < proofSeatSettle) return;
+            this.finishDrag();
             if (this.progress) {
                 const images = this.tiles.filter(tile => !tile.preview.disabled).map(tile => tile.image);
                 void window.LwcImageViewer?.open(image, { images, pushHistory: false });
@@ -2031,13 +2238,28 @@ class ProofReview {
         label.className = 'proof-page-source';
         label.textContent = this.labels.get(source) || 'Attached image';
         label.title = label.textContent;
-        caption.append(title, label);
+        // The grip picks the page up; with a mouse, so does the whole caption.
+        const move = document.createElement('button');
+        move.type = 'button';
+        move.className = 'proof-page-move';
+        move.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowUp ArrowRight ArrowDown Home End');
+        move.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
+        move.addEventListener('keydown', event => this.moveByKey(event, card));
+        caption.addEventListener('pointerdown', event => {
+            if (move.disabled || move.hidden) return;
+            if (move.contains(event.target as Node)) this.startDrag(event, card, move);
+            else if (event.pointerType === 'mouse') this.startDrag(event, card, caption);
+        });
+        caption.append(title, label, move);
         const remove = this.button('Remove', 'proof-page-remove', () => {
-            if (!card.isConnected || this.progress) return;
+            if (!card.isConnected || this.progress || !this.tiles.includes(tile)) return;
+            this.finishDrag();
             const bounds = image.getBoundingClientRect();
             // Submission state and validation change in this click, before any
-            // animation. Only an inert copy of the sheet remains on screen.
-            this.removePage(source, this.tiles.findIndex(tile => tile.card === card));
+            // animation. Only an inert copy of the sheet leaves the seat.
+            this.removePage(tile);
+            const page = this.editPages.get(source);
+            if (page && page.revision !== page.savedRevision) return;
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof card.animate !== 'function') return;
             const sheet = document.createElement('img');
             sheet.src = source;
@@ -2059,23 +2281,252 @@ class ProofReview {
         });
         remove.addEventListener('keydown', preventRepeatedProofAction);
         card.addEventListener('focusin', () => revealProofPage(document.activeElement));
-        card.append(preview, caption, remove);
-        return { source, card, preview, image, title, remove };
+        // Remove sits over the page, so it is read and tabbed to before the caption's grip.
+        card.append(preview, remove, caption);
+        const tile: ProofTile = { source, card, preview, image, title, remove, move };
+        return tile;
     }
 
-    private removePage(source: string, index: number): void {
-        if (this.images[index] !== source) index = this.images.indexOf(source);
+    // Pages are submitted in this order, so a retaken page can go back where
+    // it belongs. The moved card itself never leaves the DOM: its neighbours
+    // step around it, so pointer capture and keyboard focus stay on it.
+    private reorder(from: number, to: number): void {
+        const moved = this.tiles[from]!;
+        const neighbours = to < from ? this.tiles.slice(to, from) : this.tiles.slice(from + 1, to + 1);
+        const animate = typeof moved.card.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const before = animate ? neighbours.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
+
+        for (const { card } of neighbours) card.classList.remove('is-arriving');
+        // Move the tile by identity. Two sheets can have identical pixels after masking.
+        this.tiles.splice(from, 1);
+        this.tiles.splice(to, 0, moved);
+        this.images.splice(from, 1);
+        this.images.splice(to, 0, moved.source);
+        // Its neighbours step around it, and around any seat, which keeps its place.
+        this.layout(moved.card);
+        for (let i = Math.min(from, to); i <= Math.max(from, to); i++) this.numberTile(this.tiles[i]!, i);
+
+        const shifts = before.map(({ card, x, y }) => ({ card, dx: x - card.offsetLeft, dy: y - card.offsetTop }));
+        for (const { card, dx, dy } of shifts) {
+            if (dx || dy) card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+    }
+
+    private moveByKey(event: KeyboardEvent, card: HTMLElement): void {
+        if (event.altKey || event.ctrlKey || event.metaKey || this.drag) return;
+        const from = this.tiles.findIndex(tile => tile.card === card);
+        const last = this.tiles.length - 1;
+        const step: Record<string, number> = { ArrowLeft: from - 1, ArrowUp: from - 1, ArrowRight: from + 1, ArrowDown: from + 1, Home: 0, End: last };
+        if (!(event.key in step) || from < 0) return;
+        event.preventDefault();
+        const to = Math.max(0, Math.min(last, step[event.key]!));
+        if (to === from) return;
+        this.reorder(from, to);
+        const moved = this.tiles[to]!;
+        this.position.textContent = `Moved proof page ${from + 1} to ${to + 1} of ${this.tiles.length}.`;
+        moved.move.focus({ preventScroll: true });
+        moved.move.scrollIntoView({ block: 'nearest' });
+        // The grip never lost focus, so the card's own focus handling has not run.
+        revealProofPage(moved.move);
+        void this.changed();
+    }
+
+    private startDrag(event: PointerEvent, card: HTMLElement, handle: HTMLElement): void {
+        if (this.drag || event.button !== 0 || !event.isPrimary) return;
+        // No text selection, and on touch the grip holds the page instead of scrolling.
+        event.preventDefault();
+        const bounds = card.getBoundingClientRect();
+        this.drag = {
+            card, handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+            grabX: event.clientX - bounds.left, grabY: event.clientY - bounds.top,
+            live: false, startIndex: this.tiles.findIndex(tile => tile.card === card), frame: 0
+        };
+        handle.setPointerCapture(event.pointerId);
+        handle.addEventListener('pointermove', this.dragMove);
+        handle.addEventListener('pointerup', this.dragEnd);
+        handle.addEventListener('pointercancel', this.dragEnd);
+        handle.addEventListener('lostpointercapture', this.dragEnd);
+        if (event.pointerType !== 'mouse') this.lift(this.drag);
+    }
+
+    private lift(drag: ProofPageDrag): void {
+        drag.live = true;
+        drag.card.classList.add('is-dragging');
+        this.grid.classList.add('is-sorting');
+    }
+
+    private dragMove = (event: PointerEvent): void => {
+        const drag = this.drag;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        if (!drag.live) {
+            if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+            this.lift(drag);
+        }
+        drag.x = event.clientX;
+        drag.y = event.clientY;
+        if (!drag.frame) drag.frame = requestAnimationFrame(this.dragFrame);
+    };
+
+    private dragFrame = (): void => {
+        const drag = this.drag;
+        if (!drag) return;
+        drag.frame = 0;
+        this.follow(drag, true);
+    };
+
+    // Measure the slots once per frame, ignoring any neighbour's animation.
+    // Use the grab point, not the centre of a row stretched by a long filename.
+    private follow(drag: ProofPageDrag, scroll: boolean): void {
+        const { card } = drag;
+        const grid = this.grid.getBoundingClientRect();
+        const left = drag.x - grid.left - drag.grabX;
+        const top = drag.y - grid.top - drag.grabY;
+        let from = -1;
+        let target = -1;
+        let best = Infinity;
+        this.tiles.forEach((tile, index) => {
+            if (tile.card === card) from = index;
+            const distance = Math.hypot(left - tile.card.offsetLeft, top - tile.card.offsetTop);
+            if (distance < best) { best = distance; target = index; }
+        });
+        if (from < 0) return;
+        if (target !== from) this.reorder(from, target);
+
+        // The 4% lift extends 2% on each side. Leave room for the halo too.
+        const width = card.offsetWidth;
+        const height = card.offsetHeight;
+        const x = Math.max(width * .02 + 3, Math.min(left, grid.width - width * 1.02 - 3));
+        const y = Math.max(height * .02 + 3, Math.min(top, this.grid.clientHeight - height * 1.02 - 3));
+        const translate = `${x - card.offsetLeft}px ${y - card.offsetTop}px`;
+        if (scroll) {
+            const upper = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(card) ?? 0);
+            let lower = window.lwcPopupBottom?.(card) ?? window.innerHeight;
+            const footer = this.container.querySelector<HTMLElement>('.proof-review-feedback');
+            if (footer && getComputedStyle(footer).position === 'sticky') lower = Math.min(lower, footer.getBoundingClientRect().top);
+            const edge = Math.min(96, Math.max(0, lower - upper) / 3);
+            // Stop once the first or last row is fully in view.
+            const up = Math.min(0, Math.max(-16, grid.top - upper, (drag.y - upper - edge) / 5));
+            const down = Math.max(0, Math.min(16, grid.bottom - lower, (drag.y - lower + edge) / 5));
+            const speed = Math.round(up + down);
+            if (speed < 0 ? window.scrollY > 0 : speed > 0 && window.scrollY + window.innerHeight < document.documentElement.scrollHeight) {
+                window.scrollBy({ top: speed, behavior: 'instant' });
+                drag.frame = requestAnimationFrame(this.dragFrame);
+            }
+        }
+        card.style.translate = translate;
+    }
+
+    private dragEnd = (event: PointerEvent): void => {
+        const drag = this.drag;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        // A quick flick can land between frames. Commit its actual destination.
+        if (event.type === 'pointerup' && drag.live) {
+            drag.x = event.clientX;
+            drag.y = event.clientY;
+            this.follow(drag, false);
+        }
+        this.finishDrag();
+    };
+
+    private finishDrag(): void {
+        const drag = this.drag;
+        if (!drag) return;
+        this.drag = null;
+        cancelAnimationFrame(drag.frame);
+        const { card, handle, pointerId } = drag;
+        handle.removeEventListener('pointermove', this.dragMove);
+        handle.removeEventListener('pointerup', this.dragEnd);
+        handle.removeEventListener('pointercancel', this.dragEnd);
+        handle.removeEventListener('lostpointercapture', this.dragEnd);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        if (!drag.live) return;
+        const from = card.style.translate || '0 0';
+        card.style.translate = '';
+        card.classList.remove('is-dragging');
+        this.grid.classList.remove('is-sorting');
+        if (typeof card.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            card.animate([{ translate: from, scale: '1.04' }, { translate: '0 0', scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+        if (this.tiles[drag.startIndex]?.card !== card) void this.changed();
+    }
+
+    // The page leaves the submission, the draft and a reload at once; only its
+    // card stays, emptied, as the seat that can bring it back.
+    private removePage(tile: ProofTile): void {
+        let index = this.tiles.indexOf(tile);
+        if (this.images[index] !== tile.source) index = this.images.indexOf(tile.source);
         if (index < 0) return;
         this.images.splice(index, 1);
-        this.shown.delete(source);
+        this.tiles.splice(this.tiles.indexOf(tile), 1);
+        this.shown.delete(tile.source);
+        this.notice = '';
+        const { card } = tile;
+        // Filenames wrap independently in each row. Keep the exact row height,
+        // including fractional pixels, before changing any classes or children.
+        const height = getComputedStyle(card).height;
+        card.classList.remove('is-arriving');
+        const element = document.createElement('div');
+        element.className = 'proof-page-seat';
+        element.style.minHeight = height;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'proof-page-restore';
+        button.innerHTML = proofUndoIcon;
+        const seat: ProofSeat = { tile, page: this.editPages.get(tile.source), element, button, at: performance.now() };
+        button.addEventListener('keydown', preventRepeatedProofAction);
+        button.addEventListener('click', event => {
+            // A pointer must move away from the X to reach the centered arrow.
+            if (event.detail > 0 || performance.now() - seat.at >= proofSeatSettle) this.restore(seat);
+        });
+        // A press on the empty seat keeps focus on its way back.
+        element.addEventListener('mousedown', event => {
+            if (!button.contains(event.target as Node)) event.preventDefault();
+        });
+        element.append(button);
+        card.replaceWith(element);
+        this.seats.push(seat);
+        this.render();
+        this.changed();
+        // Focus stays in the same place, on the way back.
+        button.focus({ preventScroll: true });
+    }
+
+    // The page returns to its seat, with its label and hidden areas.
+    private restore(seat: ProofSeat): void {
+        const at = this.seats.indexOf(seat);
+        if (at < 0 || this.progress || this.drag || !this.isActive() || this.dialog?.open) return;
+        // A save can outlive the card. Keep the seat until we can restore only
+        // the flattened image. A failed save leaves Retry and the seat intact.
+        const { page, button, element } = seat;
+        if (page && page.revision !== page.savedRevision) {
+            void this.saveTask?.then(() => {
+                if (page.revision === page.savedRevision) this.restore(seat);
+            });
+            return;
+        }
+        this.seats.splice(at, 1);
+        const focused = button === document.activeElement;
+        const source = page?.current ?? seat.tile.source;
+        const index = this.seatIndex(seat);
+        this.shown.add(source);
+        const tile = source === seat.tile.source ? seat.tile : this.createTile(source, 0);
+        element.replaceWith(tile.card);
+        tile.returned = performance.now();
+        this.images.splice(index, 0, source);
+        this.tiles.splice(index, 0, tile);
         this.notice = '';
         this.render();
         this.changed();
-        const next = this.tiles[Math.min(index, this.tiles.length - 1)];
-        const target = next?.remove || this.container.querySelector<HTMLElement>('.proof-save-retry')
-            || this.container.querySelector<HTMLElement>('.proof-review-feedback') || this.uploadButton;
-        // Removing the last tile can move focus a whole row up.
-        target.focus();
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof tile.card.animate === 'function') {
+            tile.card.animate([{ opacity: 0, scale: '0.94' }, { opacity: 1, scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+        if (focused) {
+            const focusPreview = () => {
+                if (document.activeElement === document.body) tile.preview.focus({ preventScroll: true });
+            };
+            if (tile.preview.disabled) tile.image.addEventListener('load', focusPreview, { once: true });
+            else focusPreview();
+        }
     }
 
     private renderFeedback(pending: ProofEditPage[]): void {
@@ -2258,6 +2709,7 @@ class ProofReview {
             // already attached from a different report keeps its own pixels.
             const restored = this.editPage(flattened);
             restored.original = page.original;
+            delete restored.flattenedAreas;
             restored.areas = areas;
             restored.committedAreas = areas.map(a => ({ ...a }));
             restored.draftPage = identity;
@@ -2315,7 +2767,7 @@ class ProofReview {
     private rememberDraft(page: ProofEditPage): void {
         try {
             if (!page.draftPage) throw new Error('Missing proof source identity.');
-            this.maskDraft.save(page.draftPage, page.committedAreas);
+            this.maskDraft.save(page.draftPage, proofMaskAreas(page));
         } catch {
             this.announce('Keep this tab open. Your browser could not save these redactions for a refresh.');
         }
@@ -2469,12 +2921,96 @@ class ProofReview {
             if ((feedbackFocused || focusKind) && document.activeElement === document.body) {
                 const target = focusKind ? this.container.querySelectorAll<HTMLButtonElement>(`.${focusKind}`)[focusIndex]
                     : this.container.querySelector<HTMLButtonElement>('.proof-save-retry');
-                (target || this.tiles[this.viewerIndex]?.preview || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
+                (target || this.tiles[this.viewerIndex]?.preview || this.seats.at(-1)?.button || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
             }
         });
         return this.saveTask;
     }
 
+}
+
+// PDF readers and spreadsheets can supply both a picture and text. Leave the
+// text to the field, and never consume a paste intended for an open dialog.
+window.pastedUploadFiles = event => {
+    const data = event.clipboardData;
+    if (!data?.files.length || event.defaultPrevented || document.documentElement.hasAttribute('data-initial-view')
+        || document.querySelector(':modal')) return null;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (target?.closest('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], ' +
+        '[type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="image"])')
+        && Array.from(data.types).some(type => type.startsWith('text/'))) return null;
+    return data.files;
+};
+
+async function optimizeProofImageOrFallback(raw: string) {
+    let candidate = raw;
+    try {
+        const { dataUrl } = await window.optimizeImageClient(raw, proofOptimizationOptions);
+        candidate = dataUrl || raw;
+    } catch (_) { /* Keep a decodable original when optimization fails. */ }
+    // Match the server's encoded-image limit. A corrupt image or an
+    // oversized fallback must not become a broken, submittable page.
+    if (candidate.length > 10 * 1024 * 1024) {
+        throw new Error('Proof image exceeds the encoded-image limit.');
+    }
+    const image = new Image();
+    image.src = candidate;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Proof image could not be decoded.');
+    return { source: candidate, width: image.naturalWidth, height: image.naturalHeight };
+}
+
+async function renderProofPage(pdfDoc: PdfDocument, pageNum: number, willReadFrequently: boolean) {
+    const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
+    let viewport = page.getViewport({ scale: 1.5 });
+    const longestSide = Math.max(viewport.width, viewport.height);
+    if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
+        throw new Error('Proof page has invalid dimensions.');
+    }
+    if (longestSide > proofOptimizationOptions.maxSize) {
+        viewport = page.getViewport({ scale: 1.5 * proofOptimizationOptions.maxSize / longestSide });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const context = canvas.getContext('2d', { willReadFrequently });
+    if (!context) throw new Error('Canvas context unavailable.');
+    try {
+        await renderPdfPage(page, context, viewport);
+        const encoded = await encodeProofCanvas(canvas);
+        return { page, canvas, context, encoded };
+    } catch (error) {
+        canvas.width = canvas.height = 0;
+        throw error;
+    }
+}
+
+// Assisted entry keeps each report intact. Only commit its pages to the list
+// after the whole document has been opened, decoded and checked.
+export async function prepareLabReport(file: File, remaining: number, progress: (page: number, total: number) => void) {
+    const limit = 'Choose up to ' + maxProofImages + ' images or PDF pages in total.';
+    if (!isSupportedProofFile(file)) throw new Error('Choose an image or a PDF.');
+    if (remaining < 1) throw new Error(limit);
+    if (!isProofPdfFile(file)) {
+        const raw = await LwcUploadPhoto.read(file, proofOptimizationOptions.maxSize);
+        return [(await optimizeProofImageOrFallback(raw)).source];
+    }
+    const pdf = await openProofPdf(await file.arrayBuffer(), file.name);
+    if (!pdf) return [];
+    try {
+        if (pdf.numPages > remaining) throw new Error(limit);
+        const images: string[] = [];
+        for (let n = 1; n <= pdf.numPages; n++) {
+            progress(n, pdf.numPages);
+            const { canvas, encoded } = await renderProofPage(pdf, n, false);
+            canvas.width = canvas.height = 0;
+            images.push(encoded.source);
+        }
+        if (!images.length) throw new Error('This PDF is empty.');
+        return images;
+    } finally {
+        void disposePdf(pdf);
+    }
 }
 
 window.setupProofUploadHTML = function (
@@ -2496,6 +3032,7 @@ window.setupProofUploadHTML = function (
     const existingReview = proofReviews.get(proofImageContainer);
     if (existingReview) {
         proofImageContainer.style.display = 'block';
+        existingReview.closeSeats(false);
         existingReview.render();
         checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
         return;
@@ -2505,7 +3042,7 @@ window.setupProofUploadHTML = function (
     let isProofEditPending = false;
     const updateProcessing = (): void => {
         const processing = isProofUploadProcessing || isProofEditPending;
-        if (processing) proofProcessingButtons.add(nextButton);
+        if (processing) proofProcessingButtons.set(nextButton, isProofEditPending ? 'redaction' : 'upload');
         else proofProcessingButtons.delete(nextButton);
         uploadProofButton.disabled = processing;
         proofPicInput.disabled = processing;
@@ -2539,7 +3076,7 @@ window.setupProofUploadHTML = function (
         }, pending => {
             isProofEditPending = pending;
             updateProcessing();
-        }, maskDraft, trackerItems);
+        }, maskDraft, trackerItems, () => proofStepIsActive.get(nextButton)?.() !== false);
     proofReviews.set(proofImageContainer, review);
     const restored = options?.resultReturn;
     if (restored) {
@@ -2581,7 +3118,7 @@ window.setupProofUploadHTML = function (
         if (!fileProblems.messages.includes(message)) fileProblems.messages.push(message);
     };
 
-    const showFileProblems = async (): Promise<void> => {
+    const showFileProblems = async (focus: boolean): Promise<void> => {
         const problems = fileProblems;
         if (!problems) return;
         // A page can be open for inspection when a later file fails. The upload
@@ -2595,19 +3132,29 @@ window.setupProofUploadHTML = function (
         // A late failure belongs to the proof step, even after Back. Keep
         // both reasons there without moving focus on the current step.
         if (fileProblem) window.showUploadProblem(problems.retryButton || uploadProofButton,
-            fileProblem, problems.messages.join('\n'), options?.isActive?.() !== false);
+            fileProblem, problems.messages.join('\n'), focus && options?.isActive?.() !== false);
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
         review.announce(message);
     };
 
+    // Follow the queue's own pending slot, at most once per frame. A gesture
+    // gives the reader control of both the scroll position and the next focus.
+    let paste: AbortController | undefined;
+    let pasteFrame = 0;
+    const followPaste = (): void => {
+        if (!paste || paste.signal.aborted || pasteFrame) return;
+        pasteFrame = requestAnimationFrame(() => {
+            pasteFrame = 0;
+            if (paste && !paste.signal.aborted && options?.isActive?.() !== false) review.revealPastedPage();
+        });
+    };
+
     const handleProofFiles = async function (
         selectedFiles: File[],
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> {
-        review.announce('');
-
         const unsupportedFiles = selectedFiles.filter(file => !isSupportedProofFile(file));
         const supportedFiles = selectedFiles.filter(file => isSupportedProofFile(file));
         if (supportedFiles.length === 0) {
@@ -2617,29 +3164,12 @@ window.setupProofUploadHTML = function (
         }
 
         review.setProgress({ label: 'Preparing proof files…', completed: 0, total: supportedFiles.length });
+        followPaste();
         try {
             await maskDraft.ready;
             if (!maskDraft.available && options?.redactionScope) {
                 review.announce('This browser cannot remember redactions after a refresh. Check each proof before submitting.');
             }
-            const optimizeProofImageOrFallback = async (raw: string) => {
-                let candidate = raw;
-                try {
-                    const { dataUrl } = await window.optimizeImageClient(raw, proofOptimizationOptions);
-                    candidate = dataUrl || raw;
-                } catch (_) { /* Keep a decodable original when optimization fails. */ }
-                // Match the server's encoded-image limit. A corrupt image or an
-                // oversized fallback must not become a broken, submittable page.
-                if (candidate.length > 10 * 1024 * 1024) {
-                    throw new Error('Proof image exceeds the encoded-image limit.');
-                }
-                const image = new Image();
-                image.src = candidate;
-                await image.decode();
-                if (!image.naturalWidth || !image.naturalHeight) throw new Error('Proof image could not be decoded.');
-                return { source: candidate, width: image.naturalWidth, height: image.naturalHeight };
-            };
-
             const keepPdfRedactions = async (source: string, label: string): Promise<string | null> => {
                 if (options?.isActive?.() === false) return null;
                 const edited = await review.redactPdfCopy(source, label);
@@ -2697,23 +3227,9 @@ window.setupProofUploadHTML = function (
                                     hitImageLimit = true;
                                     break;
                                 }
-                                const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
-                                let viewport = page.getViewport({ scale: 1.5 });
-                                const longestSide = Math.max(viewport.width, viewport.height);
-                                if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
-                                    throw new Error('Proof page has invalid dimensions.');
-                                }
-                                if (longestSide > proofOptimizationOptions.maxSize) {
-                                    viewport = page.getViewport({ scale: 1.5 * proofOptimizationOptions.maxSize / longestSide });
-                                }
-                                const canvas = document.createElement('canvas');
-                                canvas.width = viewport.width;
-                                canvas.height = viewport.height;
-                                const context = canvas.getContext('2d', { willReadFrequently: maskDraft.available });
-                                if (!context) throw new Error('Canvas context unavailable.');
+                                const { page, canvas, context, encoded } =
+                                    await renderProofPage(pdfDoc, pageNum, maskDraft.available);
                                 try {
-                                    await renderPdfPage(page, context, viewport);
-                                    const encoded = await encodeProofCanvas(canvas);
                                     const rendition = await imageFingerprint(encoded.source);
                                     const optimizedPage = redactedImages.get(rendition) || encoded.source;
                                     if (optimizedPage === encoded.source) {
@@ -2823,12 +3339,12 @@ window.setupProofUploadHTML = function (
 
     const handleProofSelection = async (
         files: FileList | null,
-        input: HTMLInputElement,
+        input: HTMLInputElement | null,
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> => {
         // Snapshot each selection before another change can replace the FileList.
         const selected = Array.from(files || []);
-        input.value = '';
+        if (input) input.value = '';
         if (!selected.length) return;
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
@@ -2836,6 +3352,8 @@ window.setupProofUploadHTML = function (
         const before = document.activeElement;
         isProofUploadProcessing = true;
         updateProcessing();
+        // A later page in this batch must not erase an earlier duplicate notice.
+        review.announce('');
         fileProblems = null;
         if (fileProblem) window.clearUploadProblem(fileProblem);
         try {
@@ -2851,16 +3369,23 @@ window.setupProofUploadHTML = function (
             isProofUploadProcessing = false;
             review.setProgress(null);
             updateProcessing();
+            const pasted = !!paste;
+            const restore = !paste?.signal.aborted && options?.isActive?.() !== false;
+            paste?.abort();
+            paste = undefined;
+            if (pasteFrame) cancelAnimationFrame(pasteFrame);
+            pasteFrame = 0;
             // A picker or password dialog can return focus while the upload button is disabled.
-            if (document.activeElement === document.body && options?.isActive?.() !== false) {
+            if (restore && document.activeElement === document.body) {
                 const target = before instanceof HTMLButtonElement && before.isConnected && !before.disabled &&
                     (before === cameraButton || proofImageContainer.contains(before)) ? before : uploadProofButton;
                 target.focus({ preventScroll: true });
-                if (before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
+                if (!pasted && before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
                     window.LwcFlowActionDock?.ensureClear?.(target, { context: target, behavior: 'instant' });
                 }
             }
-            void showFileProblems();
+            if (pasted && restore && !fileProblems) review.revealPastedPage();
+            void showFileProblems(restore);
         }
     };
 
@@ -2870,6 +3395,24 @@ window.setupProofUploadHTML = function (
             await handleProofSelection(proofPicInput.files, proofPicInput, uploadProofButton);
         });
         proofPicInput.setAttribute('data-listener', 'true');
+        window.addEventListener('paste', event => {
+            if (options?.isActive?.() === false || isProofEditPending) return;
+            if (!isProofUploadProcessing && (proofPicInput.disabled || uploadProofButton.disabled)) return;
+            const files = window.pastedUploadFiles(event);
+            if (!files) return;
+            event.preventDefault();
+            if (!paste || paste.signal.aborted) {
+                paste = new AbortController();
+                const stop = () => paste?.abort();
+                for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown', 'pagehide']) {
+                    window.addEventListener(type, stop, { passive: true, capture: true, signal: paste.signal });
+                }
+            }
+            void handleProofSelection(files, null, uploadProofButton);
+            followPaste();
+            const section = document.getElementById('proofUploadSection');
+            if (section) window.LwcApplyFeel?.pulseUpload(section);
+        });
     }
 
     if (cameraInput && !cameraInput.hasAttribute('data-listener')) {
@@ -3136,6 +3679,8 @@ function checkProofImages(
     // every step, but background work only owns Next on the proof step.
     const hasProofs = proofPics.length > 0;
     document.body?.classList.toggle('proof-upload-has-proofs', hasProofs);
+    // With the last page removed, its seat keeps the desk laid out around it.
+    document.body?.classList.toggle('proof-upload-seated', proofReviewsByPages.get(proofPics)?.hasSeats === true);
     if (proofStepIsActive.get(nextButton)?.() === false) return;
     if (!hasProofs) clearProofConfirmations(biomarkerChecklistContainer);
     nextButton.disabled = !hasProofs || proofProcessingButtons.has(nextButton);
@@ -3219,7 +3764,7 @@ function revealProofCheckbox(box: Element | null): void {
 // another focus event. Allow the action dock to settle before measuring.
 window.addEventListener('resize', () => {
     const control = document.activeElement;
-    if (!control?.matches(':focus-visible:is(.biomarker-checkbox, .proof-page-preview, .proof-page-remove)')) return;
+    if (!control?.matches(':focus-visible:is(.biomarker-checkbox, .proof-page-preview, .proof-page-remove, .proof-page-move)')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
         if (document.activeElement !== control) return;
         if (control instanceof HTMLInputElement) revealProofCheckbox(control);

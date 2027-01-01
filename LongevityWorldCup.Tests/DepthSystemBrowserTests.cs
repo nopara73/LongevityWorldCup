@@ -54,7 +54,7 @@ public sealed class DepthSystemBrowserTests(PlaywrightBrowserFixture browserFixt
             }
             """);
         var bar = page.Locator("#depth-test-bar");
-        // Scroll choreography may opt an already-inserted heading into sticky depth later.
+        // Opt in after the heading has been inserted.
         await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
         await bar.EvaluateAsync("e => e.setAttribute('data-lwc-sticky', '')");
         await Assertions.Expect(bar).Not.ToHaveAttributeAsync("data-lwc-stuck", "");

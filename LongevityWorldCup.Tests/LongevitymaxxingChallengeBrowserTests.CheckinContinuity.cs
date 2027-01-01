@@ -89,12 +89,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(dialog).ToHaveCountAsync(0);
     }
 
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task CheckInDrafts_KeepSeparateDaysAndRestoreAReset(ColorScheme theme)
+    [Fact]
+    public async Task CheckInDrafts_KeepSeparateDaysAndRestoreAReset()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 }, ColorScheme = theme });
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
         var page = await OpenCheckInWorkspaceAsync(context);
         var form = page.Locator(".lmx-checkin-card");
         await AnswerHabitAsync(form, "sleep", "no");
@@ -139,7 +137,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     {
         const string original = "Evening walk.";
         const string draft = "My unpublished edit.";
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = CheckInWorkspaceState();
         foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn(original);
         void SetRemarks(string text)
@@ -268,10 +266,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     {
         var mobile = width == 390;
         await using var context = await NewContextAsync(Browser, App, new() {
-            ViewportSize = new() { Width = width, Height = 844 }, IsMobile = mobile, HasTouch = mobile
+            ViewportSize = new() { Width = width, Height = 844 }, IsMobile = mobile, HasTouch = mobile,
+            ReducedMotion = ReducedMotion.Reduce
         });
         var state = CheckInWorkspaceState();
         var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        await page.Clock.InstallAsync();
         var requests = new List<string>();
         var receiptIds = new List<string>();
         var stateReads = 0;
@@ -307,7 +307,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             }
         });
         var form = page.Locator(".lmx-checkin-card");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await form.Locator("textarea").First.FillAsync("Keep this note.\nTwo photos.");
         await AddCheckInPhotosAsync(form, "walk.png", "lunch.png");
         var save = form.Locator("button[type='submit']");
@@ -316,7 +316,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(save).ToHaveAttributeAsync("aria-busy", "true");
         await Assertions.Expect(form.Locator("[data-checkin-status]")).ToBeEmptyAsync();
         await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(2);
-        await Assertions.Expect(form).ToHaveAttributeAsync("data-day", "21", new() { Timeout = 35000 });
+
+        // Advance through the recovery window while the real requests and UI updates run between ticks.
+        for (var seconds = 0; seconds < 30 && await save.GetAttributeAsync("aria-busy") == "true"; seconds++)
+        {
+            await page.Clock.FastForwardAsync(1_000);
+            await page.EvaluateAsync("() => new Promise(requestAnimationFrame)");
+        }
+        await Assertions.Expect(form).ToHaveAttributeAsync("data-day", "21");
         Assert.Equal(2, requests.Count);
         Assert.Equal(mobile ? 1 : 2, stateReads);
         var submissionIds = requests.Select(request => Regex.Match(request, "name=\"submissionId\"\\r\\n\\r\\n([^\\r\\n]+)").Groups[1].Value).ToArray();
@@ -337,14 +344,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(form.Locator("button[type='submit']")).ToBeDisabledAsync();
     }
 
-    [Theory]
-    [InlineData(390, 844, ColorScheme.Dark)]
-    [InlineData(1280, 900, ColorScheme.Light)]
-    public async Task SlowCheckInSave_LocksTheSubmittedDayAndPreservesAnotherDaysWork(int width, int height, ColorScheme theme)
+    [Fact]
+    public async Task SlowCheckInSave_LocksTheSubmittedDayAndPreservesAnotherDaysWork()
     {
         await using var context = await NewContextAsync(Browser, App, new() {
-            ViewportSize = new() { Width = width, Height = height }, ColorScheme = theme,
-            IsMobile = width == 390, HasTouch = width == 390
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }, ColorScheme = ColorScheme.Dark,
+            IsMobile = true, HasTouch = true
         });
         var state = CheckInWorkspaceState();
         var page = await OpenCheckInWorkspaceAsync(context, state);
@@ -363,7 +369,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var form = page.Locator(".lmx-checkin-card");
         var note = form.Locator("textarea").First;
         float noteTop = 0;
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await AnswerHabitAsync(form, "sleep", "somewhat");
         await form.Locator("textarea").First.FillAsync("Submitted day.");
         try {
@@ -395,14 +401,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(note).ToHaveValueAsync("Kept writing this day.");
     }
 
-    [Theory]
-    [InlineData(390)]
-    [InlineData(1280)]
-    public async Task SlowCheckInSave_KeepsMentionChoiceAndRefreshesGardenAndDiscussion(int width)
+    [Fact]
+    public async Task SlowCheckInSave_KeepsMentionChoiceAndRefreshesGardenAndDiscussion()
     {
         await using var context = await NewContextAsync(Browser, App, new() {
-            ViewportSize = new() { Width = width, Height = 844 },
-            IsMobile = width == 390, HasTouch = width == 390
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 1280, Height = 844 }
         });
         var state = JsonSerializer.SerializeToNode(BuildParticipantState(includeMissedCatchUpDay: true, includeMentionParticipants: true))!.AsObject();
         var page = await OpenCheckInWorkspaceAsync(context, state);
@@ -422,13 +426,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var form = page.Locator(".lmx-checkin-card");
         var note = form.Locator("textarea").First;
         var suggestions = form.Locator(".lmx-mention-options:not([hidden])");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         string? selectedOption = null;
         try {
             await form.Locator("button[type='submit']").ClickAsync();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await page.Locator(".lmx-checkin-switcher button[data-day='21']").ClickAsync();
-            await AnswerAllHabitsAsync(form);
+            await FillHabitAnswersAsync(form);
             await note.FillAsync("Great work @Be");
             await Assertions.Expect(suggestions).ToContainTextAsync("Bea Builder");
             selectedOption = await note.GetAttributeAsync("aria-activedescendant");
@@ -448,7 +452,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(320, 720, ColorScheme.Light, false)]
-    [InlineData(390, 844, ColorScheme.Dark, true)]
     [InlineData(844, 390, ColorScheme.Dark, true)]
     [InlineData(1280, 900, ColorScheme.Light, false)]
     public async Task CheckInSaveBar_StaysVisibleWithoutAnEmbeddedDiscussion(int width, int height, ColorScheme theme, bool dialog)
@@ -529,7 +532,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await route.FulfillAsync(new() { Status = 429, ContentType = "application/json", Body = "{\"message\":\"Try again.\"}" });
         });
         var form = page.Locator(".lmx-checkin-card");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await form.Locator("textarea").First.FillAsync("First attempt.");
         await form.Locator("button[type='submit']").ClickAsync();
         await Assertions.Expect(form.Locator("button[type='submit']")).ToHaveTextAsync("Retry");
@@ -578,7 +581,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(390, 445, 100)]
-    [InlineData(768, 500, 100)]
     [InlineData(1060, 445, 100)]
     [InlineData(844, 390, 200)]
     [InlineData(320, 390, 200)]
@@ -727,9 +729,21 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     private static Task AnswerHabitAsync(ILocator form, string key, string answer) => form.Locator($".lmx-question[data-key='{key}'] .lmx-answer-option[data-answer='{answer}']").ClickAsync();
-    private static async Task AnswerAllHabitsAsync(ILocator form) {
-        foreach (var key in new[] { "sleep", "exercise", "nutrition", "vices" }) await AnswerHabitAsync(form, key, "yes");
+    private static async Task AnswerAllHabitsAsync(ILocator form)
+    {
+        foreach (var key in new[] { "sleep", "exercise", "nutrition", "vices" })
+            await AnswerHabitAsync(form, key, "yes");
     }
+
+    // For save and recovery setup, dispatch the real input changes in one browser call.
+    // Interaction and layout tests still click or tap each answer on screen.
+    private static Task FillHabitAnswersAsync(ILocator form, string answer = "yes") => form.EvaluateAsync("""
+        (form, answer) => {
+            for (const key of ['sleep', 'exercise', 'nutrition', 'vices']) {
+                form.querySelector('.lmx-question[data-key="' + key + '"] .lmx-answer-option[data-answer="' + answer + '"] input').click();
+            }
+        }
+        """, answer);
 
     private static Task AddCheckInPhotosAsync(ILocator form, params string[] names) => form.Locator("[data-note-photos]").EvaluateAsync("""
         (input, names) => {

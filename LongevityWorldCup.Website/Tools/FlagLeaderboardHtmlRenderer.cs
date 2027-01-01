@@ -61,7 +61,8 @@ public static class FlagLeaderboardHtmlRenderer
             """;
     }
 
-    public static string Render(IReadOnlyList<FlagLeaderboardTeam> teams, bool separateClocks = false, int? limit = null, string fallbackPortrait = DefaultPortrait)
+    public static string Render(IReadOnlyList<FlagLeaderboardTeam> teams, bool separateClocks = false, int? limit = null,
+        string fallbackPortrait = DefaultPortrait, string resetHref = "/leaderboard")
     {
         var html = new StringBuilder();
         var previousSection = "";
@@ -94,7 +95,8 @@ public static class FlagLeaderboardHtmlRenderer
             }
             html.Append("</ol></details>");
         }
-        return html.Length > 0 ? html.ToString() : "<p class=\"flag-empty\">No flags match this leaderboard.</p>";
+        return html.Length > 0 ? html.ToString()
+            : $"<p class=\"flag-empty\"><span>No flags match this leaderboard.</span><a href=\"{Encode(resetHref)}\" class=\"show-all-athletes-btn\">Clear all</a></p>";
     }
 
     private static string Icon(string name) => FlagIconCatalog.GetCode(name) is { } code

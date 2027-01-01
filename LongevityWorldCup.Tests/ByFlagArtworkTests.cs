@@ -48,7 +48,8 @@ public sealed class ByFlagArtworkTests(TestWebApplicationFactory factory)
     {
         var env = factory.Services.GetRequiredService<IWebHostEnvironment>();
         using var original = await Image.LoadAsync<Rgba32>(Path.Combine(env.WebRootPath, "assets", "social", asset));
-        using var response = await factory.CreateClient().PostAsync("/api/custom-event-preview/image",
+        using var client = factory.CreateOperatorClient();
+        using var response = await client.PostAsync("/api/custom-event-preview/image",
             System.Net.Http.Json.JsonContent.Create(new { Title, Content = "", Platform = platform }));
         response.EnsureSuccessStatusCode();
         using var preview = Image.Load<Rgba32>(await response.Content.ReadAsByteArrayAsync());

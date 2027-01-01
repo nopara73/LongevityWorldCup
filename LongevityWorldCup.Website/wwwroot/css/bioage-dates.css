@@ -249,7 +249,7 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset.has-
 }
 
 /* ------------------------------------------------------------ desktop */
-@media (min-width: 960px) and (min-height: 640px) {
+@media (min-width: 850px) {
     @container bioage-form (min-width: 38em) {
         html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-step--active {
             grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr);
@@ -257,6 +257,11 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset.has-
             column-gap: var(--lwc-space-3, .75rem);
         }
         html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-step--active > .lwc-step-actions { grid-column: 1 / -1; }
+    }
+}
+/* Leave the calendar beside the input when a short window needs the dock. */
+@media (min-width: 850px) and (min-height: 420px) {
+    @container bioage-form (min-width: 38em) {
         html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-step--active > fieldset:nth-of-type(2) {
             grid-template-columns: minmax(0, 1fr);
             justify-items: center;
@@ -360,7 +365,10 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
     white-space: nowrap;
     pointer-events: none;
 }
-.season-stamp[hidden] { display: none; }
+/* Only reserve the stamp's row when today's draw will show it. */
+.season-stamp[data-state="pending"] { visibility: hidden; }
+.season-stamp[hidden],
+html:not([data-pending-season-stamp]) .season-stamp[data-state="pending"] { display: none; }
 .season-stamp .season-stamp-badge {
     width: 1.65rem;
     height: 1.65rem;

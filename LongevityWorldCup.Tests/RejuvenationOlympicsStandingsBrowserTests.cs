@@ -470,6 +470,10 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 320 } });
         var page = await context.NewPageAsync();
+        // Keep the automatic finish timer from racing the interaction under test.
+        var start = DateTime.UtcNow;
+        await page.Clock.InstallAsync(new() { Time = start.AddMinutes(-1).ToString("O") });
+        await page.Clock.PauseAtAsync(start);
         await page.GotoAsync("/rejuvenation-olympics");
         var standings = page.Locator(".ro-standings");
         await Assertions.Expect(standings).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-ready"));

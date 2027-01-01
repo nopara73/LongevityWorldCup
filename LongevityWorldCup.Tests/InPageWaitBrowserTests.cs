@@ -317,7 +317,7 @@ public sealed class InPageWaitBrowserTests(
             ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.NoPreference
         });
         // Every write is intercepted; the actual newsletter handler is exercised.
-        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET"
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" || route.Request.Url.EndsWith("/api/submission-ticket")
             ? route.FallbackAsync() : route.FulfillAsync(new() { Status = 503, Body = "Unrelated failure" }));
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();

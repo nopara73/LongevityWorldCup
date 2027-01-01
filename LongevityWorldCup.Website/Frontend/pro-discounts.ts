@@ -64,7 +64,7 @@ function readBadgeLeagueValue(badge: ServerBadge | null | undefined): unknown {
 
 function readBadgePlace(badge: ServerBadge | null | undefined): number | null {
     const place = badge?.Place;
-    return Number.isFinite(place) ? Number(place) : null;
+    return typeof place === "number" && Number.isSafeInteger(place) && place >= 1 ? place : null;
 }
 
 function normalizeCategory(category: unknown): string {

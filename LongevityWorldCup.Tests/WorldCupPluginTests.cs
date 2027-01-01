@@ -29,14 +29,19 @@ public sealed class WorldCupPluginTests
         return await client.SendAsync(request);
     }
 
-    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    private static async Task<JsonNode> ReadRpcMessage(HttpResponseMessage response)
     {
-        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method, @params = input });
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} {body[..Math.Min(body.Length, 500)]}");
         if (body.StartsWith("event:") || body.StartsWith("data:"))
             body = body.Split('\n').Last(l => l.StartsWith("data:"))[5..].Trim();
-        var message = JsonNode.Parse(body)!;
+        return JsonNode.Parse(body)!;
+    }
+
+    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    {
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method, @params = input });
+        var message = await ReadRpcMessage(response);
         Assert.Null(message["error"]);
         return message["result"]!;
     }
@@ -132,6 +137,70 @@ public sealed class WorldCupPluginTests
         Assert.Equal(PluginHost.ServerName, valid["serverInfo"]!["name"]!.ToString());
     }
 
+    private static JsonObject HandshakeFreeMetadata() => new()
+    {
+        ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+        ["io.modelcontextprotocol/clientInfo"] = new JsonObject { ["name"] = "test", ["version"] = "1" },
+        ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject()
+    };
+
+    [Fact]
+    public async Task InvalidToolNamesReturnInvalidParamsBeforeDispatch()
+    {
+        var probe = new LogProbe();
+        await using var factory = new TestWebApplicationFactory(b => b.ConfigureLogging(l => l.AddProvider(probe)));
+        using var client = Client(factory);
+        foreach (var input in new object[]
+        {
+            new { name = (string?)null }, new { }, new { name = " " }, new { name = 1 },
+            new { name = new[] { "private-tool" } }, new { name = new { value = "private-tool" } }
+        })
+        {
+            using var response = await PostRpc(client, new { jsonrpc = "2.0", id = "call", method = "tools/call", @params = input });
+            var message = await ReadRpcMessage(response);
+            Assert.Equal("call", message["id"]!.GetValue<string>());
+            Assert.DoesNotContain(probe.Messages, line => line.Contains("ArgumentNullException"));
+            Assert.NotNull(message["error"]);
+            Assert.Equal(-32602, message["error"]!["code"]!.GetValue<int>());
+            Assert.Null(message["result"]);
+            Assert.DoesNotContain("private-tool", message.ToString());
+        }
+        Assert.Contains(probe.Messages, line => line.Contains("Operation=mcp-tool"));
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("JsonException") || line.Contains("private-tool"));
+    }
+
+    [Fact]
+    public async Task RejectedResourceReadsReturnProtocolErrorsWithoutLoggingTheUri()
+    {
+        var probe = new LogProbe();
+        await using var factory = new TestWebApplicationFactory(b => b.ConfigureLogging(l => l.AddProvider(probe)));
+        using var client = Client(factory);
+
+        async Task Reject(object? input, int code)
+        {
+            using var response = await PostRpc(client, new { jsonrpc = "2.0", id = "read", method = "resources/read", @params = input });
+            var message = await ReadRpcMessage(response);
+            Assert.Equal("read", message["id"]!.GetValue<string>());
+            Assert.Equal(code, message["error"]!["code"]!.GetValue<int>());
+            Assert.Null(message["result"]);
+            Assert.DoesNotContain("private-resource", message.ToString());
+        }
+
+        const string uri = "ui://longevity-world-cup/private-resource.html";
+        await Reject(new { uri }, -32002);
+        await Reject(new { uri = "file:///private-resource" }, -32002);
+        await Reject(null, -32602);
+        await Reject(new { }, -32602);
+        await Reject(new { uri = 1 }, -32602);
+
+        client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
+        client.DefaultRequestHeaders.Add("Mcp-Method", "resources/read");
+        client.DefaultRequestHeaders.Add("Mcp-Name", uri);
+        await Reject(new { uri, _meta = HandshakeFreeMetadata() }, -32602);
+        Assert.Contains(probe.Messages, line => line.Contains("Operation=mcp-resource"));
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("ReadResource") || line.Contains("private-resource"));
+    }
+
     [Fact]
     public async Task InitializeStaysRemovedForTheHandshakeFreeProtocol()
     {
@@ -139,13 +208,7 @@ public sealed class WorldCupPluginTests
         using var client = Client(factory);
         client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
         client.DefaultRequestHeaders.Add("Mcp-Method", "initialize");
-        var meta = new JsonObject
-        {
-            ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
-            ["io.modelcontextprotocol/clientInfo"] = new JsonObject { ["name"] = "test", ["version"] = "1" },
-            ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject()
-        };
-        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { _meta = meta } });
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { _meta = HandshakeFreeMetadata() } });
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<JsonNode>();
         Assert.Equal(-32601, error!["error"]!["code"]!.GetValue<int>());
@@ -585,6 +648,37 @@ public sealed class WorldCupPluginTests
         }
         Assert.DoesNotContain(probe.Messages, line => line.Contains(token) || line.Contains(address) ||
             line.Contains("47.12345") || line.Contains("canary-secret"));
+    }
+
+    [Fact]
+    public async Task ExpensiveLookupsShareABudgetWhileGuidesAndDiscoveryStayAvailable()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        for (var i = 0; i < 60; i++) Data(await Call(client, "list_divisions", new { }));
+        var rejection = await Call(client, "list_leagues", new { });
+        Assert.True(rejection["isError"]!.GetValue<bool>());
+        Assert.Contains("minute", rejection["content"]![0]!["text"]!.ToString());
+        Data(await Call(client, "open_calculator", new { }));
+        Assert.NotNull((await Rpc(client, "tools/list", new { }))["tools"]);
+    }
+
+    [Fact]
+    public void RepeatedRejectionsAcrossAddressesLogOnlyTheCategoryAndCount()
+    {
+        var probe = new LogProbe();
+        using var factory = LoggerFactory.Create(builder => builder.AddProvider(probe));
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var events = new SecurityEvents(factory.CreateLogger<SecurityEvents>(), clock);
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        for (var i = 0; i < 7; i++)
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse($"192.0.2.{i + 1}");
+            context.Request.Headers.UserAgent = $"private-client-{i}";
+            events.Rejected(context, "mcp-resource", -32002, "private-target");
+        }
+        Assert.Single(probe.Messages, line => line.Contains("three clients"));
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("private-") || line.Contains("192.0.2."));
     }
 
     private sealed class LogProbe : ILoggerProvider, ILogger

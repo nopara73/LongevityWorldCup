@@ -13,10 +13,28 @@ public static class FlagRouteCatalog
             .ToList();
     }
 
+    // The rules and 404 lists use catalog order. Requests look up one slug.
+    internal static IReadOnlyDictionary<string, FlagRouteInfo> IndexRoutes(IEnumerable<string?> flags)
+    {
+        IDictionary<string, FlagRouteInfo> routes = new OrderedDictionary<string, FlagRouteInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var route in BuildRoutes(flags))
+            routes.Add(route.Slug, route);
+        return routes.AsReadOnly();
+    }
+
+    internal static string SlugFor(string? flag) => Slug(FlagCanonicalizer.Resolve(flag).Key);
+
+    private static string Slug(string key) => key.Replace(' ', '-');
+
+    private static string RequestedKey(string rawSlug) =>
+        FlagCanonicalizer.Resolve(Uri.UnescapeDataString((rawSlug ?? string.Empty).Trim())).Key;
+
+    internal static bool TryResolve(string rawSlug, IReadOnlyDictionary<string, FlagRouteInfo> routes, out FlagRouteInfo route) =>
+        routes.TryGetValue(Slug(RequestedKey(rawSlug)), out route!);
+
     public static bool TryResolve(string rawSlug, IEnumerable<string?> flags, out FlagRouteInfo route)
     {
-        var decodedSlug = Uri.UnescapeDataString((rawSlug ?? string.Empty).Trim());
-        var requestedKey = FlagCanonicalizer.Resolve(decodedSlug).Key;
+        var requestedKey = RequestedKey(rawSlug);
         if (requestedKey.Length == 0)
         {
             route = default!;
@@ -46,7 +64,7 @@ public static class FlagRouteCatalog
 
     private static FlagRouteInfo CreateRoute((string Name, string Key) flag)
     {
-        var slug = flag.Key.Replace(' ', '-');
+        var slug = Slug(flag.Key);
         return new FlagRouteInfo(flag.Name, slug, $"/flag/{slug}");
     }
 }

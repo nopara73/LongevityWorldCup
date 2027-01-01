@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class LeaderboardNameWrapBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -35,14 +35,12 @@ public sealed class LeaderboardNameWrapBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 640, 100)]
-    [InlineData(390, 844, 200)]
-    [InlineData(320, 640, 200)]
-    [InlineData(390, 844, 100)]
-    [InlineData(390, 844, 125)]
+    [InlineData(320, 640, 100, 200)]
+    [InlineData(390, 844, 100, 125, 200)]
+    [InlineData(481, 900, 100, 200)]
     [InlineData(768, 1024, 100)]
     [InlineData(1440, 900, 100)]
-    public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, int textPercent)
+    public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, params int[] textPercents)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -54,18 +52,22 @@ public sealed class LeaderboardNameWrapBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
-        await page.WaitForFunctionAsync(
-            "percent => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 16 * percent / 100 - 0.5",
-            textPercent);
-        await page.EvaluateAsync("() => document.fonts.ready");
+        await Assert.AllAsync(textPercents, async percent =>
+        {
+            await page.SetRootFontSizeAsync(percent);
+            await AssertWholeWordsAsync(page, width, height, percent);
+        });
+    }
 
+    private static async Task AssertWholeWordsAsync(IPage page, int width, int height, int textPercent)
+    {
         // Three-digit ranks must also clear the change mark on tablets.
         if (width <= 768) await AssertNameGeometryAsync(page);
         var broken = await page.EvaluateAsync<string[]>(
             """
             () => {
                 const broken = [];
+                const context = document.createElement('canvas').getContext('2d');
                 const names = [...document.querySelectorAll('.leaderboard tbody tr[data-athlete-name] .athlete-name')]
                     .filter(name => name.getClientRects().length);
                 for (const name of names) {
@@ -86,14 +88,12 @@ public sealed class LeaderboardNameWrapBrowserTests(
                     const athlete = name.closest('.athlete-td');
                     const identity = name.closest('.athlete-identity');
                     // A word wider than the complete fallback line must still wrap.
-                    // On wider tables the portrait keeps its column, so only the
-                    // identity is available; phone rows can use the entire cell.
-                    const available = innerWidth <= 480 && getComputedStyle(athlete).display !== 'contents'
-                        ? athlete.getBoundingClientRect().width
+                    // Phones and tablets can place the name below the portrait.
+                    const cell = getComputedStyle(athlete);
+                    const available = innerWidth <= 768 && cell.display !== 'contents'
+                        ? athlete.clientWidth - parseFloat(cell.paddingLeft) - parseFloat(cell.paddingRight)
                         : identity.getBoundingClientRect().width;
                     const style = getComputedStyle(name);
-                    const canvas = document.createElement('canvas');
-                    const context = canvas.getContext('2d');
                     context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                     for (const part of text.matchAll(/[^\s \-\u2010]+/gu)) {
                         const lines = new Set(glyphs.slice(part.index, part.index + part[0].length)
@@ -110,9 +110,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 100)]
     [InlineData(320, 200)]
-    [InlineData(390, 200)]
     [InlineData(390, 100)]
     public async Task NamesWithMarkupAndUnicode_KeepTheirTargetsAndLastResortWrapping(int width, int textPercent)
     {

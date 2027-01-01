@@ -39,7 +39,12 @@ internal static class PrivateFiles
                 output.Flush(flushToDisk: true);
             }
             ct.ThrowIfCancellationRequested();
-            File.Move(pending, path, overwrite);
+            // On Windows, a delete-sharing reader can keep the old file open across
+            // a replacement, but it blocks an overwriting move.
+            if (overwrite && OperatingSystem.IsWindows() && File.Exists(path))
+                File.Replace(pending, path, destinationBackupFileName: null);
+            else
+                File.Move(pending, path, overwrite);
         }
         catch
         {

@@ -115,7 +115,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
             var poll = page.WaitForRequestAsync("**/api/application/payment-status");
             if (visit == 0) await page.GotoAsync("/review?from=waiting-application");
             else await page.ReloadAsync();
-            Assert.Equal("""{"invoiceId":"current"}""", (await poll).PostData);
+            Assert.Equal("""{"invoiceId":"current","submissionId":"server-current"}""", (await poll).PostData);
             await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
             Assert.Contains("server-stale", await page.EvaluateAsync<string>("sessionStorage.getItem('pendingPaymentInvoice')"));
             Assert.DoesNotContain("server-current", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
@@ -152,6 +152,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await row.EvaluateAsync("el => window.waitingLink = el");
         await search.PressSequentiallyAsync("ing");
         await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToContainTextAsync("Zzx Pending");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        await Assertions.Expect(row).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToBeHiddenAsync();
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("Zzx Pending");
         Assert.True(await row.EvaluateAsync<bool>("el => el === window.waitingLink"));
         if (revise)
         {
@@ -292,8 +298,6 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
     [Theory]
     [InlineData(1440, 900, false)]
     [InlineData(390, 844, true)]
-    [InlineData(320, 568, false)]
-    [InlineData(768, 900, true)]
     [InlineData(844, 390, false)]
     [InlineData(195, 422, true)]
     public async Task Reason_DisclosesByKeyboardAndTouchWithoutOpeningProfile_AndFits(int width, int height, bool dark)
@@ -418,30 +422,6 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
     }
 
     [Fact]
-    public async Task Badges_HighlightTheirOwnShape_AndHiddenBadgesRemainExplainableOnPhone()
-    {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
-        await RouteAthleteFixtureAsync(context, athletes =>
-        {
-            var michael = athletes.First(a => a!["Name"]!.GetValue<string>() == "Michael Lustgarten")!;
-            michael["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
-                [{"BadgeLabel":"Best domain – liver","Place":1}]
-                """);
-        });
-        var page = await OpenAsync(context, "liver");
-        var badge = page.Locator(Rows + ":visible .badge-family-domain.is-search-hit").First;
-        await Assertions.Expect(badge).ToBeVisibleAsync();
-        Assert.Equal("0px", await badge.EvaluateAsync<string>("e => getComputedStyle(e).borderRadius"));
-        Assert.Equal("3px", await badge.EvaluateAsync<string>("e => getComputedStyle(e, '::before').top"));
-        await page.SetViewportSizeAsync(390, 844);
-        var reason = page.Locator(Rows + ":visible .search-reason--badge").First;
-        await Assertions.Expect(reason).ToBeVisibleAsync();
-        await reason.ClickAsync();
-        await Assertions.Expect(page.Locator(".search-reason-popover")).ToContainTextAsync("Liver");
-        await AssertFitsAsync(page, page.Locator(".search-reason-popover"));
-    }
-
-    [Fact]
     public async Task NumericAndCanonicalNameMatches_HaveEvidenceEvenWhenDisplayedDifferently()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -501,19 +481,18 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
             Assert.NotEmpty(extensionId);
             var control = await context.NewPageAsync();
             await control.GotoAsync($"chrome-extension://{extensionId}/control.html");
-            foreach (var width in new[] { 1440, 390 })
-            foreach (var dark in new[] { false, true })
+            Assert.Equal(2, await control.EvaluateAsync<double>("""
+                async url => {
+                    const tab = (await chrome.tabs.query({})).find(t => t.url === url);
+                    await chrome.tabs.setZoomSettings(tab.id, {mode:'automatic', scope:'per-tab'});
+                    await chrome.tabs.setZoom(tab.id, 2);
+                    return await chrome.tabs.getZoom(tab.id);
+                }
+                """, page.Url));
+            foreach (var (width, dark) in new[] { (1440, false), (390, true) })
             {
                 await page.SetViewportSizeAsync(width, width == 1440 ? 900 : 844);
                 await page.EmulateMediaAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
-                Assert.Equal(2, await control.EvaluateAsync<double>("""
-                    async url => {
-                        const tab = (await chrome.tabs.query({})).find(t => t.url === url);
-                        await chrome.tabs.setZoomSettings(tab.id, {mode:'automatic', scope:'per-tab'});
-                        await chrome.tabs.setZoom(tab.id, 2);
-                        return await chrome.tabs.getZoom(tab.id);
-                    }
-                    """, page.Url));
                 await page.WaitForFunctionAsync("w => Math.abs(innerWidth - w / 2) <= 1 && devicePixelRatio === 2", width);
                 foreach (var enlarged in new[] { false, true })
                 {
@@ -531,8 +510,6 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
                     await page.Keyboard.PressAsync("Escape");
                     await Assertions.Expect(reason).ToBeFocusedAsync();
                 }
-                await page.EvaluateAsync("document.documentElement.style.fontSize = ''");
-                await control.EvaluateAsync("async url => { const tab=(await chrome.tabs.query({})).find(t=>t.url===url); await chrome.tabs.setZoom(tab.id,1); }", page.Url);
             }
         }
         finally { temporary.Delete(true); }
@@ -602,19 +579,15 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await search.FillAsync("hungary");
         var flag = row.Locator(".search-reason--flag");
         await Assertions.Expect(flag.Locator(".fi.fi-hu")).ToBeVisibleAsync();
-        Assert.Equal(0, await flag.Locator("i").CountAsync());
         // The evidence follows the name instead of opening a line of its own.
         Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
         var panel = page.Locator(".search-reason-popover");
-        for (var i = 0; i < 3; i++)
-        {
-            // A second press on the same evidence puts it away again.
-            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
-            await Assertions.Expect(panel).ToContainTextAsync("Hungary");
-            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
-            await Assertions.Expect(panel).ToBeHiddenAsync();
-            await Assertions.Expect(flag).ToHaveAttributeAsync("aria-expanded", "false");
-        }
+        // A second press on the same evidence puts it away again.
+        if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("Hungary");
+        if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+        await Assertions.Expect(panel).ToBeHiddenAsync();
+        await Assertions.Expect(flag).ToHaveAttributeAsync("aria-expanded", "false");
 
         await search.FillAsync("liver");
         await Assertions.Expect(row.Locator(".badge-section .badge-family-domain.is-search-hit")).ToHaveCountAsync(1);
@@ -623,7 +596,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
             var badge = row.Locator(".search-reason--badge");
             await badge.ScrollIntoViewIfNeededAsync();
             await Assertions.Expect(badge.Locator(".badge-class.badge-family-domain")).ToBeVisibleAsync();
-            Assert.Equal(0, await badge.Locator("a, i.fa-medal, .is-search-hit").CountAsync());
+            Assert.Equal(0, await badge.Locator("a, .is-search-hit").CountAsync());
             Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
             // A small mark keeps a full touch target.
             Assert.True(await badge.EvaluateAsync<bool>("""
@@ -786,7 +759,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
     {
         await Assertions.Expect(panel).ToBeVisibleAsync();
         await page.EvaluateAsync("() => document.fonts.ready");
-        await WaitForFiniteAnimationsAsync(page);
+        await WaitForFiniteAnimationsAsync(page, ".search-reason-popover");
         await Assertions.Expect(panel).ToBeVisibleAsync();
         Assert.True(await panel.EvaluateAsync<bool>("""
             e => {

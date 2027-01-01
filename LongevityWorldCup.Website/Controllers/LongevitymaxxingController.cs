@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace LongevityWorldCup.Website.Controllers;
 
 [ApiController]
+[ServiceFilter(typeof(ChallengeSubmissionLimits))]
 [Route("api/longevitymaxxing")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService challenge) : ControllerBase

@@ -1,6 +1,13 @@
 using System.Runtime.ExceptionServices;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Controllers;
+using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,6 +15,8 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using System.Security.Claims;
 
 namespace LongevityWorldCup.Tests;
 
@@ -35,6 +44,44 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     }
 
     internal string WorkingDirectory => _dbRoot;
+    // Raw controller fixtures don't perform a browser handshake. Browser and guard
+    // tests use the real production gate, with no configuration switch in the app.
+    internal bool UseFormTickets { get; init; }
+
+    internal HttpClient CreateOperatorClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", OperatorCookie(Services));
+        return client;
+    }
+
+    private static string OperatorCookie(IServiceProvider services)
+    {
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var options = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, InternalToolsController.Role)], scheme);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), scheme);
+        return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
+    }
+
+    // The existing browser fixtures exercise signed-in diagnostics and image previews.
+    // Keep ordinary HTTP clients and the public dashboard fixture anonymous by default.
+    internal sealed class OperatorBrowserSession : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            var cookie = OperatorCookie(app.ApplicationServices);
+            app.Use((context, forward) =>
+            {
+                var path = context.Request.Path;
+                if (path.StartsWithSegments("/internal") || path.StartsWithSegments("/api/custom-event-preview") ||
+                    path.StartsWithSegments("/api/site-statistics/dashboard"))
+                    context.Request.Headers.Append("Cookie", cookie);
+                return forward(context);
+            });
+            next(app);
+        };
+    }
     internal bool HostDisposalTrackingActive => _hostDisposalSignal is not null;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -47,6 +94,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("EnableStartupBadgeRefresh", "false");
         builder.ConfigureTestServices(services =>
         {
+            if (!UseFormTickets)
+                services.AddSingleton(provider => new SubmissionGuard(provider.GetRequiredService<IDataProtectionProvider>(),
+                    provider.GetRequiredService<TimeProvider>()) { RequireTickets = false });
             services.RemoveAll<IHttpClientFactory>();
             services.AddSingleton<DeterministicExternalHttpClientFactory>();
             services.AddSingleton<IHttpClientFactory>(serviceProvider =>

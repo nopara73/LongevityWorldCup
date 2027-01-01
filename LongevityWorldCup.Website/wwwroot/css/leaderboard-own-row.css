@@ -1,0 +1,50 @@
+/* The remembered athlete's own row. Frontend/leaderboard-own-row.ts marks it
+   .lb-own and, while the full board holds it at an edge, data-own-hold
+   (top|bottom) and its --lb-own-top (below the sticky column heads).
+   Their portrait wears the solid ring PLAY's crest holds them in; a waiting
+   application keeps its dashed one. Only --lwc-* colours. Print gets the
+   public board. */
+@media screen {
+    #athleteLeaderboard > table > tbody > tr.lb-own img.portrait {
+        outline: 2px solid var(--lwc-accent);
+        outline-offset: 2px;
+    }
+
+    /* The real row stays at the board's edge while its place is off screen
+       and rejoins its place as it arrives. Sticky keeps its space, so nothing
+       moves when the row is found. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own {
+        position: sticky;
+        top: var(--lb-own-top, calc(var(--board-sticky-top, 52px) + var(--lb-focus-head-height, 52px)));
+        bottom: env(safe-area-inset-bottom, 0px);
+        content-visibility: visible;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold] {
+        z-index: 1;
+        cursor: pointer;
+        background-color: var(--lwc-surface);
+        background-image: none;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.tier-amateur[data-own-hold] {
+        background-image: linear-gradient(var(--tier-amateur-bg), var(--tier-amateur-bg));
+    }
+    /* Keep hit testing on the painted row in Firefox. */
+    @supports (-moz-appearance: none) {
+        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own {
+            position: relative;
+            inset: auto;
+            translate: 0 var(--lb-own-lift, 0px);
+        }
+    }
+    #athleteLeaderboard .lb-own .rank[role="button"]:focus-visible {
+        outline: 3px solid var(--lwc-ring-color, var(--lwc-accent));
+        outline-offset: 3px;
+        border-radius: 4px;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="bottom"] {
+        box-shadow: 0 -1px 0 var(--lwc-border), 0 -10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="top"] {
+        box-shadow: 0 1px 0 var(--lwc-border), 0 10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
+    }
+}

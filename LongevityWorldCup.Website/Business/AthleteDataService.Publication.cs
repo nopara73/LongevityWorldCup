@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
@@ -43,9 +42,13 @@ public partial class AthleteDataService
         }
     }
 
+    private static readonly PublicJsonSnapshot EmptySelection = new(new JsonArray());
+    private readonly Dictionary<(string? Name, string? Portrait), JsonObject?> _selectionRows = [];
+    private readonly Dictionary<JsonObject, PublicJsonSnapshot> _selectionJson = [];
     private PublicJsonSnapshot? _activeJson;
     private PublicJsonSnapshot? _archivedJson;
     private Func<string, string>? _eventFeedNames;
+    private PublicProfileDirectory? _publicProfileDirectory;
     private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
 
     PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc) =>
@@ -107,38 +110,60 @@ public partial class AthleteDataService
     // transmitting the applicant's name. Never publish a partial directory as the roster.
     internal PublicJsonSnapshot GetSelectedAthlete(string? name, string? portrait)
     {
-        JsonArray result = [];
         lock (_athletesJsonLock)
         {
-            var profiles = _athletes.OfType<JsonObject>();
-            var matches = profiles.Where(a => portrait is not null
-                ? a["ProfileImageId"]?.GetValue<string>() == portrait
-                : a["Name"]?.GetValue<string>() == name).Take(2).ToArray();
-            if (matches is [var match] && match["Disqualification"] is null &&
-                (portrait is null || profiles.Count(a => a["Name"]?.GetValue<string>() == match["Name"]?.GetValue<string>()) == 1))
-                result.Add(match.DeepClone());
+            if (_selectionRows.Count == 0) IndexSelections();
+
+            var row = _selectionRows.GetValueOrDefault((name, portrait));
+            if (row is null || row["Disqualification"] is not null) return EmptySelection;
+            if (_selectionJson.TryGetValue(row, out var cached)) return cached;
+
+            // A portrait must also identify one canonical name. Cache the row
+            // only after both checks, never an arbitrary request string.
+            if (portrait is not null && _selectionRows[(row["Name"]?.GetValue<string>(), null)] is null)
+                return EmptySelection;
+
+            return _selectionJson[row] = BrowserSnapshot([row]);
         }
-        return BrowserSnapshot(result);
     }
 
-    internal (AthleteMediaStory[] Stories, IReadOnlySet<string> Active) GetMediaForAnnouncements()
+    private void IndexSelections()
     {
-        Dictionary<string, AthleteStories> stories;
-        IReadOnlySet<string> active;
-        lock (_athletesJsonLock)
+        try
         {
-            stories = _stories;
-            active = ReadSlugs(_athletes);
+            _selectionRows.EnsureCapacity(_athletes.Count * 2);
+            foreach (var row in _athletes.OfType<JsonObject>())
+            {
+                Add((row["Name"]?.GetValue<string>(), null), row);
+                if (row["ProfileImageId"]?.GetValue<string>() is { } portrait)
+                    Add((null, portrait), row);
+            }
+        }
+        catch
+        {
+            // A failed scan can leave one half of a duplicate in the index.
+            _selectionRows.Clear();
+            throw;
         }
 
-        return (MediaStories(stories).ToArray(), active);
+        void Add((string? Name, string? Portrait) key, JsonObject row)
+        {
+            // Disqualified rows count too. A duplicate never identifies an athlete.
+            if (!_selectionRows.TryAdd(key, row)) _selectionRows[key] = null;
+        }
     }
 
-    // Use the same catalog as the profile rings. Panels appear in several collections.
-    private static IEnumerable<AthleteMediaStory> MediaStories(Dictionary<string, AthleteStories> stories) =>
-        stories.Values.SelectMany(collection => collection.Items)
-            .DistinctBy(item => item.GetProperty("id").GetString())
-            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
+    internal (IReadOnlyList<AthleteMediaStory> Stories, IReadOnlyDictionary<string, int?> Placements) GetMediaForAnnouncements()
+    {
+        lock (_athletesJsonLock)
+        {
+            // An active athlete can have no Ultimate placement. A missing key is inactive.
+            var placements = _athletes.OfType<JsonObject>().ToDictionary(
+                athlete => athlete["AthleteSlug"]!.GetValue<string>(),
+                athlete => athlete["CurrentPlacement"]?.GetValue<int>(), StringComparer.OrdinalIgnoreCase);
+            return (_stories.Catalog, placements);
+        }
+    }
 
     internal object? GetPlayComparison(string name)
     {
@@ -147,7 +172,7 @@ public partial class AthleteDataService
         lock (_athletesJsonLock)
         {
             snapshot = PublishedLeaderboardLocked(_clock.GetUtcNow().UtcDateTime.Date);
-            stories = _stories;
+            stories = _stories.ByAthlete;
         }
         var board = snapshot.Value;
         var matches = board.Athletes.Where(a => a.Stats.Name == name).Take(2).ToArray();
@@ -163,7 +188,7 @@ public partial class AthleteDataService
         }
     }
 
-    private static PublicJsonSnapshot BrowserSnapshot(JsonArray profiles) =>
+    private static PublicJsonSnapshot BrowserSnapshot(IEnumerable<JsonNode?> profiles) =>
         PublicJsonSnapshot.FromList(profiles.Select(WithReportDays).ToArray());
 
     // The browser cannot infer the culture of an older report. Send the day
@@ -195,9 +220,12 @@ public partial class AthleteDataService
             }
             finally
             {
+                _selectionRows.Clear();
+                _selectionJson.Clear();
                 _activeJson = null;
                 _archivedJson = null;
                 _eventFeedNames = null;
+                _publicProfileDirectory = null;
                 _leaderboard = null;
             }
         }

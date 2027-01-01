@@ -43,7 +43,39 @@
 	  "GgtUL": 20,
 	  "ShbgNmolL": 67.6,
 	  "VitaminDNmolL": 79.9
-	}
+	},
+    {
+      "Date": "2026-12-05",
+      "AlbGL": 43,
+      "CreatUmolL": 81,
+      "GluMmolL": 5.4,
+      "CrpMgL": 0.63,
+      "LymPc": 32.1,
+      "McvFL": 96,
+      "RdwPc": 12.5,
+      "AlpUL": 101,
+      "Wbc1000cellsuL": 3.9,
+      "NeutrophilPc": 58.4,
+      "MonocytePc": 7.2,
+      "Rbc10e12L": 4.5,
+      "MchPg": 29,
+      "UreaMmolL": 8.39,
+      "CystatinCMgL": 0.86,
+      "Hba1cMmolMol": 42.07665,
+      "CholesterolMmolL": 4.99,
+      "ApoA1GL": 1.94,
+      "GgtUL": 23,
+      "ShbgNmolL": 49.1,
+      "VitaminDNmolL": 71.5
+    },
+    {
+      "Date": "2026-12-26",
+      "GluMmolL": 5.0,
+      "CrpMgL": 0.4,
+      "Hba1cMmolMol": 42.07665,
+      "CholesterolMmolL": 4.4,
+      "AltUL": 30
+    }
   ],
   "Division": "Women's",
   "Flag": "Singapore",

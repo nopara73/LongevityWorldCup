@@ -1,11 +1,14 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LongevityWorldCup.Website.Controllers;
 
 [ApiController]
+[EnableRateLimiting(PublicWorkLimits.Operator)]
 [Route("api/custom-events")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class CustomEventsController(EventDataService events, Config config, ILogger<CustomEventsController> log,

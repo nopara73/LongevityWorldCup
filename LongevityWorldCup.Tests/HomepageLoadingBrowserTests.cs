@@ -18,6 +18,8 @@ public sealed class HomepageLoadingBrowserTests(
         var page = await context.NewPageAsync();
         await page.EmulateMediaAsync(new() { ColorScheme = scheme });
         await ObserveFirstScreenPaintAsync(page);
+        var portrait = page.Locator(".second .podium-portrait");
+        double top;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await page.RouteAsync("**/*.css*", async route =>
         {
@@ -33,12 +35,16 @@ public sealed class HomepageLoadingBrowserTests(
                 """);
             await Assertions.Expect(page.Locator("header .join-game")).ToBeInViewportAsync();
             await Assertions.Expect(page.Locator(".first .podium-portrait")).ToHaveCSSAsync("border-radius", "50%");
+            top = await portrait.EvaluateAsync<double>("image => image.getBoundingClientRect().top");
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         }
         finally { release.TrySetResult(); }
 
         await ExpectHomepageLoadedAsync(page);
         await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(0);
+        // Loading the champion's links and prize must leave the next portrait in place.
+        var settled = await portrait.EvaluateAsync<double>("image => image.getBoundingClientRect().top");
+        Assert.InRange(Math.Abs(settled - top), 0, 8);
     }
 
     [Fact]
@@ -400,6 +406,10 @@ public sealed class HomepageLoadingBrowserTests(
         var releaseModule = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var athletesRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var eventsRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eventRequests = 0;
+        await page.RouteAsync("**/api/events", route => Interlocked.Increment(ref eventRequests) == 1
+            ? route.FulfillAsync(new() { Status = 404, Body = "Unavailable" })
+            : route.ContinueAsync());
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         page.Request += (_, request) =>
@@ -418,22 +428,30 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await Task.WhenAll(athletesRequested.Task, eventsRequested.Task).WaitAsync(TimeSpan.FromSeconds(3));
+            // The failed prefetch finishes while the first readers are still waiting for the module.
+            await page.EvaluateAsync("() => Promise.allSettled([window.__sharedEventsRequest])");
         }
         finally
         {
             releaseModule.TrySetResult();
         }
 
+        var retry = page.Locator(".events-retry-button");
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        Assert.Equal(1, eventRequests);
+        await retry.PressAsync("Enter");
         await ExpectHomepageLoadedAsync(page);
+        Assert.Equal(2, eventRequests);
         Assert.Empty(errors);
     }
 
     [Theory]
     [InlineData("/api/data/athletes", 1440)]
+    [InlineData("/api/data/athletes", 320)]
     [InlineData("/api/events", 390)]
     public async Task StalledResponseBody_IsAbortedAndRetried_ThenOffersWorkingRecovery(string target, int width)
     {
-        await using var context = await NewContextAsync(width);
+        await using var context = await NewContextAsync(width, touch: width == 320);
         await context.AddInitScriptAsync(
             """
             (() => {
@@ -446,6 +464,8 @@ public sealed class HomepageLoadingBrowserTests(
                     if (path.startsWith('/api/')) {
                         window.publicDataAttempts[path] = (window.publicDataAttempts[path] || 0) + 1;
                     }
+                    if (path === '/api/bitcoin/total-received') return Promise.resolve(Response.json({ totalReceivedSatoshis: 100000000 }));
+                    if (path === '/api/bitcoin/btcusd') return Promise.resolve(Response.json({ btcToUsdRate: 50000 }));
                     if (path === TARGET && window.holdPublicData) {
                         // Headers arrive, but the JSON body never finishes. A timeout
                         // around fetch() alone cannot recover from this failure.
@@ -489,14 +509,28 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
             Assert.Equal(0, await page.Locator(".podium-skeleton-item").CountAsync());
+            // The timeout sequence is complete. Let the score tooltip run its timer.
+            await page.Clock.ResumeAsync();
+            // Prize amounts and the ranked ages are independent of the directory.
+            var score = page.Locator(".podium-item.first button.podium-score");
+            await score.ClickAsync();
+            await Assertions.Expect(page.Locator("#lwc-tip:visible")).ToContainTextAsync("Age at blood test");
+            Assert.Matches(@"Tested\s+\d{4}-\d{2}-\d{2}", await page.Locator("#lwc-tip").InnerTextAsync());
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         }
         await CaptureAsync(page, $"failure-{width}");
 
         await page.EvaluateAsync("window.holdPublicData = false");
-        if (target == "/api/data/athletes") await page.Locator(".leaderboard-retry-button").ClickAsync();
-        await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
+        // Either Retry restores both sections after a shared failure.
+        if (target == "/api/data/athletes" && width > 768)
+            await page.Locator(".leaderboard-retry-button").ClickAsync();
+        else
+            await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
         await ExpectHomepageLoadedAsync(page);
+        await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         Assert.Equal(3, await page.EvaluateAsync<int>("path => window.publicDataAttempts[path]", target));
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.publicDataAttempts['/api/bitcoin/btcusd']"));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await CaptureAsync(page, $"recovered-{width}");
     }
@@ -543,11 +577,12 @@ public sealed class HomepageLoadingBrowserTests(
     }
 
     [Theory]
-    [InlineData("/api/bitcoin/total-received")]
-    [InlineData("/api/bitcoin/btcusd")]
-    public async Task Podium_ShowsAthletesBeforePrizeData_ThenUpdatesAmountsWithoutReplacingCards(string slowPath)
+    [InlineData("/api/bitcoin/total-received", 1440, 100)]
+    [InlineData("/api/bitcoin/total-received", 390, 200)]
+    [InlineData("/api/bitcoin/btcusd", 1440, 100)]
+    public async Task Podium_ShowsAthletesBeforePrizeData_ThenUpdatesAmountsWithoutReplacingCards(string slowPath, int width, int textPercent)
     {
-        await using var context = await NewContextAsync(1440);
+        await using var context = await NewContextAsync(width);
         var releasePrize = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var prizeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var totalRequests = 0;
@@ -574,24 +609,31 @@ public sealed class HomepageLoadingBrowserTests(
             });
         });
         var page = await context.NewPageAsync();
+        var firstPrize = page.Locator(".podium-item.first .podium-item-lower");
+        float pendingHeight;
         try
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await prizeRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await ExpectHomepageLoadedAsync(page);
+            if (slowPath == "/api/bitcoin/btcusd")
+                await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
+            if (textPercent != 100) await page.SetRootFontSizeAsync(textPercent);
             await page.Locator(".podium-item.first .athlete-name").FocusAsync();
             await page.EvaluateAsync("window.originalPodiumCard = document.querySelector('.podium-item.first')");
+            pendingHeight = (await firstPrize.BoundingBoxAsync())!.Height;
         }
         finally
         {
             releasePrize.TrySetResult();
         }
 
-        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27000.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
-        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11250.00");
-        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6750.00");
-        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27000.00 (0.54000000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11,250.00");
+        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6,750.00");
+        await Assertions.Expect(firstPrize).ToHaveAccessibleDescriptionAsync("$27,000.00 (0.54000000 BTC)");
+        Assert.InRange(Math.Abs((await firstPrize.BoundingBoxAsync())!.Height - pendingHeight), 0, 1);
         await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("window.originalPodiumCard === document.querySelector('.podium-item.first')"));
         Assert.Equal(1, totalRequests);
@@ -739,6 +781,8 @@ public sealed class HomepageLoadingBrowserTests(
 
     private static async Task ExpectHomepageLoadedAsync(IPage page)
     {
+        // pageReady waits for DOMContentLoaded before starting the standings.
+        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator(".podium-item:not(.podium-skeleton-item)")).ToHaveCountAsync(3);

@@ -48,12 +48,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="MailKit" Version="5.2.1" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <EmbeddedResource Include="../LongevityWorldCup.Documentation/Ruleset.md;../LongevityWorldCup.Documentation/LongevitySportHistory.md;wwwroot/misc-pages/rejuvenation-olympics.html" />
     <PackageReference Include="NBitcoin.Secp256k1" Version="4.0.5" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
-    <PackageReference Include="Quartz" Version="4.10.0" />
+    <PackageReference Include="Quartz" Version="4.10.1" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
     <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.7" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
@@ -78,15 +78,11 @@
   <Target Name="GenerateDocumentationPages" BeforeTargets="BeforeBuild">
     <Exec Command="dotnet build &quot;$(DocumentationPageGeneratorProject)&quot; --configuration &quot;$(Configuration)&quot;" />
     <Exec Command="dotnet &quot;$(DocumentationPageGeneratorDll)&quot; &quot;$(RepositoryRoot)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
-    <ItemGroup>
-      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
-      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    </ItemGroup>
   </Target>
 
   <Target Name="GenerateIndexNowContentManifest" BeforeTargets="BeforeBuild">
     <ItemGroup>
-      <IndexNowDependency Include="Middleware/HtmlInjectionMiddleware.cs;Middleware/RouteCanonicalization.cs;Business/PageStructuredData.cs;Frontend/homepage.js;Frontend/site-header.js;Frontend/site-footer.js" Group="html" />
+      <IndexNowDependency Include="Middleware/HtmlInjectionMiddleware.cs;Tools/HtmlTemplateFields.cs;Middleware/RouteCanonicalization.cs;Business/PageStructuredData.cs;Frontend/homepage.js;Frontend/site-header.js;Frontend/site-footer.js" Group="html" />
       <IndexNowDependency Include="Business/Leaderboard*.cs;Business/PublicLeaderboard*.cs;Business/CompetitionRanking.cs;Controllers/AiController.cs;Tools/PhenoStatsCalculator.cs;Tools/*HtmlRenderer.cs;Frontend/badges.ts;Frontend/flags.ts;Frontend/age-visualization.ts;Frontend/leaderboard-page.js;Frontend/leaderboard-ordering.js;Frontend/guess-my-age.js;Frontend/athlete-highlights.ts" Group="ranking" />
       <IndexNowDependency Include="Tools/EventHelpers.cs;Tools/CustomEventMarkup.cs;Frontend/custom-event-markup.ts;Frontend/events-page.js" Group="events" />
       <IndexNowDependency Include="Business/HighlightArticle.cs;Business/HighlightOgImageService.cs;Tools/CustomEventMarkup.cs;Tools/HighlightArticleHtml.cs;wwwroot/css/highlight-article.css" Group="article" />
@@ -101,7 +97,13 @@
     <WriteLinesToFile File="$(IntermediateOutputPath)indexnow-content.txt"
                       Lines="@(IndexNowHashedDependency->'%(Group)|%(Filename)%(Extension)|%(FileHash)')"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- Partial builds and publishes can collect files without running BeforeBuild. -->
+  <Target Name="CollectGeneratedContent" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
+      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
+      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
       <Content Include="$(IntermediateOutputPath)indexnow-content.txt" Link="indexnow-content.txt"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>

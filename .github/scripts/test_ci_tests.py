@@ -41,6 +41,16 @@ class TestCiIntegrity(unittest.TestCase):
             self.assertCountEqual(["browser A", "browser B"],
                                   [collections[name.rsplit(".", 1)[0]] for name in shard["methods"]])
 
+    def test_timings_change_the_split_without_adding_shards(self):
+        collections = {"Suite.Board": "Browser workload A"}
+        names = ["Suite.Board.Long"] + [f"Suite.Board.Test{i}" for i in range(16)]
+        # A measured eight-second method fills one runner while the others split the new tests.
+        for history, sizes in [({}, [5, 6, 6]), ({"Suite.Board.Long": dict(seconds=8)}, [1, 8, 8])]:
+            shards = plan_tests(names, history, 3, "revision", collections)["shards"]
+            self.assertEqual([0, 1, 2], [s["index"] for s in shards])
+            self.assertCountEqual(sizes, [len(s["methods"]) for s in shards])
+            self.assertCountEqual(names, [name for s in shards for name in s["methods"]])
+
     def test_missing_shard_fails(self):
         del self.reports[0]
         with self.assertRaisesRegex(ValueError, "shard reports"):

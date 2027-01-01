@@ -1,3 +1,5 @@
+import { phenoMarkers, bortzMarkers, extraMarkers } from './biomarker-labels.js';
+
 type BioageRankClock = 'bortz' | 'pheno';
 
 interface BioageRankPreviewOptions {
@@ -49,34 +51,6 @@ declare global {
         Biomarkers: unknown[];
     }
 
-    // Same canonical units as readMeasuredPanel and the public dated panels.
-    const phenoMarkers = {
-        AlbGL: ['Albumin', 'g/L'],
-        CreatUmolL: ['Creatinine', 'µmol/L'],
-        GluMmolL: ['Glucose', 'mmol/L'],
-        CrpMgL: ['CRP', 'mg/L'],
-        Wbc1000cellsuL: ['White blood cells', '10⁹/L'],
-        LymPc: ['Lymphocytes', '%'],
-        McvFL: ['MCV', 'fL'],
-        RdwPc: ['RDW', '%'],
-        AlpUL: ['ALP', 'U/L']
-    } as const;
-    const extraMarkers = {
-        UreaMmolL: ['Urea', 'mmol/L'],
-        CholesterolMmolL: ['Total cholesterol', 'mmol/L'],
-        CystatinCMgL: ['Cystatin C', 'mg/L'],
-        Hba1cMmolMol: ['HbA1c', 'mmol/mol'],
-        GgtUL: ['GGT', 'U/L'],
-        Rbc10e12L: ['Red blood cells', '10¹²/L'],
-        MonocytePc: ['Monocytes', '%'],
-        NeutrophilPc: ['Neutrophils', '%'],
-        AltUL: ['ALT', 'U/L'],
-        ShbgNmolL: ['SHBG', 'nmol/L'],
-        VitaminDNmolL: ['Vitamin D', 'nmol/L'],
-        MchPg: ['MCH', 'pg'],
-        ApoA1GL: ['ApoA1', 'g/L']
-    } as const;
-    const bortzMarkers = { ...phenoMarkers, ...extraMarkers };
     type Marker = keyof typeof bortzMarkers;
     type PhenoBiomarkerSet = { Date: string } & Record<keyof typeof phenoMarkers, number>;
     type BortzBiomarkerSet = { Date: string } & Record<Marker, number>;
@@ -153,6 +127,7 @@ declare global {
     var athletePlaceholderImage = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content
         || '/assets/content-images/play-athlete-placeholder.webp';
     var targetRenderTokens = new Map<string, number>();
+    const shownPreviews = new WeakMap<HTMLElement, string>();
 
     function advanceTargetRenderToken(targetId: string): number {
         var nextToken = (targetRenderTokens.get(targetId) || 0) + 1;
@@ -478,18 +453,6 @@ declare global {
             .replace(/'/g, '&#39;');
     }
 
-    function ordinal(value: number): string {
-        var n = Math.abs(Math.round(value));
-        var mod100 = n % 100;
-        if (mod100 >= 11 && mod100 <= 13) return n + 'th';
-        switch (n % 10) {
-            case 1: return n + 'st';
-            case 2: return n + 'nd';
-            case 3: return n + 'rd';
-            default: return n + 'th';
-        }
-    }
-
     function initialsFromName(name: string): string {
         return String(name || '')
             .trim()
@@ -536,7 +499,7 @@ declare global {
                 var profileSlug = String(row.slug).trim().replace(/_/g, '-');
                 nameHtml = '<a href="/athlete/' + encodeURIComponent(profileSlug) + '">' + nameHtml + '</a>';
             }
-            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '" style="--rank-row-offset:' + (i - youIndex) + '">' +
+            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '">' +
                 '<span class="bioage-rank-row-place">#' + (i + 1) + '</span>' +
                 buildAvatar(row) +
                 '<span class="bioage-rank-row-name">' + nameHtml + '</span>' +
@@ -555,7 +518,7 @@ declare global {
                 avatar.classList.add('bioage-rank-row-avatar-fallback');
                 avatar.textContent = initialsFromName(name);
             };
-            image.addEventListener('error', showInitials, { once: true });
+            image.onerror = showInitials;
             if (image.complete && image.naturalWidth === 0) showInitials();
         });
     }
@@ -721,24 +684,12 @@ declare global {
         var bars = bins.map(function (count, index) {
             var height = count ? Math.max(8, Math.round(count / tallest * 100)) : 0;
             var state = index < youBin ? 'ahead' : index === youBin ? 'you' : 'behind';
-            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%;--bin-i:' + index + '"></span>';
+            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%"></span>';
         }).join('');
         return '<div class="bioage-rank-field" aria-hidden="true" style="--rank-you-x:' + youX.toFixed(2) + '%;--rank-bins:' + binCount + '">' +
             '<div class="bioage-rank-bins">' + bars + '</div>' +
             '<span class="bioage-rank-marker"><span class="bioage-rank-marker-dot"></span></span>' +
             '</div>';
-    }
-
-    // The actual rank and marker position are available immediately. Only the
-    // decorative field and nearby rows animate into place.
-    function playRankReveal(target: HTMLElement, renderToken: number): void {
-        target.classList.remove('bioage-rank-revealing');
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        void target.offsetWidth;
-        target.classList.add('bioage-rank-revealing');
-        window.setTimeout(function () {
-            if (isCurrentTargetRenderToken(target.id, renderToken)) target.classList.remove('bioage-rank-revealing');
-        }, 1600);
     }
 
     function trackRankPreview(eventName: string, clock: BioageRankClock, outcome: string): void {
@@ -776,10 +727,42 @@ declare global {
     }
 
     function clearTargetAccessibilityState(target: HTMLElement): void {
+        shownPreviews.delete(target);
         target.removeAttribute('role');
         target.removeAttribute('aria-atomic');
         target.removeAttribute('aria-busy');
         target.setAttribute('aria-live', 'polite');
+    }
+
+    // The native click must finish on the original link, even if this athlete
+    // leaves the preview. A cold dialog load replays that click on the same link.
+    async function waitForActivation(target: HTMLElement): Promise<void> {
+        await window.LwcTouch?.waitForPress?.();
+        const loading = target.querySelector('a[aria-busy="true"]');
+        if (!loading) return;
+        await new Promise<void>(resolve => {
+            const ready = new MutationObserver(() => {
+                ready.disconnect();
+                resolve();
+            });
+            ready.observe(loading, { attributes: true, attributeFilter: ['aria-busy'] });
+        });
+        await window.LwcTouch?.waitForPress?.();
+    }
+
+    // Keep unchanged sections and controls in place. A changed athlete gets
+    // a new link, never a different destination on an existing focus target.
+    function updateParts(current: Element, next: ParentNode): void {
+        const parts = Array.from(next.children);
+        const previous = Array.from(current.children);
+        parts.forEach((part, index) => {
+            const old = previous[index];
+            if (!old) current.append(part);
+            else if (old.className === part.className && old.matches('.bioage-rank-neighbors, .bloodwork-match')) {
+                updateParts(old, part);
+            } else if (!old.isEqualNode(part)) old.replaceWith(part);
+        });
+        for (const extra of previous.slice(parts.length)) extra.remove();
     }
 
     function render(
@@ -790,7 +773,6 @@ declare global {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
         var renderToken = advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
 
         var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
         var ageReduction = Number(options.ageReduction);
@@ -801,18 +783,29 @@ declare global {
             return Promise.resolve();
         }
 
+        const key = JSON.stringify([clock, ageReduction, options.dateOfBirth.getTime(), options.measurements,
+            !!options.reportedCrp, options.updating?.AthleteSlug, options.updating?.Name, invitedFlag()]);
+        const shown = shownPreviews.get(target);
+        if (!refresh && shown === key && !target.hidden) {
+            // Returning to the displayed result also supersedes an in-flight edit.
+            if (target.getAttribute('aria-busy') === 'true') target.setAttribute('aria-busy', 'false');
+            return Promise.resolve();
+        }
         target.hidden = false;
         target.setAttribute('aria-live', 'polite');
         target.setAttribute('role', 'status');
         target.setAttribute('aria-atomic', 'true');
         target.setAttribute('aria-busy', 'true');
-        const loading = document.createElement('div');
-        loading.className = 'bioage-rank-loading';
-        loading.textContent = 'Calculating rank...';
-        target.replaceChildren(loading);
+        if (!shown) {
+            const loading = document.createElement('div');
+            loading.className = 'bioage-rank-loading';
+            loading.textContent = 'Calculating rank...';
+            target.replaceChildren(loading);
+        }
         trackRankPreview('rank_preview_requested', clock, 'requested');
 
         return getSharedAthletes(refresh)
+            .finally(() => shown ? waitForActivation(target) : undefined)
             .then(function (athletes: unknown[]) {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
@@ -843,17 +836,28 @@ declare global {
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
                 const team = flagImpact(projectFlag(published, you, clock, invitedFlag()));
-                target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
+                const html = (team ? '<div class="flag-impact">' + team + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
                     + bloodworkHtml(published, clock, options);
+                if (shown) {
+                    const next = document.createElement('template');
+                    next.innerHTML = html;
+                    if (target.querySelector('.bloodwork-match details[open]')) {
+                        next.content.querySelector('details')?.setAttribute('open', '');
+                    }
+                    updateParts(target, next.content);
+                } else {
+                    target.innerHTML = html;
+                }
+                shownPreviews.set(target, key);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
-                playRankReveal(target, renderToken);
             })
             .catch(function () {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
                 target.hidden = false;
+                shownPreviews.delete(target);
                 target.removeAttribute('aria-live');
                 target.removeAttribute('role');
                 target.removeAttribute('aria-atomic');
@@ -867,7 +871,6 @@ declare global {
         var target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement)) return;
         advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
         target.hidden = true;
         target.innerHTML = '';
         clearTargetAccessibilityState(target);

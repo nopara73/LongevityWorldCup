@@ -347,6 +347,10 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await using var context = await CreateContextAsync(width, dark, height);
         var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding: true, fullTracker: true);
         await ClearSampleAsync(page);
+        // Leaving the step closes the sample's seat.
+        await page.Locator("#backButton").ClickAsync();
+        await page.Locator("#nextButton").ClickAsync();
+        await page.GetByRole(AriaRole.Heading, new() { Name = "Don't trust, verify", Exact = true }).WaitForAsync();
         var scenario = $"{width}x{height}";
 
         var alone = await MeasureProofSheetAsync(page);
@@ -373,9 +377,10 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
 
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
+        // The seats keep the way back, so the sheet holds together at zero pages.
         var emptied = await MeasureProofSheetAsync(page);
-        Assert.False(emptied.PagesShown);
-        Assert.True(emptied.TrackerTopRadius >= 8, $"{scenario}: removing every page should give the tracker its rounded top back.");
+        Assert.True(emptied.PagesShown);
+        Assert.True(Math.Abs(emptied.Seam) <= 0.5, $"{scenario}: the tracker should still continue the seats, not sit {emptied.Seam}px below them.");
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -462,7 +467,7 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await page.Keyboard.PressAsync("Enter");
         var remove = page.Locator(".proof-page-remove");
         await Assertions.Expect(remove).ToHaveCountAsync(5);
-        await ExpectVisibleFocusAsync(remove.Last);
+        await ExpectVisibleFocusAsync(page.Locator(".proof-page-restore"));
 
         static async Task ExpectVisibleFocusAsync(ILocator control)
         {

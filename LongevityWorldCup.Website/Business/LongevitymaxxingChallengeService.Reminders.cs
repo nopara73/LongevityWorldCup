@@ -289,7 +289,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     public void MarkDailyReminderSent(LongevitymaxxingReminderCandidate reminder, DateTimeOffset? nowUtc = null)
     {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
+        var timestamp = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow).ToString("o");
         _db.Run(sqlite =>
         {
             using var transaction = sqlite.BeginTransaction();
@@ -304,11 +304,12 @@ public sealed partial class LongevitymaxxingChallengeService
                     """;
                 Add(insert, "@participantId", reminder.ParticipantId);
                 Add(insert, "@day", reminder.ChallengeDay);
-                Add(insert, "@sent", now.ToString("o"));
+                Add(insert, "@sent", timestamp);
                 insert.ExecuteNonQuery();
             }
 
-            foreach (var notificationId in reminder.DiscussionDigest.NotificationIds.Distinct(StringComparer.Ordinal))
+            var ids = reminder.DiscussionDigest.NotificationIds;
+            if (ids.Count > 0)
             {
                 using var update = sqlite.CreateCommand();
                 update.Transaction = transaction;
@@ -326,10 +327,14 @@ public sealed partial class LongevitymaxxingChallengeService
                       AND RecipientParticipantId = @participantId
                       AND NotifiedAtUtc IS NULL;
                     """;
-                Add(update, "@notified", now.ToString("o"));
-                Add(update, "@notificationId", notificationId);
+                Add(update, "@notified", timestamp);
                 Add(update, "@participantId", reminder.ParticipantId);
-                update.ExecuteNonQuery();
+                var id = update.Parameters.Add("@notificationId", SqliteType.Text);
+                foreach (var notificationId in ids.Distinct(StringComparer.Ordinal))
+                {
+                    id.Value = notificationId;
+                    update.ExecuteNonQuery();
+                }
             }
 
             transaction.Commit();

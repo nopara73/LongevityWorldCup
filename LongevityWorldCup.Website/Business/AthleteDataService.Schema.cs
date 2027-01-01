@@ -16,6 +16,15 @@ public partial class AthleteDataService
                 Key TEXT PRIMARY KEY,
                 AgeGuesses TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS CrowdAgeBallots (Ballot TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS CrowdAgeIgnoredSources (
+                Source TEXT PRIMARY KEY, Reason TEXT NOT NULL, SinceUtc INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS CrowdAgeRecentVotes (
+                VoteId TEXT PRIMARY KEY, Source TEXT NOT NULL, AtUtc INTEGER NOT NULL,
+                Slug TEXT NOT NULL, ImageId TEXT NOT NULL, Guess INTEGER, Receipt TEXT
+            );
+            CREATE INDEX IF NOT EXISTS IX_CrowdAgeRecentVotes_AtUtc ON CrowdAgeRecentVotes(AtUtc);
             CREATE TABLE IF NOT EXISTS BadgeAwards (
                 BadgeLabel TEXT NOT NULL,
                 LeagueCategory TEXT NOT NULL,

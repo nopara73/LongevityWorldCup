@@ -10,26 +10,21 @@ public sealed class PodiumEnlargedTextBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    // Keep both sides of the wrapping transitions. PodiumQuery also exercises
-    // the container threshold at every text scale on a single loaded page.
-    [Theory]
-    [InlineData(320, 640, 100, false)]
-    [InlineData(320, 640, 125, true)]
-    [InlineData(390, 844, 125, false)]
-    [InlineData(390, 844, 150, true)]
-    [InlineData(320, 640, 200, true)]
-    [InlineData(576, 844, 200, true)]
-    [InlineData(577, 844, 200, false)]
-    [InlineData(768, 1024, 100, false)]
-    [InlineData(844, 390, 100, false)]
-    [InlineData(844, 844, 175, true)]
-    [InlineData(1024, 900, 200, true)]
-    [InlineData(1440, 900, 200, false)]
-    public async Task Podium_StacksFullWidthCardsWithWholeWordsAtEnlargedText(int width, int height, int textPercent, bool stacked)
+    [Fact]
+    public async Task Podium_StacksFullWidthCardsWithWholeWordsAtEnlargedText()
     {
+        // Keep both sides of the wrapping transitions, including the one-pixel boundary.
+        (int Width, int Height, int TextPercent, bool Stacked)[] scenarios =
+        [
+            (320, 640, 100, false), (320, 640, 125, true), (320, 640, 200, true),
+            (390, 844, 125, false), (390, 844, 150, true),
+            (576, 844, 200, true), (577, 844, 200, false),
+            (768, 1024, 100, false), (844, 390, 100, false), (844, 844, 175, true),
+            (1024, 900, 200, true), (1440, 900, 200, false)
+        ];
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height },
+            ViewportSize = new() { Width = scenarios[0].Width, Height = scenarios[0].Height },
             ReducedMotion = ReducedMotion.Reduce,
             IsMobile = true,
             HasTouch = true
@@ -38,12 +33,18 @@ public sealed class PodiumEnlargedTextBrowserTests(
         await NavigateAndSettleAsync(page, "/");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".podium-item.third .athlete-name").WaitForAsync();
+        await Assert.AllAsync(scenarios, async scenario =>
+        {
+            await page.EvaluateAsync("document.documentElement.style.removeProperty('font-size')");
+            await page.SetViewportSizeAndWaitForLayoutAsync(scenario.Width, scenario.Height);
+            await AssertPodiumLayoutAsync(page, scenario.Width, scenario.Height, scenario.TextPercent, scenario.Stacked);
+        });
+    }
+
+    private static async Task AssertPodiumLayoutAsync(IPage page, int width, int height, int textPercent, bool stacked)
+    {
         var originalSizes = await MeasureFontSizesAsync(page);
-        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
-        await page.WaitForFunctionAsync(
-            "percent => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 16 * percent / 100 - 0.5",
-            textPercent);
-        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.SetRootFontSizeAsync(textPercent);
         await WaitForFiniteAnimationsAsync(page);
         var enlargedSizes = await MeasureFontSizesAsync(page);
         for (var i = 0; i < originalSizes.Length; i++)
@@ -127,19 +128,19 @@ public sealed class PodiumEnlargedTextBrowserTests(
                     window.podiumBeforePrize = [...document.querySelectorAll('.podium-item')];
                 }
                 """);
-            var links = page.Locator(".podium-item a[href]");
-            await links.First.FocusAsync();
-            for (var i = 0; i < await links.CountAsync(); i++)
+            var actions = page.Locator(".podium-item :is(a[href], button.podium-score)");
+            await actions.First.FocusAsync();
+            for (var i = 0; i < await actions.CountAsync(); i++)
             {
-                await Assertions.Expect(links.Nth(i)).ToBeFocusedAsync();
-                await Assertions.Expect(links.Nth(i)).ToBeInViewportAsync();
-                Assert.True(await links.Nth(i).EvaluateAsync<bool>("link => getComputedStyle(link).outlineStyle !== 'none'"));
+                await Assertions.Expect(actions.Nth(i)).ToBeFocusedAsync();
+                await Assertions.Expect(actions.Nth(i)).ToBeInViewportAsync();
+                Assert.True(await actions.Nth(i).EvaluateAsync<bool>("el => getComputedStyle(el).outlineStyle !== 'none'"));
                 if (i == 0)
                 {
                     releasePrize.TrySetResult();
                     await Assertions.Expect(page.Locator(".podium-item-lower[aria-busy=true]")).ToHaveCountAsync(0);
                     Assert.True(await page.EvaluateAsync<bool>("() => window.podiumBeforePrize.every((card, i) => card === document.querySelectorAll('.podium-item')[i])"));
-                    await Assertions.Expect(links.Nth(i)).ToBeFocusedAsync();
+                    await Assertions.Expect(actions.Nth(i)).ToBeFocusedAsync();
                 }
                 await page.Keyboard.PressAsync("Tab");
             }

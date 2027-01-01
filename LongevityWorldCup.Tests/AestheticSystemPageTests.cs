@@ -81,11 +81,6 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
         Assert.True(depthIndex > stylesheetIndex && depthScriptIndex > depthIndex && depthScriptIndex < closingHeadIndex);
         Assert.Equal(1, html.Split("<link rel=\"stylesheet\" href=\"/css/depth-system.css?v=", StringSplitOptions.None).Length - 1);
         Assert.Equal(1, html.Split("/js/depth-system.js?v=", StringSplitOptions.None).Length - 1);
-        var scrollIndex = html.IndexOf("/css/scroll-choreography.css?v=", StringComparison.Ordinal);
-        var scrollScriptIndex = html.IndexOf("/js/scroll-choreography.js?v=", StringComparison.Ordinal);
-        Assert.True(scrollIndex > depthScriptIndex && scrollScriptIndex > scrollIndex && scrollScriptIndex < closingHeadIndex);
-        Assert.Equal(1, html.Split("/css/scroll-choreography.css?v=", StringSplitOptions.None).Length - 1);
-        Assert.Equal(1, html.Split("/js/scroll-choreography.js?v=", StringSplitOptions.None).Length - 1);
         var disclosureIndex = html.IndexOf("/css/disclosure.css?v=", StringComparison.Ordinal);
         var viewerIndex = html.IndexOf("/css/image-viewer.css?v=", StringComparison.Ordinal);
         var viewerScriptIndex = html.IndexOf("/js/image-viewer.js?v=", StringComparison.Ordinal);
@@ -107,11 +102,11 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
         else
         {
             Assert.True(viewerIndex > depthScriptIndex && viewerScriptIndex > viewerIndex && viewerScriptIndex < disclosureIndex);
-            Assert.True(disclosureIndex > scrollScriptIndex && disclosureScriptIndex > disclosureIndex && disclosureScriptIndex < closingHeadIndex);
+            Assert.True(disclosureScriptIndex > disclosureIndex && disclosureScriptIndex < closingHeadIndex);
             Assert.Equal(1, html.Split("/css/disclosure.css?v=", StringSplitOptions.None).Length - 1);
             Assert.Equal(1, html.Split("/js/disclosure.js?v=", StringSplitOptions.None).Length - 1);
         }
-        var stylesheetTagEnd = html.IndexOf('>', path == "/play" ? scrollIndex : disclosureIndex);
+        var stylesheetTagEnd = html.IndexOf('>', path == "/play" ? depthIndex : disclosureIndex);
         Assert.True(stylesheetTagEnd > stylesheetIndex);
         var trailingHead = html[(stylesheetTagEnd + 1)..closingHeadIndex];
         Assert.DoesNotContain("<style", trailingHead, StringComparison.OrdinalIgnoreCase);
@@ -199,7 +194,7 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
     public async Task StandaloneInternalTools_KeepTheirIndependentVisualSystem()
     {
         var factory = sharedFactory;
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
 
         var html = await client.GetStringAsync("/internal/custom-event-designer.html");
 

@@ -29,6 +29,7 @@
     }
 
     interface ClockPayload {
+        readonly historyIndex?: number | undefined;
         readonly data: RadarData;
         readonly bio: number;
         readonly chrono: number;
@@ -54,6 +55,7 @@
         readonly xCenter: number;
         readonly yCenter: number;
         readonly drawingArea?: number;
+        getPointLabelPosition(index: number): RadarLabelBox;
         getPointPositionForValue(index: number, value: number): RadarPoint;
     }
 
@@ -64,6 +66,7 @@
 
     interface RadarPluginChart {
         readonly ctx: CanvasRenderingContext2D;
+        readonly width?: number;
         readonly data: RadarChartInstance['data'];
         getActiveElements(): Array<{ index: number }>;
         readonly scales?: { readonly r?: RadarScale };
@@ -147,6 +150,27 @@
         return Number(val).toFixed(2).replace(/\.?0+$/, '');
     }
 
+    // Markers a reader may read in their lab's US units (result-units.ts).
+    var PHENO_BIOMARKER_FIELDS: Readonly<Record<number, string>> = { 1: 'AlbGL', 2: 'CreatUmolL', 3: 'GluMmolL' };
+    var BORTZ_BIOMARKER_FIELDS: Readonly<Record<number, string>> = {
+        1: 'AlbGL', 3: 'UreaMmolL', 4: 'CholesterolMmolL', 5: 'CreatUmolL', 6: 'CystatinCMgL', 7: 'Hba1cMmolMol',
+        18: 'VitaminDNmolL', 19: 'GluMmolL', 21: 'ApoA1GL'
+    };
+    function tooltipReading(field: string | undefined, value: number | undefined, unit: string): string {
+        var text = formatTooltipValue(value);
+        var units = window.LwcResultUnits;
+        if (!units || value === undefined || !Number.isFinite(value)) return text + (unit ? ' ' + unit : '');
+        var shown = units.unit(field, unit);
+        return units.reading(field, value, text) + (shown ? ' ' + shown : '');
+    }
+    // A domain's readings are written when they are read, in the units chosen then.
+    function liveRadarData(labels: string[], values: number[], lines: Array<Array<() => string>>): RadarData {
+        return Object.defineProperty({ labels: labels, values: values }, 'tooltipContributors', {
+            enumerable: true,
+            get: function (): string[][] { return lines.map(function (domain) { return domain.map(function (line) { return line(); }); }); }
+        }) as RadarData;
+    }
+
     /** Capitalize biomarker id for tooltip (e.g. "glucose" -> "Glucose", "vitamin_d" -> "Vitamin D"). */
     function formatBortzLabel(id: string): string {
         if (!id) return '—';
@@ -197,7 +221,7 @@
     ): RadarData | null {
         var labels: string[] = [];
         var values: number[] = [];
-        var tooltipContributors: string[][] = [];
+        var tooltipContributors: Array<Array<() => string>> = [];
         var athletesWithPheno = getClosestAthletesByAge(
             currentChronoAge,
             (athleteResults || []).filter(function (a) { return a.bestBiomarkerValues && a.bestBiomarkerValues.length; }),
@@ -225,7 +249,7 @@
             var pct = scoreToPercentile(myScore, allScores);
             values.push(pct ?? Number.NaN);
             var indices = PHENO_DOMAIN_BIOMARKER_INDICES[dom.key];
-            var parts: string[] = [];
+            var parts: Array<() => string> = [];
             if (indices) {
                 for (var i = 0; i < indices.length; i++) {
                     var idx = indices[i];
@@ -233,14 +257,15 @@
                     var disp = PHENO_BIOMARKER_DISPLAY[idx];
                     var v = mv[idx];
                     if (disp) {
-                        var displayVal = disp.fromStored && v !== undefined ? disp.fromStored(v) : v;
-                        parts.push(disp.short + ': ' + formatTooltipValue(displayVal) + ' ' + disp.unit);
+                        const short = disp.short, unit = disp.unit, field = PHENO_BIOMARKER_FIELDS[idx];
+                        const displayVal = disp.fromStored && v !== undefined ? disp.fromStored(v) : v;
+                        parts.push(function () { return short + ': ' + tooltipReading(field, displayVal, unit); });
                     }
                 }
             }
             tooltipContributors.push(parts);
         }
-        return { labels: labels, values: values, tooltipContributors: tooltipContributors };
+        return liveRadarData(labels, values, tooltipContributors);
     }
 
     function getBortzRadarData(
@@ -250,7 +275,7 @@
     ): RadarData | null {
         var labels = BORTZ_DOMAIN_LABELS.slice();
         var values: number[] = [];
-        var tooltipContributors: string[][] = [];
+        var tooltipContributors: Array<Array<() => string>> = [];
         var athletesWithBortz = getClosestAthletesByAge(
             currentChronoAge,
             (athleteResults || []).filter(function (a) { return a.bestBortzValues && a.bestBortzValues.length; }),
@@ -270,7 +295,7 @@
             });
             var pct = scoreToPercentile(myScore, allScores);
             values.push(pct ?? Number.NaN);
-            var parts: string[] = [];
+            var parts: Array<() => string> = [];
             if (indices && features) {
                 for (var j = 0; j < indices.length; j++) {
                     var idx = indices[j];
@@ -279,16 +304,35 @@
                     var f = features[idx];
                     var v = bv[idx];
                     var shortName = f && f.id ? (f.id === 'alp' ? 'ALP' : f.id === 'crp' ? 'CRP' : f.id === 'hba1c' ? 'HbA1c' : f.id === 'ggt' ? 'GGT' : f.id === 'rbc' ? 'RBC' : f.id === 'mcv' ? 'MCV' : f.id === 'mch' ? 'MCH' : f.id === 'rdw' ? 'RDW' : f.id === 'alt' ? 'ALT' : f.id === 'apoa1' ? 'ApoA1' : f.id === 'monocyte_percentage' ? 'Monocytes' : f.id === 'neutrophil_percentage' ? 'Neutrophils' : f.id === 'lymphocyte_percentage' ? 'Lymphocytes' : f.id === 'cystatin_c' ? 'Cystatin C' : f.id === 'vitamin_d' ? 'Vitamin D' : f.id === 'shbg' ? 'SHBG' : formatBortzLabel(f.id)) : '—';
-                    var unit = BORTZ_BIOMARKER_UNITS[idx] || '';
-                    parts.push(shortName + ': ' + formatTooltipValue(v) + (unit ? ' ' + unit : ''));
+                    const name = shortName, unit = BORTZ_BIOMARKER_UNITS[idx] || '', field = BORTZ_BIOMARKER_FIELDS[idx], value = v;
+                    parts.push(function () { return name + ': ' + tooltipReading(field, value, unit); });
                 }
             }
             tooltipContributors.push(parts);
         }
-        return { labels: labels, values: values, tooltipContributors: tooltipContributors };
+        return liveRadarData(labels, values, tooltipContributors);
     }
 
     var radarChartInstance: RadarChartInstance | null = null;
+    // The drawn reading, so its tooltip and description follow the reader's
+    // lab units when they switch them (result-units.ts).
+    var radarUnitSource: RadarData | null = null;
+    document.addEventListener('lwc:result-units', function () {
+        const chart = radarChartInstance;
+        const data = radarUnitSource;
+        if (!chart || !data) return;
+        const contributors = data.tooltipContributors;
+        chart._radarTooltipContributors = contributors;
+        var canvas = document.querySelector('#ageVisualization canvas[aria-description]');
+        if (canvas) canvas.setAttribute('aria-description', contributors.flatMap(function (lines, i) {
+            return lines.length ? [data.labels[i] + '. ' + lines.join('. ')] : [];
+        }).join('. '));
+        var active = chart.getActiveElements()[0];
+        if (!active) return;
+        chart.setActiveElements([]);
+        chart.tooltip.setActiveElements([], { x: 0, y: 0 });
+        setRadarFocus(chart, active.index);
+    });
     var radarInput: AbortController | null = null;
     var radarResizeObserver: ResizeObserver | null = null;
     var clockTabResizeObserver: ResizeObserver | null = null;
@@ -338,6 +382,9 @@
     }
 
     function destroyRadarChart() {
+        delete window.selectAgeRadarReading;
+        resultTimeline?.dispose();
+        resultTimeline = undefined;
         radarInput?.abort();
         radarInput = null;
         cancelRadarDrawIn();
@@ -351,10 +398,11 @@
         if (radarChartInstance) {
             radarChartInstance.destroy();
             radarChartInstance = null;
+            radarUnitSource = null;
         }
     }
 
-    function updateCenterAndFallback(bioAge: number, chronoAge: number, useBortz: boolean): void {
+    function updateCenterAndFallback(bioAge: number, chronoAge: number): void {
         var diff = bioAge - chronoAge;
         // True minus signs, matching every other figure on the site.
         var diffText = (diff > 0 ? '+' : diff < 0 ? '−' : '') + Math.abs(diff).toFixed(1) + ' years';
@@ -574,27 +622,79 @@
         chart.render();
     }
 
+    // A domain's point and its label both read it. Where the results sheet below
+    // holds that domain's results, a press goes to them: a mouse press at once,
+    // a tap on the label of the domain being read (the first tap only reads).
+    function domainAt(chart: RadarChartInstance, x: number, y: number): { index: number; label: boolean } {
+        var hit = -1;
+        var distance = Infinity;
+        var points = chart.getDatasetMeta(0).data;
+        points.forEach(function (point, index) {
+            if (point.skip || !point.inRange(x, y)) return;
+            var d = (point.x - x) ** 2 + (point.y - y) ** 2;
+            if (d < distance) { hit = index; distance = d; }
+        });
+        function onLabel(index: number, padX: number, padY: number): boolean {
+            var box = chart.scales.r?.getPointLabelPosition(index);
+            return !!box && x >= box.left - padX && x <= box.right + padX
+                && y >= box.top - padY && y <= box.bottom + padY;
+        }
+        // At the rim the point's touch radius can cover its own label.
+        // Keep the text tappable, but leave the gap around the dot for reading.
+        if (hit >= 0) return { index: hit, label: onLabel(hit, 0, 0) };
+        for (var i = 0; i < points.length; i++) {
+            if (!points[i]?.skip && onLabel(i, 6, 4)) return { index: i, label: true };
+        }
+        return { index: -1, label: false };
+    }
+
+    function radarDomainReachable(chart: RadarChartInstance, index: number): boolean {
+        var label = chart.data.labels?.[index];
+        return index >= 0 && !!label && !!window.athleteResultDomains?.has(label);
+    }
+
     function bindRadarFocus(chart: RadarChartInstance, canvas: HTMLCanvasElement): void {
         radarInput = new AbortController();
         var options = { signal: radarInput.signal };
         canvas.tabIndex = 0;
+        var readAtPress = -1;
+        var touchPress = false;
         // The borderless canvas is sized to Chart.js CSS pixels. Pointer offsets
         // keep hit testing local even when the dialog scrolls or the browser zooms.
         function pointAt(event: PointerEvent): void {
-            var hit = -1;
-            var distance = Infinity;
-            var x = event.offsetX;
-            var y = event.offsetY;
-            chart.getDatasetMeta(0).data.forEach(function (point, index) {
-                if (point.skip || !point.inRange(x, y)) return;
-                var d = (point.x - x) ** 2 + (point.y - y) ** 2;
-                if (d < distance) { hit = index; distance = d; }
-            });
-            setRadarFocus(chart, hit);
+            setRadarFocus(chart, domainAt(chart, event.offsetX, event.offsetY).index);
         }
-        canvas.addEventListener('pointermove', event => { if (event.pointerType !== 'touch') pointAt(event); }, options);
+        function go(index: number, keyboard: boolean): void {
+            var label = chart.data.labels?.[index];
+            if (label) window.athleteResultDomains?.show(label, { keyboard: keyboard });
+        }
+        var cursorFor = -1;
+        canvas.addEventListener('pointermove', event => {
+            if (event.pointerType === 'touch') return;
+            pointAt(event);
+            var active = chart.getActiveElements()[0]?.index ?? -1;
+            if (active === cursorFor) return;
+            cursorFor = active;
+            canvas.style.cursor = radarDomainReachable(chart, active) ? 'pointer' : '';
+        }, options);
+        canvas.addEventListener('pointerdown', event => {
+            // WebKit can report the click following a touch as a mouse click.
+            touchPress = event.pointerType === 'touch';
+            readAtPress = chart.getActiveElements()[0]?.index ?? -1;
+        }, options);
         canvas.addEventListener('pointerup', pointAt, options);
-        canvas.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') setRadarFocus(chart, -1); }, options);
+        canvas.addEventListener('click', event => {
+            if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            var at = domainAt(chart, event.offsetX, event.offsetY);
+            if (touchPress && (!at.label || at.index !== readAtPress)) return;
+            if (radarDomainReachable(chart, at.index)) go(at.index, false);
+        }, options);
+        canvas.addEventListener('pointerleave', event => {
+            if (event.pointerType === 'touch') return;
+            cursorFor = -1;
+            canvas.style.cursor = '';
+            setRadarFocus(chart, -1);
+        }, options);
         canvas.addEventListener('pointercancel', () => setRadarFocus(chart, -1), options);
         canvas.addEventListener('blur', () => setRadarFocus(chart, -1), options);
         canvas.addEventListener('keydown', event => {
@@ -605,6 +705,11 @@
                 event.preventDefault();
                 event.stopPropagation();
                 setRadarFocus(chart, -1);
+                return;
+            }
+            if (event.key === 'Enter' && active !== undefined && radarDomainReachable(chart, active)) {
+                event.preventDefault();
+                go(active, true);
                 return;
             }
             var step = event.key === 'ArrowLeft' || event.key === 'End' ? -1 : 1;
@@ -635,6 +740,7 @@
         chart.data.labels = data.labels;
         if (dataset) dataset.data = data.values;
         chart._radarTooltipContributors = data.tooltipContributors;
+        radarUnitSource = data;
         if (radarAwaitingView || radarMotionPreference?.matches || !dataset) {
             radarDisplayValues = null;
             chart.update('none');
@@ -693,7 +799,7 @@
                 // Every domain and the age summary must describe this same blood draw.
                 var values = bortz ? { bestBortzValues: entry.values } : { bestBiomarkerValues: entry.values };
                 var data = radarData(values, results, entry.chrono);
-                if (data) readings.push({ data: data, bio: entry.bio, chrono: entry.chrono, date: entry.date });
+                if (data) readings.push({ data: data, bio: entry.bio, chrono: entry.chrono, date: entry.date, historyIndex: entry.historyIndex });
             });
         } else {
             var bio = bortz ? athleteData?.lowestBortzAge : athleteData?.lowestPhenoAge;
@@ -714,6 +820,118 @@
     function resultLabel(reading: ClockPayload): string {
         var date = reading.date ? resultDateFormat.format(new Date(reading.date)) + ' · ' : '';
         return date + reading.bio.toFixed(1) + ' years';
+    }
+
+    // The result picker owns both the dates and their touch targets.
+    let resultTimeline: ReturnType<typeof createResultTimeline> | undefined;
+
+    function createResultTimeline(picker: HTMLElement, select: HTMLSelectElement, readings: readonly ClockPayload[]) {
+        const track = document.createElement('div');
+        track.className = 'age-story-timeline';
+        track.setAttribute('aria-hidden', 'true');
+        picker.after(track);
+
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 100 28');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        const path = document.createElementNS(ns, 'polyline');
+        path.setAttribute('class', 'age-story-timeline-line');
+        svg.appendChild(path);
+        const dots = document.createElement('div');
+        dots.className = 'age-story-timeline-dots';
+        track.append(svg, dots);
+
+        const ages = readings.map(reading => reading.bio);
+        const low = Math.min(...ages);
+        const spread = Math.max(...ages) - low || 1;
+        const points = ages.map((age, index) => {
+            const x = 4 + index / (ages.length - 1) * 92;
+            const y = 6 + (age - low) / spread * 16;
+            const dot = document.createElement('span');
+            dot.className = 'age-story-timeline-dot';
+            dot.style.left = x + '%';
+            dot.style.top = y / 28 * 100 + '%';
+            dots.appendChild(dot);
+            return x + ',' + y;
+        });
+        path.setAttribute('points', points.join(' '));
+
+        let dragging = -1;
+        let startX = 0;
+        let startY = 0;
+        let active = false;
+        const cancelScrub = (): void => {
+            const id = dragging;
+            dragging = -1;
+            active = false;
+            track.classList.remove('is-scrubbing');
+            if (id >= 0 && track.hasPointerCapture(id)) track.releasePointerCapture(id);
+        };
+        const choose = (clientX: number): void => {
+            const bounds = track.getBoundingClientRect();
+            const count = select.options.length;
+            if (count < 2 || !bounds.width) return;
+            const ratio = (clientX - bounds.left) / bounds.width;
+            const index = Math.max(0, Math.min(count - 1, Math.round((ratio * 100 - 4) / 92 * (count - 1))));
+            if (index === select.selectedIndex) return;
+            select.selectedIndex = index;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        track.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || dragging >= 0) { cancelScrub(); return; }
+            if (event.button !== 0 || track.closest('.fade-out, .is-loading, .guess-mode')) return;
+            // This control owns horizontal gestures; the surrounding profile
+            // must not also interpret the same drag as an athlete switch.
+            event.stopPropagation();
+            dragging = event.pointerId;
+            startX = event.clientX;
+            startY = event.clientY;
+            active = event.pointerType === 'mouse';
+            if (active) {
+                track.setPointerCapture(event.pointerId);
+                track.classList.add('is-scrubbing');
+                choose(event.clientX);
+            }
+        });
+        track.addEventListener('pointermove', event => {
+            if (event.pointerId !== dragging) return;
+            if (!active) {
+                const dx = Math.abs(event.clientX - startX);
+                const dy = Math.abs(event.clientY - startY);
+                if (dy > 8 && dy >= dx) { cancelScrub(); return; }
+                if (dx < 8 || dx < dy * 1.5) return;
+                active = true;
+                track.setPointerCapture(event.pointerId);
+                track.classList.add('is-scrubbing');
+            }
+            choose(event.clientX);
+        });
+        const stop = (event: PointerEvent): void => {
+            if (event.pointerId !== dragging) return;
+            if (event.type === 'pointerup') choose(event.clientX);
+            cancelScrub();
+        };
+        track.addEventListener('pointerup', stop);
+        track.addEventListener('pointercancel', stop);
+        track.addEventListener('lostpointercapture', event => {
+            // Touch initially captures the hit dot. Promoting that capture to
+            // the track must not cancel the scrub when the dot releases it.
+            if (event.target === track) stop(event);
+        });
+        window.addEventListener('blur', cancelScrub);
+        return {
+            mark(index: number) {
+                dots.querySelector('.is-selected')?.classList.remove('is-selected');
+                dots.children[index]?.classList.add('is-selected');
+            },
+            cancelScrub,
+            dispose() {
+                cancelScrub();
+                window.removeEventListener('blur', cancelScrub);
+                track.remove();
+            }
+        };
     }
 
     function generateAgeVisualization(
@@ -778,8 +996,9 @@
             // The web takes the chosen clock's colour, so set it before the chart redraws.
             if (canvas) canvas.dataset.clock = useBortz ? 'bortz' : 'pheno';
             applyRadarData(reading.data);
-            updateCenterAndFallback(reading.bio, reading.chrono, useBortz === true);
+            updateCenterAndFallback(reading.bio, reading.chrono);
             if (select) select.value = String(index);
+            resultTimeline?.mark(index);
             if ((index === 0 && document.activeElement === earlier)
                 || (index === state.readings.length - 1 && document.activeElement === later)) {
                 select?.focus({ preventScroll: true });
@@ -792,6 +1011,7 @@
             }
             if (canvas) {
                 canvas.dataset.resultDate = reading.date || '';
+                canvas.dataset.resultIndex = String(reading.historyIndex ?? -1);
                 const details = reading.data.tooltipContributors.flatMap((lines, i) =>
                     lines.length ? [reading.data.labels[i] + '. ' + lines.join('. ')] : []);
                 if (details.length) canvas.setAttribute('aria-description', details.join('. '));
@@ -837,6 +1057,9 @@
                     return option;
                 }));
             }
+            resultTimeline?.dispose();
+            resultTimeline = picker && select && multiple && reading.date
+                ? createResultTimeline(picker, select, state.readings) : undefined;
             if (earlier) earlier.hidden = !multiple;
             if (later) later.hidden = !multiple;
             if (chevron) chevron.style.display = multiple ? '' : 'none';
@@ -883,6 +1106,17 @@
         }
         if (tabPheno) tabPheno.onkeydown = handleClockKey;
         if (tabBortz) tabBortz.onkeydown = handleClockKey;
+        // Reuse the picker and chart when history restores a different draw.
+        window.selectAgeRadarReading = function (clock, historyIndex) {
+            const state = clock === 'bortz' ? bortz : pheno;
+            const index = state.readings.findIndex(reading => reading.historyIndex === historyIndex);
+            if (index < 0) return false;
+            if (useBortz !== (clock === 'bortz')) {
+                state.selectedIndex = index;
+                selectClock(clock === 'bortz');
+            } else if (state.selectedIndex !== index) showReading(index);
+            return true;
+        };
         selectClock(hasBortz && !(hasPheno && initialClock === 'pheno'));
 
         function renderRadar(): void {
@@ -1175,6 +1409,26 @@
                     c.arc(point.x, point.y, 11, 0, Math.PI * 2);
                     c.stroke();
                     c.restore();
+                },
+                // A domain whose results are below reads as a link while it is lit:
+                // its name brightens and takes the dialog's underline.
+                afterDraw: function (chart: RadarPluginChart): void {
+                    const scale = chart.scales?.r;
+                    var hit = chart.getActiveElements()[0];
+                    if (!hit || !scale || radarSweep !== null || !radarChartInstance
+                        || !radarDomainReachable(radarChartInstance, hit.index)) return;
+                    // The final line is the score, even when a narrow label wraps.
+                    const box = scale.getPointLabelPosition(hit.index);
+                    const y = Math.round(box.bottom - axisLabelSize(chart.width ?? 420) * 1.2) + .5;
+                    const c = chart.ctx;
+                    c.save();
+                    c.strokeStyle = radarInk;
+                    c.lineWidth = 1;
+                    c.beginPath();
+                    c.moveTo(box.left, y);
+                    c.lineTo(box.right, y);
+                    c.stroke();
+                    c.restore();
                 }
             };
 
@@ -1266,6 +1520,13 @@
                         legend: { display: false },
                         tooltip: {
                             backgroundColor: radarTooltip,
+                            // Place readings on vertical spokes toward the centre.
+                            // A sideways tooltip can cover the label needed for a second tap.
+                            yAlign: ({ chart }: { chart: RadarPluginChart }) => {
+                                const index = chart.getActiveElements()[0]?.index;
+                                if (index === 0) return 'top';
+                                return index === chart.data.labels.length / 2 ? 'bottom' : undefined;
+                            },
                             titleColor: radarInk,
                             bodyColor: radarInk,
                             borderColor: function () { return clockColor(); },
@@ -1321,7 +1582,11 @@
                                 font: function (context: { readonly chart: { readonly width: number } }) {
                                     return { family: fontFamily, size: axisLabelSize(context.chart.width), weight: '500' };
                                 },
-                                color: radarLabelColor,
+                                color: function (context: { readonly index: number }): string {
+                                    var chart = radarChartInstance;
+                                    return chart && chart.getActiveElements()[0]?.index === context.index && radarSweep === null
+                                        && radarDomainReachable(chart, context.index) ? radarInk : radarLabelColor;
+                                },
                                 callback: function (this: { readonly chart?: RadarLabelChart }, label: string, index: number): string | string[] {
                                     return axisLabelLines(this?.chart, label, index);
                                 },
@@ -1344,6 +1609,7 @@
                 }
             });
             radarChartInstance._radarTooltipContributors = contributors;
+            radarUnitSource = data;
             bindRadarFocus(radarChartInstance, canvas);
             observeRadarViewport(radarChartInstance, wrapper);
         }
@@ -1391,7 +1657,6 @@
         visualizationContainer.style.border = '2px solid rgba(246,244,237,.5)';
         visualizationContainer.innerHTML = '';
         var difference = bioAge - chronoAge;
-        var diff = difference.toFixed(1);
         var text = (difference > 0 ? '+' : difference < 0 ? '−' : '') + Math.abs(difference).toFixed(1) + ' yrs';
         visualizationContainer.innerHTML = '<span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--light-text-color);font-weight:bold;">' + text + '</span>';
     }
@@ -1433,17 +1698,51 @@
     // Invalidate pending work at close intent; the drawn chart can leave with
     // its whole card before the existing completion path destroys it.
     function cancelRadarWork(): void {
+        resultTimeline?.cancelScrub();
         cancelRadarBuild();
         finishRadarDrawIn();
         cancelRadarTween();
         cancelRadarResize();
     }
+    // The radar's domains in its own order, each with the biomarkers either clock reads
+    // for it (as 'bortz:<feature id>' and 'pheno:<biomarker id>'). The results sheet groups by these.
+    function getResultDomains(): Array<{ label: string; ids: string[] }> {
+        var features = window.BortzAge?.features;
+        var phenoBiomarkers = window.PhenoAge?.biomarkers;
+        return BORTZ_DOMAIN_LABELS.map(function (label) {
+            var ids: string[] = [];
+            BORTZ_DOMAIN_INDICES[label].forEach(function (index) {
+                var id = features?.[index]?.id;
+                if (id) ids.push('bortz:' + id);
+            });
+            var phenoDomain = PHENO_DOMAINS.find(function (domain) { return domain.label === label; });
+            if (phenoDomain) PHENO_DOMAIN_BIOMARKER_INDICES[phenoDomain.key].forEach(function (index) {
+                var id = phenoBiomarkers?.[index]?.id;
+                if (id) ids.push('pheno:' + id);
+            });
+            return { label: label, ids: ids };
+        });
+    }
+
+    // Coming back from a domain's results lights that domain again, with focus on the radar.
+    function markAgeRadarDomain(label: string, keyboard: boolean): boolean {
+        var chart = radarChartInstance;
+        var index = chart?.data.labels.indexOf(label) ?? -1;
+        if (!chart || index < 0 || chart.getDatasetMeta(0).data[index]?.skip) return false;
+        var canvas = document.getElementById('ageRadarChart');
+        if (canvas instanceof HTMLCanvasElement) canvas.focus({ preventScroll: true, focusVisible: keyboard } as FocusOptions);
+        setRadarFocus(chart, index, keyboard);
+        return true;
+    }
+
     document.addEventListener('athlete-dialog-close-requested', cancelRadarWork, true);
     document.addEventListener('athlete-dialog-closing', cancelRadarWork, true);
     window.generateAgeVisualization = generateAgeVisualization;
     window.generateAgeVisualizationInternal = generateAgeVisualizationInternal;
     window.destroyAgeRadarChart = destroyRadarChart;
     window.getBestDomainBiomarkerTooltip = getBestDomainBiomarkerTooltip;
+    window.getResultDomains = getResultDomains;
+    window.markAgeRadarDomain = markAgeRadarDomain;
 })();
 
 export {};

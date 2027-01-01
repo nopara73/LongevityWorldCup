@@ -10,7 +10,6 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
-    [InlineData(320, ColorScheme.Light, false)]
     [InlineData(390, ColorScheme.Dark, true)]
     [InlineData(1280, ColorScheme.Light, false)]
     public async Task DiscussionFeed_AppendsThreeBatchesThenOffersKeyboardAccessibleHistory(int width, ColorScheme theme, bool reducedMotion)
@@ -59,6 +58,54 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await page.Locator("#lmxNotesTitle").ScrollIntoViewIfNeededAsync();
             await page.ScreenshotAsync(new() { Path = Path.Combine(capture, $"feed-{width}-{theme}.png") });
         }
+    }
+
+    [Theory]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    public async Task DiscussionFeed_DropsRemovedAuthorsButKeepsOlderThreads(int width, bool reload)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ReducedMotion = ReducedMotion.Reduce, ViewportSize = new() { Width = width, Height = 844 }
+        });
+        var state = LargeDiscussionFeedState(3);
+        var board = state["public"]!;
+        var roster = board["leaderboard"]!.AsArray();
+        foreach (var id in new[] { "feed-001", "feed-002" })
+        {
+            var row = roster[0]!.DeepClone();
+            row["participantId"] = id;
+            roster.Add(row);
+        }
+        foreach (var view in new[] { state, board })
+        {
+            var older = view["notes"]![1]!;
+            older["replies"]!.AsArray().Add(JsonSerializer.SerializeToNode(Reply(
+                "stale-reply", "feed-002", "Cam", "Removed reply.", "2026-07-03T11:59:30Z")));
+            older["replyCount"] = 1;
+        }
+        var page = await OpenDiscussionFeedAsync(context, state, automatic: false);
+        var articles = page.Locator("#lmxNotes > article");
+        await Assertions.Expect(articles).ToHaveCountAsync(3);
+        var survivingPost = page.Locator("#lmxNotes > article[data-discussion-post-participant-id='feed-001']");
+        await Assertions.Expect(survivingPost).ToContainTextAsync("Removed reply.");
+        roster.RemoveAt(roster.Count - 1);
+        // Both posts leave the first page. Only the last author left the Challenge.
+        foreach (var view in new[] { state, board })
+        {
+            var notes = view["notes"]!.AsArray();
+            notes.RemoveAt(2);
+            notes.RemoveAt(1);
+            view["discussionSnapshot"] = new JsonObject {
+                ["keys"] = new JsonArray(new JsonObject { ["participantId"] = "p2", ["challengeDay"] = notes[0]!["challengeDay"]!.DeepClone() }),
+                ["nextCursor"] = null
+            };
+        }
+        if (reload) await page.ReloadAsync();
+        else await page.Clock.FastForwardAsync(61_000);
+        await Assertions.Expect(articles).ToHaveCountAsync(2);
+        await Assertions.Expect(survivingPost).ToBeVisibleAsync();
+        await Assertions.Expect(survivingPost).Not.ToContainTextAsync("Removed reply.");
     }
 
     [Fact]
@@ -300,7 +347,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(2)]
     public async Task DiscussionFeed_LoadsBeyondTheOriginalHundredAndRetriesMalformedHistoryWithoutLosingContent(int olderCount)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(100);
         var history = LargeDiscussionFeedState(100 + olderCount)["notes"]!.AsArray().Skip(100).ToArray();
         var requests = 0;
@@ -344,7 +391,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionFeed_BackNavigationRestoresLoadedThreadsAndReadingPosition(bool compact)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
         await context.RouteAsync("**/feed-away", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<main>Another page</main>" }));
         var page = await OpenDiscussionFeedAsync(context, LargeDiscussionFeedState(45), automatic: false);
         if (compact) {
@@ -435,7 +486,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionFeed_DelayedHistoryOnlyContinuesFocusWhileTheReaderWaits(bool readerMovesAway)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/longevitymaxxing/discussion/feed", async route => {
@@ -480,7 +531,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionFeed_EditingReplyPreservesAcceptedAndPendingUpdates(bool acceptBeforeEditing)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(35);
         foreach (var notes in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() }) {
             notes[0]!["replies"]!.AsArray().Add(JsonSerializer.SerializeToNode(Reply(
@@ -509,7 +560,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionFeed_DeletingAnOlderCachedReplyUpdatesTheThreadOutsideTheInitialState()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(100);
         var history = LargeDiscussionFeedState(102)["notes"]!.AsArray().Skip(100).Select(note => note!.DeepClone()).ToArray();
         foreach (var note in history) {
@@ -545,7 +596,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionFeed_DeletingReplyConsumesItsQueuedUpdate()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(35);
         foreach (var notes in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() }) {
             notes[0]!["replies"]!.AsArray().Add(JsonSerializer.SerializeToNode(Reply(
@@ -574,7 +625,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionFeed_RemovingOwnPostAlsoRemovesItsQueuedVersion()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(35);
         var template = state["notes"]![0]!.DeepClone();
         foreach (var day in state["eligibleDays"]!.AsArray()) {

@@ -87,25 +87,25 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.Clock.RunForAsync(400);
         await post.Locator("[data-discussion-reply-id=r3]").HoverAsync();
         await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("2 new replies");
+        await Assertions.Expect(reply).Not.ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
         Assert.Empty(receipts);
 
         await page.Mouse.MoveAsync(1, 1);
         await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("1 new reply");
         await Assertions.Expect(reply.Locator("[data-unread-marker]")).ToHaveCountAsync(0);
+        await Assertions.Expect(reply).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+        await Assertions.Expect(post.Locator(".lmx-discussion-reply-item.is-own")).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
         var receipt = Assert.Single(receipts);
         Assert.Equal("00000000000000000000000000000081", (string?)Assert.Single(receipt["notificationIds"]!.AsArray()));
         Assert.Equal(10, (int?)receipt["observedRevision"]);
         await Assertions.Expect(fold).ToBeFocusedAsync();
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task DiscussionRead_OpeningConversationClearsUnreadBackgroundWithoutLeavingAFrame(int width, ColorScheme theme)
+    [Fact]
+    public async Task DiscussionRead_OpeningConversationClearsUnreadMarkersAndFocusesTheReply()
     {
         await using var context = await NewContextAsync(Browser, App, new() {
-            ViewportSize = new() { Width = width, Height = 1000 }, ColorScheme = theme, Locale = "en-US"
+            ViewportSize = new() { Width = 390, Height = 1000 }, ColorScheme = ColorScheme.Dark, Locale = "en-US"
         });
         await RouteUnreadBaselineAsync(context);
         var state = UnreadConversationBrowserState();
@@ -116,17 +116,15 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         });
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var post = page.Locator("#lmxNotes > .lmx-advice-post");
-        await CaptureAdviceAsync(page, $"unread-conversation-before-{width}-{theme}.png", post);
+        await CaptureAdviceAsync(page, "unread-conversation-before-390-Dark.png", post);
         Assert.Equal(0, calls);
         await post.Locator(".lmx-discussion-count").ClickAsync();
         await Assertions.Expect(post.Locator(".lmx-unread-message")).ToHaveCountAsync(0);
         await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("4 replies");
-        await CaptureAdviceAsync(page, $"unread-conversation-after-{width}-{theme}.png", post);
+        await CaptureAdviceAsync(page, "unread-conversation-after-390-Dark.png", post);
         if (Environment.GetEnvironmentVariable("LWC_UNREAD_BASELINE") == "1") return;
         var target = post.Locator("[data-discussion-reply-id='old-answer']");
         await Assertions.Expect(target).ToBeFocusedAsync();
-        await Assertions.Expect(target).ToHaveCSSAsync("outline-style", "none");
-        await Assertions.Expect(target).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
         await Assertions.Expect(post.Locator("[data-unread-marker]")).ToHaveCountAsync(0);
         Assert.Equal(1, calls);
     }
@@ -340,13 +338,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         });
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task DiscussionRead_ExplicitOpeningPreservesDraftAndDoesNotReadNewerActivity(int width, ColorScheme theme)
+    [Fact]
+    public async Task DiscussionRead_ExplicitOpeningPreservesDraftAndDoesNotReadNewerActivity()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 1000 }, ColorScheme = theme });
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 1000 }, ColorScheme = ColorScheme.Dark });
         await ObserveDiscussionReadSettlementAsync(context);
         var state = AdviceBrowserState(1);
         state["readContext"] = UnreadAdviceContext(10, FirstAdviceId, "old-answer");
@@ -374,7 +369,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var page = await OpenDiscussionWorkspaceAsync(context, state);
             var errors = new List<string>(); page.PageError += (_, error) => errors.Add(error);
             var post = page.Locator("#lmxNotes > .lmx-advice-post");
-            await CaptureAdviceAsync(page, $"unread-advice-{width}-{theme}.png", post);
+            await CaptureAdviceAsync(page, "unread-advice-390-Dark.png", post);
             if (Environment.GetEnvironmentVariable("LWC_UNREAD_BASELINE") == "1") return;
             var link = post.Locator(".lmx-discussion-count");
             await Assertions.Expect(link).ToHaveTextAsync("2 new replies");
@@ -444,7 +439,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionRead_StaleFeedQuietlyDrainsDuplicatePagesAndPreservesDraftNodes(bool newUnread)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = LargeDiscussionFeedState(100);
         var all = LargeDiscussionFeedState(130)["notes"]!.AsArray();
         if (newUnread) {

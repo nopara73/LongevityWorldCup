@@ -10,12 +10,14 @@ namespace LongevityWorldCup.Website.Middleware;
 internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache, TimeProvider clock)
 {
     internal const string AthleteSubmission = "athlete-submission";
+    internal const string ClientReport = "submission-report";
     internal const string ChallengeLink = "challenge-link";
     internal const string ChallengePost = "challenge-post";
 
     internal static void Register(RateLimiterOptions options)
     {
         Add(AthleteSubmission, 10, TimeSpan.FromMinutes(10));
+        Add(ClientReport, 30, TimeSpan.FromMinutes(1));
         Add(ChallengeLink, 8, TimeSpan.FromMinutes(10));
         Add(ChallengePost, 30, TimeSpan.FromMinutes(1));
 
@@ -29,9 +31,20 @@ internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache,
 
     // Count only private server files. Crawling public URLs, discovering .well-known
     // resources and following broken links must never count against a visitor.
-    private static bool IsPrivateFile(PathString path) =>
-        path.StartsWithSegments("/.git") || path.StartsWithSegments("/.env") ||
+    internal static bool IsPrivateFile(PathString path) =>
+        path.StartsWithSegments("/.git") || path.StartsWithSegments("/.env") || path.StartsWithSegments("/AppData") ||
+        path.Equals("/web.config") || path.Equals("/config.json") || path.Equals("/runtime-config.json") ||
+        path.Equals("/LongevityWorldCup.Website.dll") ||
         path.Equals("/appsettings.json") || path.Equals("/appsettings.Production.json");
+
+    private static bool PauseAfterPrivateFileRequests(HttpContext context)
+    {
+        var policy = context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+        // Subscriptions share a limiter with removals. Always allow people to opt out.
+        return policy is AthleteSubmission or ClientReport or ChallengeLink or ChallengePost ||
+            context.Request.Path.StartsWithSegments("/api/home/subscribe") ||
+            context.Request.Path.StartsWithSegments("/api/web-push/subscribe");
+    }
 
     private readonly Lock _gate = new();
 
@@ -59,9 +72,7 @@ internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache,
             return Task.CompletedTask;
         }
 
-        if (HttpMethods.IsPost(context.Request.Method) && address is not null &&
-            context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName
-                is AthleteSubmission or ChallengeLink or ChallengePost &&
+        if (HttpMethods.IsPost(context.Request.Method) && address is not null && PauseAfterPrivateFileRequests(context) &&
             cache.TryGetValue((typeof(SubmissionLimits), address, "pause"), out DateTimeOffset until) &&
             until > clock.GetUtcNow())
         {

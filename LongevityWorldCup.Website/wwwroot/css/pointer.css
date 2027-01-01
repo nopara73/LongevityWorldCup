@@ -75,7 +75,9 @@
 @media (hover: hover) and (pointer: fine) {
     /* Interactive cards: a short lift with a soft shadow and an accent edge. */
     :root:not([data-lwc-input="touch"]) :is(.proof-page-card, .lmx-habit-card:has(> button, > a[href]), [data-lwc-hover="card"]):hover {
-        translate: 0 var(--lwc-hover-lift-card);
+        @media (prefers-reduced-motion: no-preference) {
+            translate: 0 var(--lwc-hover-lift-card);
+        }
         box-shadow: var(--lwc-hover-shadow);
     }
 
@@ -83,11 +85,11 @@
         border-color: var(--lwc-hover-edge);
     }
 
-    :root:not([data-lwc-input="touch"]) .podium-item:hover:not(:has(.podium-item-lower:hover)) .podium-portrait {
+    :root:not([data-lwc-input="touch"]) .podium-item:hover:not(:has(.podium-item-lower:hover, button.podium-score:hover)) .podium-portrait {
         box-shadow: 0 0 0 5px var(--lwc-hover-tint), 0 16px 26px -12px color-mix(in srgb, var(--lwc-ink, #17212b) 55%, transparent);
     }
 
-    :root:not([data-lwc-input="touch"]) .podium-item:hover:not(:has(.podium-item-lower:hover)) .athlete-name {
+    :root:not([data-lwc-input="touch"]) .podium-item:hover:not(:has(.podium-item-lower:hover, button.podium-score:hover)) .athlete-name {
         text-decoration-color: var(--lwc-accent, #087685);
     }
 
@@ -111,7 +113,9 @@
         .copy-btn,
         [data-lwc-hover="control"]
     ):not(:disabled, [aria-disabled="true"], :active):hover {
-        translate: 0 var(--lwc-hover-lift-control);
+        @media (prefers-reduced-motion: no-preference) {
+            translate: 0 var(--lwc-hover-lift-control);
+        }
         box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--lwc-ink, #17212b) 35%, transparent);
     }
 
@@ -309,7 +313,7 @@
 }
 
 /* Keyboard visitors see the row they are in even when the pointer is elsewhere. */
-:root :is(.leaderboard, .events-board, .archive-table) tbody tr[data-lwc-keyboard-row]:focus-within > td {
+:root :is(.leaderboard, .events-board) tbody tr[data-lwc-keyboard-row]:focus-within > td {
     background-color: var(--lwc-hover-tint);
 }
 

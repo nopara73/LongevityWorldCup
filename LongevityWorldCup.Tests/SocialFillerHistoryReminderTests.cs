@@ -176,36 +176,30 @@ public sealed class SocialFillerHistoryReminderTests
     public void PeriodicRemindersAppearInEachPlatformFillerRotation()
     {
         using var fixture = TempDatabaseFixture.Create();
-        var x = new XFillerPostLogService(fixture.Database);
-        var threads = new ThreadsFillerPostLogService(fixture.Database);
-        var facebook = new FacebookFillerPostLogService(fixture.Database);
-
-        Assert.Contains(x.GetSuggestedFillersOrdered(), item => item.Type == FillerType.HistoryDocument);
-        Assert.Contains(x.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Ruleset);
-        Assert.Contains(x.GetSuggestedFillersOrdered(), item => item.Type == FillerType.GitHubRepository);
-        Assert.Contains(x.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Donation);
-        Assert.Contains(threads.GetSuggestedFillersOrdered(), item => item.Type == FillerType.HistoryDocument);
-        Assert.Contains(threads.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Ruleset);
-        Assert.Contains(threads.GetSuggestedFillersOrdered(), item => item.Type == FillerType.GitHubRepository);
-        Assert.Contains(threads.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Donation);
-        Assert.Contains(facebook.GetSuggestedFillersOrdered(), item => item.Type == FillerType.HistoryDocument);
-        Assert.Contains(facebook.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Ruleset);
-        Assert.Contains(facebook.GetSuggestedFillersOrdered(), item => item.Type == FillerType.GitHubRepository);
-        Assert.Contains(facebook.GetSuggestedFillersOrdered(), item => item.Type == FillerType.Donation);
+        foreach (var log in PlatformLogs(fixture.Database))
+        {
+            var rotation = log.GetSuggestedFillersOrdered();
+            Assert.Contains(rotation, item => item.Type == FillerType.HistoryDocument);
+            Assert.Contains(rotation, item => item.Type == FillerType.Ruleset);
+            Assert.Contains(rotation, item => item.Type == FillerType.GitHubRepository);
+            Assert.Contains(rotation, item => item.Type == FillerType.Donation);
+        }
     }
 
     [Fact]
     public void YoungestLookingFillerIsAbsentFromEveryPlatformRotation()
     {
         using var fixture = TempDatabaseFixture.Create();
-        var x = new XFillerPostLogService(fixture.Database);
-        var threads = new ThreadsFillerPostLogService(fixture.Database);
-        var facebook = new FacebookFillerPostLogService(fixture.Database);
-
-        Assert.DoesNotContain(x.GetSuggestedFillersOrdered(), item => item.Type == FillerType.CrowdGuesses);
-        Assert.DoesNotContain(threads.GetSuggestedFillersOrdered(), item => item.Type == FillerType.CrowdGuesses);
-        Assert.DoesNotContain(facebook.GetSuggestedFillersOrdered(), item => item.Type == FillerType.CrowdGuesses);
+        foreach (var log in PlatformLogs(fixture.Database))
+            Assert.DoesNotContain(log.GetSuggestedFillersOrdered(), item => item.Type == FillerType.CrowdGuesses);
     }
+
+    private static FillerPostLogStore[] PlatformLogs(DatabaseManager database) =>
+    [
+        new XFillerPostLogService(database),
+        new ThreadsFillerPostLogService(database),
+        new FacebookFillerPostLogService(database)
+    ];
 
     [Fact]
     public void LegacyFillerTypeValuesRemainStableForPersistedLogs()

@@ -33,7 +33,7 @@ internal static class XCustomEventPost
         }
     }
 
-    private static int CountText(string text)
+    internal static int CountText(string text)
     {
         // X's published character weights. Counting the individual code points
         // of a joined emoji sequence gives a conservative upper bound.

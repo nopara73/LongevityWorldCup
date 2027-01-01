@@ -16,9 +16,13 @@ internal sealed record InstagramCardAthlete(
     }
 }
 
+internal sealed record InstagramImprovement(int Place, string Clock, double Highest, double Latest);
+
 internal sealed record InstagramAthleteCard(
     InstagramCardAthlete Featured, string League, int Season, IReadOnlyList<InstagramCardAthlete> Podium)
 {
+    internal InstagramImprovement? Improvement { get; init; }
+
     internal static InstagramAthleteCard? Individual(PublicAthlete athlete, int season)
     {
         var featured = Competitor(athlete, athlete.Row, "Ultimate League");

@@ -292,7 +292,28 @@ public sealed class EventLivingFeedBrowserTests(
             """);
         Assert.True(await page.EvaluateAsync<bool>("keptRow===document.querySelector('.main-row')"));
         await Assertions.Expect(page.Locator(".events-recovery")).ToHaveCountAsync(0);
+
+        // A successful HTTP response can still contain an error instead of a feed.
+        var attempts = 0;
+        await page.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = Interlocked.Increment(ref attempts) switch
+            {
+                1 => """{"error":"unavailable"}""",
+                2 => "[null]",
+                _ => "[]"
+            }
+        }));
         await page.EvaluateAsync("async()=>{window.fetchPublicJson=originalFetch;await loadEventsTable(null,false,null,true,{live:true});}");
+        Assert.Equal(2, attempts);
+        Assert.True(await page.EvaluateAsync<bool>("keptRow === document.querySelector('.main-row') && !window.__sharedEventsRequest"));
+
+        // A genuinely empty list should still clear the old rows.
+        await page.EvaluateAsync("() => loadEventsTable(null,false,null,true,{live:true})");
+        await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("No events yet.");
+        await page.UnrouteAsync("**/api/events");
+        await page.EvaluateAsync("() => loadEventsTable(null,false,null,true,{live:true})");
         await Assertions.Expect(page.Locator(".main-row")).ToHaveCountAsync(2);
     }
 

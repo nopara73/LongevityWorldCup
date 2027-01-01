@@ -15,6 +15,9 @@ public static class NewsletterService
 
     private static async Task<string?> UpdateAsync(string email, bool subscribe, ILogger logger, IWebHostEnvironment environment, CancellationToken ct)
     {
+        if (subscribe && SubmissionEmail.IsBlocked(SubmissionEmail.Normalize(email)))
+            return "Enter a deliverable email address.";
+
         var path = Path.Combine(environment.ContentRootPath, "AppData", "subscriptions.txt");
         for (var attempt = 1; ; attempt++)
         {

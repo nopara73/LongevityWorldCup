@@ -135,6 +135,16 @@ public sealed class AiFreshnessHttpTests
         Assert.Equal(after.Headers.ETag, unchanged.Headers.ETag);
         Assert.Equal(after.Content.Headers.LastModified, unchanged.Content.Headers.LastModified);
         Assert.Equal(afterSitemap, Dates(await client.GetStringAsync("/sitemap.xml")));
+
+        // The published roster can differ from the underlying athlete store.
+        athlete["DisplayName"] = "Updated display name";
+        athlete["ProfilePic"] = "/images/updated.webp";
+        var slug = athlete["AthleteSlug"]!.GetValue<string>().Replace('_', '-');
+        var html = await client.GetStringAsync("/athlete/" + slug);
+        var person = PageStructuredDataTests.Single(PageStructuredDataTests.ReadGraph(html), "Person");
+        Assert.StartsWith("Updated display name", LeaderboardSharePreviewTests.Meta(html, "og:title"));
+        Assert.Equal("Updated display name", person.GetProperty("name").GetString());
+        Assert.Equal("https://longevityworldcup.com/images/updated.webp", person.GetProperty("image").GetString());
     }
 
     [Fact]

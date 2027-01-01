@@ -22,7 +22,7 @@ public sealed class FlowActionDockResultBrowserTests(
         {
             BaseURL = app.BaseAddress.ToString(),
             Locale = "en-US",
-            ViewportSize = new ViewportSize { Width = 1366, Height = 560 }
+            ViewportSize = new ViewportSize { Width = 1366, Height = 420 }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -142,7 +142,7 @@ public sealed class FlowActionDockResultBrowserTests(
             Locale = "en-US",
             // Keep the desktop width while constraining height enough to exercise the dock.
             // At 768px the compact form and both actions now fit fully inline by design.
-            ViewportSize = new ViewportSize { Width = 1366, Height = 560 }
+            ViewportSize = new ViewportSize { Width = 1366, Height = 420 }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
 
@@ -265,7 +265,7 @@ public sealed class FlowActionDockResultBrowserTests(
             BaseURL = app.BaseAddress.ToString(),
             Locale = "en-US",
             // The compact first step fits inline at 720px; constrain height to exercise the portal.
-            ViewportSize = new ViewportSize { Width = 1280, Height = 560 }
+            ViewportSize = new ViewportSize { Width = 1280, Height = 420 }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -784,11 +784,7 @@ public sealed class FlowActionDockResultBrowserTests(
         await page.WaitForSelectorAsync("#phenoAgeResult.show");
         await page.WaitForFunctionAsync(
             "() => document.getElementById('phenoAgeRankPreview')?.getAttribute('aria-busy') === 'true'");
-        await page.WaitForFunctionAsync(
-            """
-            () => document.getElementById('phenoAgeResult')?.dataset.bioageResultStage === 'rank'
-                && document.querySelector('#phenoAgeResult .bio-age-number-container')?.dataset.bioageRevealState === 'complete'
-            """);
+        Assert.Equal("1", await page.Locator("#animatedAge").EvaluateAsync<string>("age => getComputedStyle(age).opacity"));
         await ExpectActionStackDockedInViewportAsync(page, ".phenoage-result-actions");
         await ExpectBioageResultReadableWithDockAsync(page, "#phenoAgeResult", ".phenoage-result-actions");
 
@@ -999,7 +995,7 @@ public sealed class FlowActionDockResultBrowserTests(
     }
 
     [Fact]
-    public async Task MobileBioageStickyProgress_KeepsOnlyVisibleProgressSemantics()
+    public async Task DesktopBioageStickyProgress_KeepsOnlyVisibleProgressSemantics()
     {
         var app = App;
         var browser = Browser;
@@ -1007,9 +1003,8 @@ public sealed class FlowActionDockResultBrowserTests(
         {
             BaseURL = app.BaseAddress.ToString(),
             Locale = "en-US",
-            // Step one nearly fits at 740px now that the card has no empty tail;
-            // use a height that still exercises the sticky state.
-            ViewportSize = new ViewportSize { Width = 390, Height = 640 }
+            // The compact header appears on desktop. Scroll past it on step one.
+            ViewportSize = new ViewportSize { Width = 1024, Height = 380 }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
 
@@ -1037,7 +1032,7 @@ public sealed class FlowActionDockResultBrowserTests(
             () => !document.documentElement.classList.contains('sticky-progress-visible')
                 && parseFloat(getComputedStyle(document.getElementById('mainProgressBar')).opacity) >= 0.99
             """);
-        await page.Mouse.MoveAsync(195, 422);
+        await page.Mouse.MoveAsync(195, 200);
         await page.Mouse.WheelAsync(0, 10_000);
         await page.WaitForFunctionAsync("() => window.scrollY > 0");
         await using var stickyStateHandle = await page.WaitForFunctionAsync(

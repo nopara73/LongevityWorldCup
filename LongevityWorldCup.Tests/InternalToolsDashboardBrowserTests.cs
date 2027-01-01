@@ -19,6 +19,33 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Designer = "/internal/custom-event-designer.html";
 
     [Fact]
+    public async Task PublicDashboardShowsAggregatesWithoutOfferingEventExports()
+    {
+        await using var site = await BrowserTestApp.StartAsync(signedInToTools: false);
+        foreach (var width in new[] { 390, 1440 })
+        {
+            await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, site, new()
+            {
+                ViewportSize = new() { Width = width, Height = 880 },
+                ColorScheme = ColorScheme.Dark
+            });
+            var page = await context.NewPageAsync();
+            await page.GotoAsync(Statistics + "?tab=Events");
+            await Assertions.Expect(page.Locator("#trafficDailyChart")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#aiReferralReport")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#statsExport")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#statsDiagnostics")).ToBeHiddenAsync();
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            await page.Locator("#statsAccess").ClickAsync();
+            await Assertions.Expect(page.Locator("#statsSecret")).ToBeFocusedAsync();
+            await page.Keyboard.PressAsync("Escape");
+            await page.GotoAsync(Designer);
+            await Assertions.Expect(page.Locator("#statsLogin")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#designerSecretInput")).ToHaveCountAsync(0);
+        }
+    }
+
+    [Fact]
     public async Task Designer_OnlyTheLatestGenerationCanOfferAResultForCopying()
     {
         await using var context = await NewContextAsync(390, ColorScheme.Light);
@@ -887,22 +914,9 @@ public sealed class InternalToolsDashboardBrowserTests(
         var page = await context.NewPageAsync();
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         await RouteDashboardAsync(page, DashboardPayload(diagnostics: false));
-        await page.AddInitScriptAsync("""
-            const originalAnimate = Element.prototype.animate;
-            Element.prototype.animate = function(frames, options) {
-                const animation = originalAnimate.call(this, frames, options);
-                if (this.id === 'trafficOverview' && frames[0].opacity === 0 && !frames[0].transform) {
-                    window.initialStatisticsFade = animation;
-                    animation.pause();
-                }
-                return animation;
-            };
-            """);
         await page.GotoAsync(Statistics);
         await page.Locator("#trafficDailyChart").WaitForAsync();
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.WaitForFunctionAsync("() => window.initialStatisticsFade.playState === 'idle'");
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await Assertions.Expect(page.Locator("#trafficOverview")).ToHaveCSSAsync("opacity", "1");
         await page.EvaluateAsync("""
             () => {
                 const day = document.querySelector('#trafficDay');

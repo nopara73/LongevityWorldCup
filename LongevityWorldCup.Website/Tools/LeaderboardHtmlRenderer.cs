@@ -17,7 +17,7 @@ public static class LeaderboardHtmlRenderer
 
     // Use the same keys as updateLeaderboardSelectionSummary so loading the
     // interactive board can enable the existing controls without moving rows.
-    public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
+    internal static void ApplySelectionChips(HtmlTemplateFields fields, PublicLeaderboardSelection selection, string search)
     {
         var chips = new StringBuilder();
         void AddChip(string key, string label)
@@ -37,14 +37,14 @@ public static class LeaderboardHtmlRenderer
             AddChip($"{group}:{value}", group == "leagueTrack" && value == "Professional" ? "Pro" : value);
         var filterCount = selection.ActiveFilters.Count + (selection.ByFlag ? 1 : 0) + (viewLabel.Length > 0 ? 1 : 0);
         if (filterCount > 0)
-            html = html.Replace("class=\"sidebar-toggle\"",
-                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"", StringComparison.Ordinal);
+            fields.Replace("class=\"sidebar-toggle\"",
+                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"");
         if (!string.IsNullOrWhiteSpace(search)) AddChip("search", $"Search: {search.Trim()}");
-        if (chips.Length == 0) return html;
+        if (chips.Length == 0) return;
 
-        return PublicProfileHtmlRenderer.SetContent(html, "leaderboardSelectionChips", chips.ToString())
-            .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal)
-            .Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled", StringComparison.Ordinal);
+        fields.Set("leaderboardSelectionChips", chips.ToString());
+        fields.Show("leaderboardSelectionSummary");
+        fields.Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled");
     }
 
     public static string RenderPodium(LeaderboardSnapshot snapshot, IReadOnlySet<string> visibleSlugs, IReadOnlyList<PublicAthlete> athletes)
@@ -57,11 +57,19 @@ public static class LeaderboardHtmlRenderer
             var place = new[] { "1st Place", "2nd Place", "3rd Place" }[row.Rank - 1];
             var medal = row.Rank == 1 ? "" : row.Rank.ToString(CultureInfo.InvariantCulture);
             var blurred = visibleSlugs.Contains(row.Slug) ? "" : " blurred";
+            var result = athlete.Stats.BortzRankResult ?? athlete.Stats.PhenoRankResult;
+            var clock = athlete.Stats.BortzRankResult is null ? "pheno" : "bortz";
+            var reduction = PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals);
+            var ages = result is null ? "" :
+                $" data-clock=\"{clock}\" data-precision=\"{row.MetricDecimals}\" data-reduction=\"{reduction}\"" +
+                $" data-tested=\"{result.DateUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}\"" +
+                $" data-age=\"{PublicHtmlFormat.Fixed(result.ChronologicalAge, row.MetricDecimals)}\"" +
+                $" data-estimate=\"{PublicHtmlFormat.Fixed(result.BiologicalAge, row.MetricDecimals)}\"";
             sb.Append($"<div class=\"podium-item {rankClass}{blurred}\" data-athlete-name=\"{EncodeAttribute(row.AthleteName ?? row.DisplayName)}\">")
                 .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{medal}</div>")
                 .Append($"<a class=\"athlete-profile-link\" href=\"{EncodeAttribute(row.AthletePath)}\" aria-label=\"View stats of {EncodeAttribute(row.DisplayName)}\"><img src=\"{EncodeAttribute(row.LeaderboardThumbnailUrl)}\" alt=\"{EncodeAttribute(row.DisplayName)} portrait\" class=\"podium-portrait\" {PodiumPortraitLoading(row.Rank)}></a>")
                 .Append($"<div class=\"name-row\"><a class=\"athlete-name\" href=\"{EncodeAttribute(row.AthletePath)}\" title=\"View stats of {EncodeAttribute(row.DisplayName)}\">{EncodeText(row.DisplayName)}</a></div>")
-                .Append($"<div class=\"podium-score\"><span class=\"age-reduction\">{PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals)} years</span> reduced</div>")
+                .Append($"<div class=\"podium-score\"{ages}><span class=\"age-reduction\">{reduction} years</span> reduced</div>")
                 .Append(RenderPodiumLinks(athlete))
                 .Append("<a class=\"podium-item-lower\" href=\"#contribute\" aria-label=\"Donate to the prize pool\" aria-busy=\"true\"><div class=\"btc-amount\">&nbsp;</div><div class=\"prize-money\">&mdash;</div></a></div>");
         }
@@ -141,12 +149,12 @@ public static class LeaderboardHtmlRenderer
     }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
-        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null)
+        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null, string resetHref = "/leaderboard")
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
         {
-            return $"<tr class=\"no-results\"><td colspan=\"{5 + ordering.Columns.Count()}\"><div class=\"no-results-empty-state\"><p>No athletes match this leaderboard.</p><a href=\"/leaderboard\" class=\"show-all-athletes-btn\">Show all athletes</a></div></td></tr>";
+            return $"<tr class=\"no-results\"><td colspan=\"{5 + ordering.Columns.Count()}\"><div class=\"no-results-empty-state\"><p>No athletes match this leaderboard.</p><a href=\"{EncodeAttribute(resetHref)}\" class=\"show-all-athletes-btn\">Clear all</a></div></td></tr>";
         }
 
         var sb = new StringBuilder();
@@ -203,7 +211,8 @@ public static class LeaderboardHtmlRenderer
                 .Append(athletePath)
                 .Append("\" aria-label=\"")
                 .Append(EncodeAttribute($"View stats of {row.DisplayName}"))
-                .Append("\"><img src=\"")
+                // The row's name is its one keyboard stop; the portrait keeps its own press.
+                .Append("\" tabindex=\"-1\"><img src=\"")
                 .Append(EncodeAttribute(thumbnail))
                 .Append("\" alt=\"")
                 .Append(EncodeAttribute($"{row.DisplayName} portrait"))

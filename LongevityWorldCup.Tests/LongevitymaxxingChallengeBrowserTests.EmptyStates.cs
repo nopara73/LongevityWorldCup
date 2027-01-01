@@ -89,7 +89,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 window.LwcLmxDiscussion.measure();
             }
             """);
-        await page.WaitForTimeoutAsync(300);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.Equal(0, await page.EvaluateAsync<int>("window.emptyMutations"));
         await Assertions.Expect(page.Locator("#lmxNotes strong")).ToHaveTextAsync("No discussion yet.");
         await Assertions.Expect(page.Locator(".lmx-empty-state")).ToBeHiddenAsync();

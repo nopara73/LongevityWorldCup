@@ -287,6 +287,11 @@ body.flow-input-keyboard-open::after {
     display: none;
 }
 
+/* Leave room for the focus ring when tabbing into inline actions. */
+.flow-action-stack[data-flow-dock-max-height-ratio]:not(.flow-action-stack--docked) > .flow-action {
+    scroll-margin-block: 0.5rem;
+}
+
 .flow-action-stack .flow-action:focus:not(:focus-visible) {
     outline: none;
 }

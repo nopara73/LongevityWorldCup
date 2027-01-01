@@ -6,7 +6,7 @@ using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class HomepageLandingBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -37,7 +37,14 @@ public sealed class HomepageLandingBrowserTests(
                 const band = document.querySelector('main.homepage-main > .game-description');
                 const cap = band.getBoundingClientRect();
                 const label = document.createRange();
-                label.selectNodeContents(band.querySelector('#homeStandings').firstChild);
+                const link = band.querySelector('#homeStandings');
+                label.selectNodeContents(link.firstChild);
+                const lines = label.getClientRects().length;
+                // The wider fallback must also fit before Roboto arrives.
+                link.style.fontFamily = 'Arial, sans-serif';
+                const fallbackLines = label.getClientRects().length;
+                const fallbackHeight = band.getBoundingClientRect().height;
+                link.style.removeProperty('font-family');
                 const cards = [...podium.querySelectorAll('.podium-item:not(.podium-skeleton-item)')];
                 const rect = rank => cards.find(card => card.classList.contains(rank)).getBoundingClientRect();
                 const steps = [...podium.querySelectorAll('.podium-item-lower')].map(step => step.getBoundingClientRect());
@@ -45,7 +52,9 @@ public sealed class HomepageLandingBrowserTests(
                     BorderWidth: parseFloat(style.outlineWidth) * (style.outlineStyle === 'solid' && parseFloat(style.outlineOffset) === -parseFloat(style.outlineWidth) ? 1 : 0),
                     Radius: Math.min(parseFloat(getComputedStyle(band).borderTopLeftRadius), parseFloat(style.borderBottomLeftRadius)),
                     CapMisalignment: Math.max(Math.abs(cap.bottom - box.top), Math.abs(cap.left - box.left), Math.abs(cap.right - box.right)),
-                    HeadingLines: label.getClientRects().length,
+                    HeadingLines: lines,
+                    FallbackLines: fallbackLines,
+                    HeadingShift: Math.abs(cap.height - fallbackHeight),
                     Overflow: style.overflowX,
                     Left: box.left,
                     Right: box.right,
@@ -67,6 +76,8 @@ public sealed class HomepageLandingBrowserTests(
         Assert.Equal(1, stage.BorderWidth);
         Assert.InRange(stage.CapMisalignment, 0, 1);
         Assert.InRange(stage.HeadingLines, 1, 2);
+        Assert.InRange(stage.FallbackLines, 1, 2);
+        Assert.InRange(stage.HeadingShift, 0, 1);
         Assert.True(stage.Radius >= 8, "The stage must be a rounded card.");
         Assert.Equal("hidden", stage.Overflow);
         Assert.Equal(0, stage.CardShadows);
@@ -255,6 +266,8 @@ public sealed class HomepageLandingBrowserTests(
     public async Task Highlights_RefitWhenTheirLayoutInputsChangeWithoutAWindowResize(string change, bool repeat)
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        // A changing mix of short and long headlines can fit the same row count at both text sizes.
+        await RouteAnnouncementsAsync(context);
         if (repeat)
             await context.AddInitScriptAsync("localStorage.setItem('lwcHomepageVisitCount:v1', '4')");
         var page = await context.NewPageAsync();
@@ -306,16 +319,7 @@ public sealed class HomepageLandingBrowserTests(
     public async Task Highlights_RefittingRetainsAnExpandedAnnouncementAndItsKeyboardFocus()
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var events = Enumerable.Range(0, 12).Select(index => new
-        {
-            Id = $"announcement-{index}", Type = 6, Relevance = 10,
-            OccurredAt = new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc).AddDays(-index),
-            Text = $"Season announcement {index}\n\nThe complete announcement. [Read the rules](https://longevityworldcup.com/ruleset)"
-        });
-        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
-        }));
+        await RouteAnnouncementsAsync(context);
         await context.AddInitScriptAsync("""
             document.addEventListener('DOMContentLoaded', () => {
                 const board = document.querySelector('#events-root-index #events-root');
@@ -425,6 +429,20 @@ public sealed class HomepageLandingBrowserTests(
         Assert.True(await page.EvaluateAsync<bool>("window.highlightRefitStable"), "A layout refit must not detach decoded icons or replay feed animations.");
     }
 
+    private static Task RouteAnnouncementsAsync(IBrowserContext context)
+    {
+        var events = Enumerable.Range(0, 12).Select(index => new
+        {
+            Id = $"announcement-{index}", Type = 6, Relevance = 10,
+            OccurredAt = new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc).AddDays(-index),
+            Text = $"Season announcement {index}\n\nThe complete announcement. [Read the rules](https://longevityworldcup.com/ruleset)"
+        });
+        return context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
+        }));
+    }
+
     private static Task FitInitialHighlightsAsync(IPage page) =>
         page.EvaluateAsync("async () => { await document.fonts.ready; await fitHomepageHighlights(); }");
 
@@ -449,6 +467,8 @@ public sealed class HomepageLandingBrowserTests(
         public double Radius { get; set; }
         public double CapMisalignment { get; set; }
         public int HeadingLines { get; set; }
+        public int FallbackLines { get; set; }
+        public double HeadingShift { get; set; }
         public string Overflow { get; set; } = "";
         public double Left { get; set; }
         public double Right { get; set; }

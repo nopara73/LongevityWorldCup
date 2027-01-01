@@ -13,6 +13,9 @@ public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
 
+    internal IReadOnlyList<ActiveAthleteIdentity> GetActiveIdentities() =>
+        ActiveAthleteIdentity.ReadAll(GetAthletesSnapshot());
+
     // Read-only views may share the scored field. Callers that change a result
     // panel or any other source data must use a detached roster instead.
     internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null) =>
@@ -40,6 +43,15 @@ public interface IAthleteSnapshotProvider
     JsonArray GetArchivedProfiles() => [];
 
     JsonObject? GetArchivedProfile(string slug) => AthleteDataService.FindAthleteBySlug(GetArchivedProfiles(), slug);
+}
+
+internal readonly record struct ActiveAthleteIdentity(string? Slug, string? Name, string? DisplayName)
+{
+    internal static ActiveAthleteIdentity[] ReadAll(JsonArray athletes) =>
+        athletes.OfType<JsonObject>().Select(athlete => new ActiveAthleteIdentity(
+            athlete["AthleteSlug"]?.GetValue<string>(),
+            athlete["Name"]?.GetValue<string>(),
+            athlete["DisplayName"]?.GetValue<string>())).ToArray();
 }
 
 public sealed record CrowdAgeLeaderboardEntry(
@@ -100,6 +112,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private readonly IWebHostEnvironment _env;
     private readonly EventDataService _eventDataService;
     private readonly FileSystemWatcher _athleteWatcher;
+    private readonly FileSystemWatcher _athleteDirectoryWatcher;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
     private readonly DrainableOperationLifetime _reloadOperations = new(nameof(AthleteDataService));
     private readonly CancellationTokenSource _reloadWorkerCts = new();
@@ -107,7 +120,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private readonly Task _reloadWorkerTask;
     private readonly ILogger<AthleteDataService>? _logger;
     private int _disposed;
-    private int _startingWatcher;
+    private volatile bool _startingWatcher;
+    private int _restartWatchers = 1;
     private static readonly TimeSpan _debounceInterval = TimeSpan.FromMilliseconds(100);
 
     private const string DatabaseFileName = "LongevityWorldCup.db";
@@ -173,7 +187,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _athleteWatcher.Created += OnAthleteFileChanged;
         _athleteWatcher.Deleted += OnAthleteFileChanged;
         _athleteWatcher.Renamed += OnAthleteFileChanged;
-        _athleteWatcher.Error += OnWatcherError;
+        _athleteWatcher.Error += OnWatcherInvalidated;
+
+        // A recursive watch can stay attached to the old directory after a
+        // rename. Watch only the athletes entry in its parent for replacements.
+        _athleteDirectoryWatcher = new FileSystemWatcher(env.WebRootPath, "athletes")
+        {
+            NotifyFilter = NotifyFilters.DirectoryName
+        };
+        _athleteDirectoryWatcher.Created += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Deleted += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Renamed += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Error += OnWatcherInvalidated;
 
         var failedThumbnails = new List<FailedThumbnail>();
         _reloadLock.Wait();
@@ -181,7 +206,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             // Capture source changes before enumeration. Only consume them once the
             // initial roster and its database-backed competition state are ready.
-            StartAthleteWatcher();
+            EnsureAthleteWatchers();
             var roster = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
             _db.DatabaseChanged += OnDatabaseChanged;
             PublishRoster(roster, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: true);
@@ -190,6 +215,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             Volatile.Write(ref _disposed, 1);
             _db.DatabaseChanged -= OnDatabaseChanged;
+            _athleteDirectoryWatcher.Dispose();
             _athleteWatcher.Dispose();
             throw;
         }
@@ -207,9 +233,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         internal (string Id, string Url)? Upgrade { get; set; }
     }
 
+    // Grouping by athlete loses catalog order and repeats shared panels.
+    // Keep both views of the same read together through roster publication.
+    private sealed class StoryIndex
+    {
+        internal List<AthleteMediaStory> Catalog { get; } = [];
+        internal Dictionary<string, AthleteStories> ByAthlete { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
     private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions,
-        Dictionary<string, AthleteStories> Stories);
-    private Dictionary<string, AthleteStories> _stories = [];
+        StoryIndex Stories);
+    private StoryIndex _stories = new();
     private Dictionary<string, string>? _previewRevisions;
 
     internal string? GetPreviewRevision(string slug)
@@ -252,7 +286,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 var revision = ReadRosterRevision();
                 var (joinDates, pendingJoins) = ReadAthleteJoins();
                 standings = RefreshStandings(joinDates, publishedAtUtc, revision);
-                _eventDataService.SyncAthleteMediaAnnouncements(MediaStories(roster.Stories), standings.SocialDirectory.DisplayName);
+                _eventDataService.SyncAthleteMediaAnnouncements(roster.Stories.Catalog, standings.SocialDirectory.DisplayName);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
@@ -430,7 +464,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         try
         {
-            return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
+            var roster = await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
+            if (roster is not null) return roster;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
@@ -438,16 +473,20 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // expose partial JSON. Retry once if a source notification corroborates it.
             if (!await _reloadSignal.WaitAsync(_debounceInterval).ConfigureAwait(false))
                 throw;
-            _logger?.LogInformation("Athlete files changed during the initial read. Retrying the roster once.");
-            await Task.Delay(_debounceInterval).ConfigureAwait(false);
-            failedThumbnails.Clear();
-            return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
         }
+
+        _logger?.LogInformation("Athlete files changed during the initial read. Retrying the roster once.");
+        await Task.Delay(_debounceInterval).ConfigureAwait(false);
+        _reloadSignal.Wait(0);
+        EnsureAthleteWatchers();
+        failedThumbnails.Clear();
+        return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false)
+            ?? throw new IOException("The athlete directory changed during both startup scans.");
     }
 
-    private static Dictionary<string, AthleteStories> ReadStoryIndex(string webRoot)
+    private static StoryIndex ReadStoryIndex(string webRoot)
     {
-        var result = new Dictionary<string, AthleteStories>(StringComparer.OrdinalIgnoreCase);
+        var result = new StoryIndex();
         var path = Path.Combine(webRoot, "assets", "athlete-media.json");
         if (!File.Exists(path)) return result;
 
@@ -456,11 +495,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             var url = AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString());
             var credits = story.GetProperty("credits");
+            result.Catalog.Add(story.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
             var entry = story.Clone();
             foreach (var credit in credits.EnumerateObject())
             {
-                if (!result.TryGetValue(credit.Name, out var list))
-                    result[credit.Name] = list = new();
+                if (!result.ByAthlete.TryGetValue(credit.Name, out var list))
+                    result.ByAthlete[credit.Name] = list = new();
                 list.Items.Add(entry);
             }
 
@@ -474,7 +514,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                result[slug].Upgrade ??= (id, url);
+                result.ByAthlete[slug].Upgrade ??= (id, url);
             }
         }
 
@@ -505,7 +545,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private async Task<LoadedRoster> LoadAthletesAsync(
+    private async Task<LoadedRoster?> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -555,7 +595,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             athlete.Remove("ProUpgradeStoryId");
             athlete.Remove("ProUpgradeStoryUrl");
             athlete.Remove("StoryCount");
-            if (stories.TryGetValue(folderName, out var media))
+            if (stories.ByAthlete.TryGetValue(folderName, out var media))
             {
                 athlete["StoryCount"] = media.Items.Count;
                 if (media.Upgrade is { } upgrade)
@@ -590,6 +630,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        // A directory swap can leave every path readable but combine profiles
+        // from two rosters. The watcher has already queued a fresh scan.
+        if (Volatile.Read(ref _restartWatchers) != 0) return null;
+
         portraitTime.Start();
         _largestPortraitBytes = portraitBuffer.LargestRead;
         PruneStaleGeneratedProfileAssets(activeGeneratedProfileAssets, cancellationToken);
@@ -639,6 +683,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     await Task.Delay(_debounceInterval, cancellationToken).ConfigureAwait(false);
                 }
                 while (_reloadSignal.Wait(0));
+
+                // Reconnect before reading so an edit during the reload queues
+                // another pass. Keep the last published roster during a swap.
+                EnsureAthleteWatchers();
+                if (!_athleteWatcher.EnableRaisingEvents) continue;
 
                 failedThumbnails = await ReloadFromSourceAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -720,6 +769,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var reloadedAthletes = await LoadAthletesAsync(failedThumbnails, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (reloadedAthletes is null) return [];
             PublishRoster(reloadedAthletes, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: false);
         }
         finally
@@ -733,38 +783,32 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void OnAthleteFileChanged(object sender, FileSystemEventArgs e) => DebounceReload();
 
-    private void StartAthleteWatcher()
+    private void OnWatcherInvalidated(object sender, EventArgs e)
     {
-        // Registering a recursive watch can itself raise Error synchronously.
-        if (Interlocked.Exchange(ref _startingWatcher, 1) != 0)
-            return;
+        // A recursive registration can raise Error synchronously. We already
+        // read the entire roster immediately after connecting the watchers.
+        if (_startingWatcher && e is ErrorEventArgs) return;
 
-        try
-        {
-            _athleteWatcher.EnableRaisingEvents = false;
-            _athleteWatcher.EnableRaisingEvents = true;
-        }
-        finally
-        {
-            Volatile.Write(ref _startingWatcher, 0);
-        }
+        Volatile.Write(ref _restartWatchers, 1);
+        DebounceReload();
     }
 
-    private void OnWatcherError(object sender, ErrorEventArgs e)
+    private void EnsureAthleteWatchers()
     {
-        if (Volatile.Read(ref _disposed) != 0)
-            return;
+        if (Interlocked.Exchange(ref _restartWatchers, 0) == 0) return;
+
+        _startingWatcher = true;
         try
         {
-            StartAthleteWatcher();
-        }
-        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
-        {
+            _athleteDirectoryWatcher.EnableRaisingEvents = false;
+            _athleteDirectoryWatcher.EnableRaisingEvents = true;
+            _athleteWatcher.EnableRaisingEvents = false;
+            if (Directory.Exists(_athleteWatcher.Path))
+                _athleteWatcher.EnableRaisingEvents = true;
         }
         finally
         {
-            // The watcher may have lost events. Reconcile from source after rearming.
-            DebounceReload();
+            _startingWatcher = false;
         }
     }
 
@@ -1151,7 +1195,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     public IReadOnlyList<string> GetLeagueSlugsInRankOrder(string leagueSlug, bool requireBortz = false) =>
         LeagueField(leagueSlug, requireBortz).Select(a => a.Row.Slug).ToArray();
 
-    private IEnumerable<PublicAthlete> LeagueField(string leagueSlug, bool requireBortz = false)
+    private IEnumerable<PublicAthlete> LeagueField(string leagueSlug, bool requireBortz = false) =>
+        LeagueField(GetPublicLeaderboard(), leagueSlug, requireBortz);
+
+    internal static IEnumerable<PublicAthlete> LeagueField(PublicLeaderboardSnapshot snapshot, string leagueSlug, bool requireBortz = false)
     {
         if (string.Equals(leagueSlug, "pheno-improvement", StringComparison.OrdinalIgnoreCase))
             leagueSlug = "improvement";
@@ -1161,7 +1208,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Preserve the sample used for social posts. Pheno uses the full
         // field. Crowd and improvement have no separate Bortz sample.
         if (requireBortz && view.Slug is "crowd" or "improvement" or "bortz-improvement") return [];
-        var field = GetPublicLeaderboard().Order(view.Slug);
+        var field = snapshot.Order(view.Slug);
         return requireBortz && view.Slug != "pheno" ? field.Where(a => a.IsPro) : field;
     }
 
@@ -1263,6 +1310,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_athletes.DeepClone();
     }
 
+    // Signup and acceptance reports need both names, without copying labs or proofs.
+    IReadOnlyList<ActiveAthleteIdentity> IAthleteSnapshotProvider.GetActiveIdentities()
+    {
+        lock (_athletesJsonLock)
+            return ActiveAthleteIdentity.ReadAll(_athletes);
+    }
+
     public JsonObject? GetAthleteSnapshot(string slug)
     {
         lock (_athletesJsonLock)
@@ -1281,36 +1335,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_archivedProfiles.DeepClone();
     }
 
-    internal bool HasPublicProfile(string slug)
+    internal bool HasPublicProfile(string slug) => GetPublicProfileDirectory().Contains(slug);
+
+    internal bool TryResolvePublicFlag(string slug, out FlagRouteInfo flag) =>
+        FlagRouteCatalog.TryResolve(slug, GetPublicProfileDirectory().Flags, out flag);
+
+    internal PublicProfileDirectory GetPublicProfileDirectory()
     {
         lock (_athletesJsonLock)
-            return FindAthleteBySlugLocked(slug) is not null || FindAthleteBySlug(_archivedProfiles, slug) is not null;
-    }
-
-    internal string?[] GetPublicProfileFlags()
-    {
-        lock (_athletesJsonLock)
-            return _athletes.Concat(_archivedProfiles).OfType<JsonObject>().Select(athlete => athlete["Flag"]?.GetValue<string>())
-                .Distinct(StringComparer.Ordinal).ToArray();
-    }
-
-    // Copy only link fields from one publication. No mutable profile, lab or proof data leaves the lock.
-    internal IReadOnlyList<(string Slug, string Name, string? DisplayName, string? Portrait)> GetPublicProfileLinks()
-    {
-        static string? Text(JsonNode? node) =>
-            node is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null;
-
-        lock (_athletesJsonLock)
-        {
-            var links = new List<(string, string, string?, string?)>(_athletes.Count + _archivedProfiles.Count);
-            foreach (var athlete in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
-            {
-                if (Text(athlete["AthleteSlug"]) is not { } slug || Text(athlete["Name"]) is not { } name) continue;
-                links.Add((slug, name, Text(athlete["DisplayName"]),
-                    Text(athlete["ProfilePicThumb"]) ?? Text(athlete["ProfilePicLeaderboardThumb"]) ?? Text(athlete["ProfilePic"])));
-            }
-            return links;
-        }
+            return _publicProfileDirectory ??= new(_athletes.Concat(_archivedProfiles).OfType<JsonObject>());
     }
 
     internal int AthleteCount
@@ -1342,7 +1375,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         var reloadOperationsDrained = _reloadOperations.StopAndDrainAsync();
         _db.DatabaseChanged -= OnDatabaseChanged;
-        _athleteWatcher.Dispose();
         _reloadWorkerCts.Cancel();
 
         try
@@ -1356,6 +1388,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
         }
 
+        _athleteDirectoryWatcher.Dispose();
+        _athleteWatcher.Dispose();
         reloadOperationsDrained.GetAwaiter().GetResult();
         _reloadWorkerCts.Dispose();
         _reloadSignal.Dispose();

@@ -134,6 +134,17 @@ public sealed class AthleteDialogLinkBrowserTests(
             var handles = await page.Locator(".media-contact-handle").AllAsync();
             foreach (var handle in handles)
                 Assert.Equal(contact, await handle.TextContentAsync());
+
+            var label = page.Locator(".leaderboard .media-contact-handle:visible").First;
+            await label.EvaluateAsync("e => e.scrollIntoView({block:'center', behavior:'instant'})");
+            var box = (await label.BoundingBoxAsync())!;
+            var y = box.Y + box.Height / 2;
+            await page.Mouse.MoveAsync(box.X + 1, y);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(box.X + box.Width - 1, y, new() { Steps = 8 });
+            await page.Mouse.UpAsync();
+            Assert.Equal(contact, await page.EvaluateAsync<string>("getSelection().toString()"));
+            await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         }
         else if (path == "/")
         {
@@ -557,7 +568,8 @@ public sealed class AthleteDialogLinkBrowserTests(
             michael["ProfileImageId"] = ProfileImageA;
             michael["DateOfBirth"] = new JsonObject
             {
-                ["Year"] = 1976,
+                // The guess was exact at 50. It stays exact after a birthday.
+                ["Year"] = DateTime.UtcNow.Year - 52,
                 ["Month"] = 1,
                 ["Day"] = 1
             };

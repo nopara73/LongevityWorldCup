@@ -26,17 +26,20 @@ namespace LongevityWorldCup.Website.Business
 
         public string GetDonationAddress() => DonationAddress;
 
-        public Task<decimal> GetBtcUsdAsync(CancellationToken ct = default) => _usdRate.GetAsync(ct);
+        public Task<decimal?> GetBtcUsdAsync(CancellationToken ct = default) => _usdRate.GetAsync(ct);
 
-        public Task<long> GetTotalReceivedSatoshisAsync(CancellationToken ct = default) => _balance.GetAsync(ct);
+        public Task<long?> GetTotalReceivedSatoshisAsync(CancellationToken ct = default) => _balance.GetAsync(ct);
 
-        private async Task<decimal> FetchUsdRateAsync()
+        private async Task<decimal?> FetchUsdRateAsync()
         {
             using var client = _httpClientFactory.CreateClient();
-            return await TryReadAsync(client, "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
+            // CoinGecko rejects anonymous requests without a descriptive User-Agent.
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("LongevityWorldCup/1.0 (+https://longevityworldcup.com)");
+            var rate = await TryReadAsync(client, "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
                        json => ReadRate(json, "bitcoin", "usd"))
-                ?? await TryReadAsync(client, "https://blockchain.info/ticker", json => ReadRate(json, "USD", "last"))
-                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
+                ?? await TryReadAsync(client, "https://blockchain.info/ticker", json => ReadRate(json, "USD", "last"));
+            if (rate is null) _log.LogWarning("Both BTC to USD rate providers are unavailable.");
+            return rate;
         }
 
         private static decimal? ReadRate(string json, string currency, string field)
@@ -46,20 +49,21 @@ namespace LongevityWorldCup.Website.Business
             return rate > 0 ? rate : null;
         }
 
-        private async Task<long> FetchBalanceAsync()
+        private async Task<long?> FetchBalanceAsync()
         {
             using var client = _httpClientFactory.CreateClient();
             var primary = $"https://blockchain.info/q/addressbalance/{DonationAddress}?confirmations={MinConfirmations}";
             var fallback = $"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/balance?confirmations={MinConfirmations}";
-            return await TryReadAsync<long>(client, primary, text =>
+            var balance = await TryReadAsync<long>(client, primary, text =>
                        long.TryParse(text, CultureInfo.InvariantCulture, out var sats) && sats >= 0 ? sats : null)
                 ?? await TryReadAsync<long>(client, fallback, json =>
                 {
                     using var doc = JsonDocument.Parse(json);
                     var sats = doc.RootElement.GetProperty("balance").GetInt64();
                     return sats >= 0 ? sats : null;
-                })
-                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for confirmed UTXO balance.");
+                });
+            if (balance is null) _log.LogWarning("Both confirmed Bitcoin balance providers are unavailable.");
+            return balance;
         }
 
         private async Task<T?> TryReadAsync<T>(HttpClient client, string url, Func<string, T?> parse) where T : struct
@@ -78,21 +82,21 @@ namespace LongevityWorldCup.Website.Business
             }
         }
 
-        private sealed class CachedLookup<T>(IMemoryCache cache, string key, TimeSpan lifetime, Func<Task<T>> fetch)
+        private sealed class CachedLookup<T>(IMemoryCache cache, string key, TimeSpan lifetime, Func<Task<T?>> fetch)
             where T : struct
         {
             private readonly Lock _gate = new();
-            private Task<T>? _refresh;
+            private Task<T?>? _refresh;
 
-            public Task<T> GetAsync(CancellationToken ct)
+            public Task<T?> GetAsync(CancellationToken ct)
             {
-                if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
+                if (ct.IsCancellationRequested) return Task.FromCanceled<T?>(ct);
                 lock (_gate)
                 {
                     // A completed refresh has already published its value, or failed and can be retried.
                     if (_refresh is null || _refresh.IsCompleted)
                     {
-                        if (cache.TryGetValue(key, out T value)) return Task.FromResult(value);
+                        if (cache.TryGetValue(key, out T value)) return Task.FromResult<T?>(value);
                         _refresh = RefreshAsync();
                     }
 
@@ -101,7 +105,12 @@ namespace LongevityWorldCup.Website.Business
                 }
             }
 
-            private async Task<T> RefreshAsync() => cache.Set(key, await fetch(), lifetime);
+            private async Task<T?> RefreshAsync()
+            {
+                var value = await fetch();
+                if (value.HasValue) cache.Set(key, value.Value, lifetime);
+                return value;
+            }
         }
 
         public async Task<int> CheckDonationAddressAndCreateEventsAsync(CancellationToken ct = default)

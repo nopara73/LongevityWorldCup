@@ -89,11 +89,17 @@ img[data-lwc-portrait][data-lwc-portrait-state="loading"] {
        naturalWidth clear. Paint a transparent replacement inside the same frame
        until the current request decodes; the DOM source and alt remain intact. */
     content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E");
+    /* Keep a face in the frame even on a slow connection. The silhouette
+       stays still while the glint travels over it. */
+    --lwc-portrait-ink: color-mix(in srgb, var(--lwc-accent, #087685) 48%, var(--lwc-portrait-shimmer-base));
+    --lwc-portrait-figure:
+        radial-gradient(ellipse 17% 18% at 50% 38%, var(--lwc-portrait-ink) 93%, transparent),
+        radial-gradient(ellipse 35% 32% at 50% 98%, var(--lwc-portrait-ink) 95%, transparent);
     background-image: linear-gradient(100deg,
         transparent 30%,
         color-mix(in srgb, var(--lwc-portrait-shimmer-glint) 92%, transparent) 50%,
-        transparent 70%);
-    background-size: 240% 100%;
+        transparent 70%), var(--lwc-portrait-figure);
+    background-size: 240% 100%, 100% 100%, 100% 100%;
     background-color: var(--lwc-portrait-shimmer-base);
     background-repeat: no-repeat;
     animation: none;
@@ -230,6 +236,7 @@ img[data-lwc-portrait-fallback] {
     }
 
     img[data-lwc-portrait][data-lwc-portrait-state="loading"] {
-        background-image: none;
+        background-image: var(--lwc-portrait-figure);
+        background-size: 100% 100%;
     }
 }

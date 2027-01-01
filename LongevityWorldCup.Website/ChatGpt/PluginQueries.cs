@@ -97,7 +97,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         return (results.Count, results.Select(result =>
         {
             var slug = result.AthleteSlug;
-            var profile = field.FindProfile(slug) ?? field.GetArchivedProfile(slug);
+            var profile = field.FindProfileOrArchive(slug);
             var display = (profile?["DisplayName"] ?? profile?["Name"])?.ToString() ?? slug;
             return new Finish(result.Place, PluginPrivacy.ForDisplay(display), slug.Replace('_', '-'), result.AgeDiff, result.ClockId);
         }));

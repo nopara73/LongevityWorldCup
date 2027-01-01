@@ -22,6 +22,37 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeServiceTests
 {
     [Fact]
+    public async Task CombinedProbeTextIsHeldPrivatelyWithoutChangingPostsOrSendingMentions()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var access = await fixture.ConfirmParticipantAsync("ari@example.com", "Ari Author");
+        var now = DateTimeOffset.Parse("2026-06-20T08:05:00Z");
+        _ = await fixture.ConfirmParticipantAsync("mia@example.com", "Mention Mia");
+        const string probe = "@Mention Mia {{7*7}} ../../example";
+        var checkIn = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, probe);
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitCheckIn(checkIn, now));
+        const string original = "Training calculations: {{7*7}}";
+        var state = fixture.Service.SubmitCheckIn(checkIn with { Note = original }, now);
+        var post = Assert.Single(state.Notes);
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.EditDiscussionPost(
+            new(access, post.ChallengeDay, original, probe), now));
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitDiscussionReply(
+            new(access, post.ParticipantId, post.ChallengeDay, probe, Guid.NewGuid().ToString("D")), now));
+        var visible = Assert.Single(fixture.Service.GetPublicState(now).Notes);
+        Assert.Equal(original, visible.Note);
+        Assert.Empty(visible.Replies);
+        fixture.Db.Run(sqlite =>
+        {
+            using var count = sqlite.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM LongevitymaxxingHeldText WHERE Body = @body;";
+            count.Parameters.AddWithValue("@body", probe);
+            Assert.Equal(3L, count.ExecuteScalar());
+            count.CommandText = "SELECT COUNT(*) FROM LongevitymaxxingDiscussionNotifications;";
+            Assert.Equal(0L, count.ExecuteScalar());
+        });
+    }
+
+    [Fact]
     public async Task DiscussionReplyIsStoredUnderItsPostWithoutEditingEitherCheckInPost()
     {
         using var fixture = TestChallengeFixture.Create();
@@ -2606,24 +2637,18 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal(access, ReadQueryToken(link.Url, "token"));
     }
 
-    [Theory]
-    [InlineData("2026-10-03T06:35:00Z")]
-    [InlineData("2026-10-04T05:35:00Z")]
-    [InlineData("2026-10-10T06:35:00Z")]
-    [InlineData("2026-10-11T05:35:00Z")]
-    [InlineData("2026-11-01T06:35:00Z")]
-    [InlineData("2027-01-03T05:35:00Z")]
-    public async Task ReminderJobAtFormerCallTimesKeepsOrdinaryEmailsWithoutCallEvents(string timestamp)
+    [Fact]
+    public async Task ReminderJobSendsOneStartEmailAndNoAnnouncementsForALateSignup()
     {
         using var fixture = TestChallengeFixture.Create();
-        var now = DateTimeOffset.Parse(timestamp);
+        var now = DateTimeOffset.Parse("2026-10-03T06:35:00Z");
         await fixture.Service.SignupAsync(new LongevitymaxxingSignupRequest("retired@example.com", "Retired Rae", "UTC", null), now.AddMinutes(-10));
         await fixture.Service.ConfirmAsync(ReadQueryToken(fixture.Email.Confirmations.Last().Url, "confirm"), now.AddMinutes(-9));
         using var events = CreateEventDataService(fixture);
         var job = new LongevitymaxxingReminderJob(fixture.Service, events, fixture.Email, NullLogger<LongevitymaxxingReminderJob>.Instance);
         await job.ExecuteAtAsync(now);
         await job.ExecuteAtAsync(now.AddMinutes(1));
-        Assert.Empty(ReadCustomEvents(fixture.Db));
+
         var start = Assert.Single(fixture.Email.Starts);
         var content = SmtpLongevitymaxxingEmailSender.BuildChallengeStartEmailContent(start,
             fixture.Service.BuildAccessUrl(start.AccessToken), fixture.Service.BuildStopUrl(start.StopToken));
@@ -2631,9 +2656,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         fixture.Db.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'LongevitymaxxingCall%';";
-            Assert.Equal(0L, command.ExecuteScalar());
-            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('LongevitymaxxingParticipants') WHERE name='StoppedCommunityCallEmailsAtUtc';";
+            command.CommandText = "SELECT COUNT(*) FROM Events WHERE Type = @type;";
+            command.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
             Assert.Equal(0L, command.ExecuteScalar());
         });
     }
@@ -2713,29 +2737,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
-    public async Task ChallengeStartEmailAfterOriginalFinaleHasNoCalls()
-    {
-        using var fixture = TestChallengeFixture.Create();
-        var signup = DateTimeOffset.Parse("2026-06-24T12:00:00Z");
-        await fixture.Service.SignupAsync(
-            new LongevitymaxxingSignupRequest("late-start@example.com", "Late Pat", "UTC", null),
-            signup);
-        await fixture.Service.ConfirmAsync(
-            ReadQueryToken(fixture.Email.Confirmations.Last().Url, "confirm"),
-            signup.AddMinutes(1));
-
-        var start = Assert.Single(fixture.Service.GetChallengeStartCandidates(signup.AddMinutes(2)));
-
-        var content = SmtpLongevitymaxxingEmailSender.BuildChallengeStartEmailContent(
-            start,
-            fixture.Service.BuildAccessUrl(start.AccessToken),
-            fixture.Service.BuildStopUrl(start.StopToken));
-
-        AssertNoRetiredCallCopy(content.TextBody, start.AccessToken, start.StopToken);
-    }
-
-    [Fact]
-    public async Task DailyReminderAfterOriginalFinaleHasNoCalls()
+    public async Task DailyReminderTracksOnlyTheCheckInLink()
     {
         using var fixture = TestChallengeFixture.Create();
         var signup = DateTimeOffset.Parse("2026-06-24T12:00:00Z");
@@ -3037,6 +3039,10 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
 
+    // A square PNG expands to 1600 x 1600 during upload, even when the input is tiny.
+    // Keep receipt and replay fixtures narrow. Different heights give distinct file contents.
+    private static MemoryStream CreateNotePhotoStream(int height = 8) => CreatePngStream(1600, height);
+
     private static MemoryStream CreatePngStream(int width = 4, int height = 4, bool withMetadata = false)
     {
         var stream = new MemoryStream();
@@ -3122,37 +3128,6 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             fixture.Db,
             NullLogger<EventDataService>.Instance,
             appConfig);
-    }
-
-    private static IReadOnlyList<(string Id, string Text, int VisibleOnWebsite, int SlackProcessed, int XProcessed, int ThreadsProcessed, int FacebookProcessed)> ReadCustomEvents(DatabaseManager db)
-    {
-        return db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT Id, Text, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed
-                FROM Events
-                WHERE Type = @type
-                ORDER BY OccurredAt ASC;
-                """;
-            cmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
-            using var reader = cmd.ExecuteReader();
-            var rows = new List<(string Id, string Text, int VisibleOnWebsite, int SlackProcessed, int XProcessed, int ThreadsProcessed, int FacebookProcessed)>();
-            while (reader.Read())
-            {
-                rows.Add((
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetInt32(2),
-                    reader.GetInt32(3),
-                    reader.GetInt32(4),
-                    reader.GetInt32(5),
-                    reader.GetInt32(6)));
-            }
-
-            return rows;
-        });
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

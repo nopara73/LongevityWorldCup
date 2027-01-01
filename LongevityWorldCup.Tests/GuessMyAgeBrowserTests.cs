@@ -34,6 +34,31 @@ public sealed class GuessMyAgeBrowserTests(
     }
 
     [Fact]
+    public async Task LongRoundRefreshesTheTicketBeforeCountingTheGuess()
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 1000 },
+            ExtraHTTPHeaders = new Dictionary<string, string> { ["X-Forwarded-For"] = "203.0.113.42" }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        var first = await page.RunAndWaitForResponseAsync(
+            () => page.GotoAsync("/athlete/ron-lugbill?guessmyage=1"), "**/api/Guess/ticket?*");
+        Assert.True(first.Ok);
+        await page.Clock.FastForwardAsync(301000);
+        await page.Locator("#gmaEntry").FillAsync("44");
+        var refreshed = page.WaitForResponseAsync("**/api/Guess/ticket?*");
+        var vote = await page.RunAndWaitForResponseAsync(
+            () => page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync(), "**/api/Guess/athlete-age?*");
+        using var ticket = JsonDocument.Parse(await (await refreshed).TextAsync());
+        Assert.Equal(ticket.RootElement.GetProperty("ticket").GetString(), await vote.Request.HeaderValueAsync("X-Guess-Ticket"));
+        using var result = JsonDocument.Parse(await vote.TextAsync());
+        Assert.True(result.RootElement.GetProperty("guessAccepted").GetBoolean());
+    }
+
+    [Fact]
     public async Task PatrickRoute_CompletesAFilteredGuessWithoutAddingItToCrowdAge()
     {
         var app = App;
@@ -540,7 +565,14 @@ public sealed class GuessMyAgeBrowserTests(
             var session = await context.NewCDPSessionAsync(page);
             await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2.5 });
             var tap = await submit.EvaluateAsync<float[]>("""
-                button => {
+                async button => {
+                    // Enlarging the card can scroll the focused slider back into view.
+                    // Let its resize observer run before positioning the touch.
+                    await document.fonts.ready;
+                    await new Promise(resolve => {
+                        const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); });
+                        observer.observe(button);
+                    });
                     button.scrollIntoView({ block: 'end', inline: 'center', behavior: 'instant' });
                     const r = button.getBoundingClientRect(), v = visualViewport;
                     return [r.left + r.width / 2 - v.offsetLeft, r.top + r.height / 2 - v.offsetTop];

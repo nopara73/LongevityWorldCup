@@ -36,7 +36,21 @@
         return normalize({ sort: first('sort'), direction: first('dir'), then: first('then'), thenDirection: first('thenDir') });
     }
     let current = readUrl();
-    let onChange = () => {};
+    // Sorting is available before the rest of the leaderboard script.
+    // Keep the server's choice of filters on each link until the page takes over.
+    let onChange = syncEarlyOrder;
+    function syncEarlyOrder() {
+        current = readUrl();
+        syncControls();
+        for (const link of document.querySelectorAll('#viewAllAthletesBtn, #homeStandings, .home-standings-link')) {
+            const url = writeUrl(new URL(link.href));
+            link.setAttribute('href', url.pathname + url.search + url.hash);
+        }
+    }
+    function bind(callback) {
+        window.removeEventListener('popstate', syncEarlyOrder);
+        onChange = callback;
+    }
     function writeUrl(url, state = current) {
         for (const key of [...url.searchParams.keys()]) if (['sort', 'dir', 'then', 'thendir'].includes(key.toLowerCase())) url.searchParams.delete(key);
         if (state.sort !== 'rank') {
@@ -101,6 +115,11 @@
             || a.rank - b.rank || compare(a.athlete.athleteSlug, b.athlete.athleteSlug, 'asc'));
     }
     const columns = state => (state.sort === 'rank' ? [] : [state.sort, state.then]).filter(key => key && !['rank', 'name', 'metric'].includes(key)).map(key => fields.get(key));
+    function metricLabelFor(view) {
+        if (view === 'improvement') return 'Improvement';
+        if (view === 'bortz-improvement') return 'Bortz improvement';
+        return 'Age reduction';
+    }
     const labelFor = (key, metricLabel) => key === 'metric' ? metricLabel : fields.get(key)?.label || key;
     const accessibleLabelFor = (key, metricLabel) => {
         const unit = fields.get(key)?.unit;
@@ -165,9 +184,12 @@
         const shift = Math.min(Math.max(0, overflow), field.top - top);
         if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
     }
-    function sync(state = current, byFlag = false, metricLabel = 'Age reduction') {
+    // The options and the saved choice arrive with the page. Keep the
+    // picker usable while the directory loads, leaving the published
+    // headings and values together until the new order can be displayed.
+    function syncControls(byFlag = byId('group-flags')?.checked,
+        metricLabel = metricLabelFor(document.querySelector('input[name="leaderboardView"]:checked')?.value)) {
         if (!toggle || !fields.size) return;
-        current = normalize(state);
         toggle.disabled = false;
         toggle.closest('.leaderboard-order-tools').hidden = byFlag;
         if (byFlag) close();
@@ -210,6 +232,12 @@
             if (button.getAttribute('aria-label') !== description) button.setAttribute('aria-label', description);
             if (button.title !== description) button.title = description;
         }
+    }
+    function sync(state = current, byFlag = false, metricLabel = 'Age reduction') {
+        if (!toggle || !fields.size) return;
+        current = normalize(state);
+        syncControls(byFlag, metricLabel);
+        const active = !byFlag && current.sort !== 'rank';
         const leaderboard = document.querySelector('.leaderboard');
         leaderboard?.classList.toggle('leaderboard--ordered', active);
         const display = byFlag ? defaults() : current;
@@ -262,10 +290,11 @@
                     else cell.textContent = text;
                 }
                 if (item?.date) {
+                    if (cell.dataset.orderTested !== item.date) cell.dataset.orderTested = item.date;
                     const title = `${field.label}: ${text} ${field.unit}. Tested ${item.date}`;
                     if (cell.title !== title) { cell.title = title; cell.setAttribute('aria-label', title); }
                 }
-                else { cell.removeAttribute('title'); cell.removeAttribute('aria-label'); }
+                else { cell.removeAttribute('title'); cell.removeAttribute('aria-label'); cell.removeAttribute('data-order-tested'); }
                 if (previous?.nextElementSibling !== cell) previous?.after(cell);
                 previous = cell;
             }
@@ -294,6 +323,8 @@
             }
             select.value = selected;
         }
+        syncControls();
+        window.addEventListener('popstate', syncEarlyOrder);
         toggle.addEventListener('click', () => {
             if (!panel.hidden) close();
             else {
@@ -325,6 +356,7 @@
             commit({ ...current, then: null });
         });
         document.addEventListener('click', event => {
+            if (event.defaultPrevented) return;
             const header = event.target.closest('.leaderboard-column-order')?.closest('th[data-order-key]');
             if (!header) return;
             const key = header.dataset.orderKey;
@@ -365,5 +397,5 @@
             if (event.relatedTarget instanceof Node && !toggle.parentElement.contains(event.relatedTarget)) close();
         });
     }
-    window.LwcLeaderboardOrder = { bind: callback => { onChange = callback; }, getState: () => ({ ...current }), restore: () => { current = readUrl(); }, writeUrl, values, sort, sync, renderValues };
+    window.LwcLeaderboardOrder = { bind, getState: () => ({ ...current }), restore: () => { current = readUrl(); }, writeUrl, values, sort, metricLabelFor, syncControls, sync, renderValues };
 })();

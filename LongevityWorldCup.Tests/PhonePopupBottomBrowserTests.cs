@@ -118,8 +118,10 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         Assert.True(await panel.EvaluateAsync<bool>("e => e.contains(document.activeElement)"));
     }
 
-    [Fact]
-    public async Task TouchRowPreview_LeavesTheGestureAreaClear()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TouchRowPreview_LeavesTheGestureAreaClear(bool ordered)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -128,15 +130,27 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         });
         var page = await context.NewPageAsync();
         await SetBottomInsetAsync(page, 34);
-        await NavigateAndSettleAsync(page, "/leaderboard");
+        await NavigateAndSettleAsync(page, ordered ? "/leaderboard?sort=glucose&then=hba1c" : "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.AddStyleTagAsync(new() { Content = "html { font-size: 22px; }" });
-        var rank = page.Locator("tbody tr[data-athlete-name='Wen Z'] .rank-td");
-        await StickyHeaderPopupBrowserTests.PositionAsync(rank, 325);
-        await rank.TapAsync();
+        var target = ordered
+            ? page.Locator("tbody td[data-order-key='glucose'][title]").First
+            : page.Locator("tbody tr[data-athlete-name='Wen Z'] .rank-td");
+        await StickyHeaderPopupBrowserTests.PositionAsync(target, 325);
+        await target.TapAsync(new() { Force = true }); // The row's name link covers the cell.
         var preview = page.Locator("#leaderboard-peek");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await AssertAboveAsync(preview, 568 - 34);
+        if (ordered)
+        {
+            var results = preview.Locator(".lb-peek-results");
+            await Assertions.Expect(results.Locator(".lb-peek-value")).ToHaveCountAsync(2);
+            await Assertions.Expect(results.Locator(".lb-peek-field").First).ToHaveTextAsync((await target.GetAttributeAsync("data-label"))!);
+            await Assertions.Expect(results.Locator(".lb-peek-result").First).ToHaveTextAsync(await target.InnerTextAsync());
+            var tested = (await target.GetAttributeAsync("title"))!.Split("Tested ")[1];
+            await Assertions.Expect(results).ToContainTextAsync($"Tested {tested}");
+            await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        }
     }
 
     [Fact]
@@ -161,9 +175,8 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await trigger.TapAsync();
         var menu = page.Locator(".lwc-share");
         await Assertions.Expect(menu).ToHaveAttributeAsync("aria-modal", "false");
-        var progress = page.Locator("#site-sticky-progress.visible");
-        await Assertions.Expect(progress).ToBeVisibleAsync();
-        Assert.True(await menu.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= document.querySelector('#site-sticky-progress').getBoundingClientRect().bottom"));
+        await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeHiddenAsync();
+        Assert.True(await menu.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= 0"));
         Assert.True(await menu.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight + 1"));
         await AssertAboveAsync(menu, await dock.EvaluateAsync<double>("e => e.getBoundingClientRect().top"));
 
@@ -233,7 +246,7 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         var athlete = page.Locator(".leaderboard tbody .athlete-name[href='/athlete/michael-lustgarten']");
         var rank = athlete.Locator("xpath=ancestor::tr").Locator(".rank-td");
         await StickyHeaderPopupBrowserTests.PositionAsync(rank, 210);
-        await rank.TapAsync();
+        await rank.TapAsync(new() { Force = true }); // The row's name link covers the rank.
         var preview = page.Locator("#leaderboard-peek");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await AssertAboveAsync(preview, 444);

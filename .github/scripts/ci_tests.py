@@ -25,7 +25,7 @@ def plan_tests(names, timings, count, revision, class_collections=None):
         previous = timings.get(name, {})
         if not isinstance(previous, dict):
             previous = {}
-        seconds = previous.get("seconds", discovered)
+        seconds = previous.get("seconds")
         if not isinstance(seconds, (float, int)) or not 0 < seconds < 86400:
             seconds = discovered
         weights[name] = max(.001, seconds)
@@ -35,8 +35,9 @@ def plan_tests(names, timings, count, revision, class_collections=None):
     class_collections = class_collections or {}
     collection_seconds = defaultdict(lambda: [0.0] * count)
     for name in sorted(cases, key=lambda name: (-weights[name], name)):
-        loads = collection_seconds[class_collections.get(name.rpartition(".")[0])]
-        shard = min(shards, key=lambda shard: (loads[shard["index"]], shard["estimatedSeconds"], shard["index"]))
+        collection = class_collections.get(name.rpartition(".")[0], "")
+        loads = collection_seconds[collection]
+        shard = min(shards, key=lambda s: (loads[s["index"]], s["estimatedSeconds"], s["index"]))
         shard["methods"].append(name)
         shard["estimatedSeconds"] += weights[name]
         loads[shard["index"]] += weights[name]

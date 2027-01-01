@@ -77,7 +77,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             window.lookups = 0;
             window.fetch = async (url, options) => {
                 if (url !== '/api/data/athletes') return fetchNormally(url, options);
-                if (++lookups > 1) return Response.json([{Name:'Avery West', Biomarkers:[]}]);
+                if (++lookups > 1) return Response.json([{Name:'Avery West', CurrentPlacement:42, Biomarkers:[]}]);
                 window.lookupSignal = options.signal;
                 return new Response(new ReadableStream({start(stream) {
                     stream.enqueue(new TextEncoder().encode('[{"Name":'));
@@ -96,6 +96,8 @@ public sealed class PlayAthleteFlowBrowserTests(
         await Assertions.Expect(field).ToHaveValueAsync("Avery");
         await page.GetByRole(AriaRole.Option, new() { Name = "Avery West" }).ClickAsync();
         await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeEnabledAsync();
+        await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+        await Assertions.Expect(page.Locator(".play-dashboard-rank")).ToHaveAttributeAsync("data-rank", "#42");
         Assert.Equal(2, await page.EvaluateAsync<int>("lookups"));
     }
 
@@ -1289,6 +1291,9 @@ public sealed class PlayAthleteFlowBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
+        // Hold the one-second picker timeout while we check the pending request.
+        await page.Clock.InstallAsync();
+        await PauseBrowserClockAsync(page);
         await page.GotoAsync("/select-athlete", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await athleteRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(await page.Locator("#playStartPanel").IsHiddenAsync());
@@ -1299,6 +1304,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             "html => html.classList.contains('play-route-ready')"));
 
         releaseAthletesResponse.SetResult();
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);

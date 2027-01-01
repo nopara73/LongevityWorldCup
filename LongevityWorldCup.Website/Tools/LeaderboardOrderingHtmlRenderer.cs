@@ -1,42 +1,43 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
 public static class LeaderboardOrderingHtmlRenderer
 {
+    // The order fields are fixed. Only the as-of date varies with the published field.
+    private static readonly JsonElement Groups = JsonSerializer.SerializeToElement(
+        LeaderboardOrdering.Fields.GroupBy(field => field.Group).Select(group => new
+        {
+            label = group.Key,
+            fields = group.Select(CatalogEntry)
+        }));
+
     internal static string ApplyCatalog(string html, DateTime asOf) =>
         html.Replace("<!--ORDER-CATALOG-->", JsonSerializer.Serialize(new
         {
             asOf = asOf.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            // Group once and omit trailing defaults to keep the shared homepage catalog small.
-            groups = LeaderboardOrdering.Fields.GroupBy(field => field.Group).Select(group => new
-            {
-                label = group.Key,
-                fields = group.Select(CatalogEntry)
-            })
+            groups = Groups
         }), StringComparison.Ordinal);
 
-    internal static string ApplyControls(string html, PublicLeaderboardSelection selection)
+    internal static void ApplyControls(HtmlTemplateFields fields, PublicLeaderboardSelection selection)
     {
         var state = selection.Ordering;
         var display = selection.DisplayOrdering;
-        html = ReplaceSection(html, "ORDER-PRIMARY", SelectedOption(state.Sort, selection.MetricLabel));
-        html = ReplaceSection(html, "ORDER-SECONDARY", SelectedOption(state.Then, selection.MetricLabel));
-        html = ReplaceSection(html, "ORDER-RANK-HEADER", Header("rank", "Rank", display));
-        html = ReplaceSection(html, "ORDER-NAME-HEADER", Header("name", "Athlete", display));
-        html = ReplaceSection(html, "ORDER-METRIC-HEADER", Header("metric", selection.MetricLabel, display));
-        html = html.Replace("<!--ORDER-EXTRA-HEADERS-->", string.Concat(display.Columns.Select(field => Header(field.Key, field.Label, display, field.Unit))), StringComparison.Ordinal);
+        fields.SetSection("ORDER-PRIMARY", SelectedOption(state.Sort, selection.MetricLabel));
+        fields.SetSection("ORDER-SECONDARY", SelectedOption(state.Then, selection.MetricLabel));
+        fields.SetSection("ORDER-RANK-HEADER", Header("rank", "Rank", display));
+        fields.SetSection("ORDER-NAME-HEADER", Header("name", "Athlete", display));
+        fields.SetSection("ORDER-METRIC-HEADER", Header("metric", selection.MetricLabel, display));
+        fields.Replace("<!--ORDER-EXTRA-HEADERS-->", string.Concat(display.Columns.Select(field => Header(field.Key, field.Label, display, field.Unit))));
         if (display.IsCustom)
         {
-            html = html.Replace("class=\"leaderboard\"", $"class=\"leaderboard leaderboard--ordered\" data-order-columns=\"{display.Columns.Count()}\" data-order-metric=\"{Level(display, "metric")}\"", StringComparison.Ordinal)
-                .Replace("class=\"leaderboard-order-toggle\"", "class=\"leaderboard-order-toggle is-active\"", StringComparison.Ordinal)
-                .Replace("id=\"leaderboardOrderReset\" hidden disabled", "id=\"leaderboardOrderReset\" disabled", StringComparison.Ordinal);
+            fields.Replace("class=\"leaderboard\"", $"class=\"leaderboard leaderboard--ordered\" data-order-columns=\"{display.Columns.Count()}\" data-order-metric=\"{Level(display, "metric")}\"");
+            fields.Replace("class=\"leaderboard-order-toggle\"", "class=\"leaderboard-order-toggle is-active\"");
+            fields.Replace("id=\"leaderboardOrderReset\" hidden disabled", "id=\"leaderboardOrderReset\" disabled");
         }
-        if (selection.ByFlag) html = html.Replace("class=\"leaderboard-order-tools\"", "class=\"leaderboard-order-tools\" hidden", StringComparison.Ordinal);
-        return html;
+        if (selection.ByFlag) fields.Replace("class=\"leaderboard-order-tools\"", "class=\"leaderboard-order-tools\" hidden");
     }
 
     // Wire row: key, label, unit, source key, decimals, direction, kind.
@@ -82,7 +83,7 @@ public static class LeaderboardOrderingHtmlRenderer
     {
         var value = LeaderboardOrdering.Value(row, field.Key);
         var description = $"{field.Label}: {LeaderboardOrdering.Format(value, field)} {field.Unit}. Tested {value.TestDate}";
-        var title = value.TestDate is null ? "" : $" title=\"{E(description)}\" aria-label=\"{E(description)}\"";
+        var title = value.TestDate is null ? "" : $" data-order-tested=\"{E(value.TestDate)}\" title=\"{E(description)}\" aria-label=\"{E(description)}\"";
         var content = value.IsMissing ? "<span class=\"order-missing\" role=\"img\" aria-label=\"Not available\">—</span>" : E(LeaderboardOrdering.Format(value, field));
         return $"<td class=\"leaderboard-order-value\" data-order-key=\"{field.Key}\" data-label=\"{E(field.Label + (field.Unit.Length > 0 ? " (" + field.Unit + ")" : ""))}\"{title}>{content}</td>";
     }
@@ -95,7 +96,5 @@ public static class LeaderboardOrderingHtmlRenderer
         return $"<option value=\"{E(selected ?? "")}\" selected>{E(label)}</option>";
     }
 
-    private static string ReplaceSection(string html, string marker, string content) => Regex.Replace(html,
-        $"<!--{marker}-START-->.*?<!--{marker}-END-->", _ => $"<!--{marker}-START-->{content}<!--{marker}-END-->", RegexOptions.Singleline);
     private static string E(string value) => WebUtility.HtmlEncode(value);
 }

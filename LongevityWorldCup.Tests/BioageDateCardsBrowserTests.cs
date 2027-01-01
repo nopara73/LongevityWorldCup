@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -16,7 +17,8 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
     {
         await using var context = await Browser.NewContextAsync(new()
         {
-            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            // The compact nine-marker sheet needs a shorter viewport to allow a 580px scroll.
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = action == "scroll" ? 650 : 844 },
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
@@ -85,8 +87,10 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
             await route.ContinueAsync();
         });
         var page = await context.NewPageAsync();
+        if (path == "/bortz-age")
+            await page.Clock.SetFixedTimeAsync(SeasonFinalizerService.ClosesAtUtc.AddDays(-2));
         const string positions = """
-            () => ['#dobFieldset', '#blood-draw-date', '#bioageStepOneBackButton', '#lwcToStep2Btn']
+            () => ['#dobFieldset', '#blood-draw-date', '.bioage-cal', '#bioageStepOneBackButton', '#lwcToStep2Btn']
                 .flatMap(selector => {
                     const box = document.querySelector(selector).getBoundingClientRect();
                     return [box.x, box.y, box.width, box.height].map(Math.round);
@@ -106,6 +110,9 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
         await page.WaitForFunctionAsync("() => !!window.LwcBioageDates && !!document.querySelector('.bioage-cal-day')?.textContent");
         var after = await page.EvaluateAsync<int[]>(positions);
         for (var i = 0; i < before.Length; i++) Assert.InRange(Math.Abs(after[i] - before[i]), 0, 1);
+
+        if (path == "/bortz-age")
+            await Assertions.Expect(page.Locator(".season-stamp--field")).ToBeVisibleAsync();
 
         // Either part of the calendar should activate the same native input.
         var draw = page.Locator("#blood-draw-date");

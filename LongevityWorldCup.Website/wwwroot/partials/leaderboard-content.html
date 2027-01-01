@@ -34,8 +34,10 @@
 <!--PODIUM-HEADER-RUNTIME-->
 <!--LEADERBOARD-STYLES-START-->
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_CONTENT_CSS}}">
+<link rel="stylesheet" href="{{ASSET_PAPER_CSS}}" media="print">
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_ORDERING_CSS}}">
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_FILTERS_CSS}}">
+<link rel="stylesheet" href="{{ASSET_RESULT_UNITS_CSS}}">
 <!--LEADERBOARD-STYLES-END-->
 
         <div class="leaderboard-controls">
@@ -56,7 +58,7 @@
                 </div>
             </div>
             <div class="search-wrapper">
-                <div class="search-container" data-aos="fade" data-aos-duration="700" data-aos-delay="700">
+                <div class="search-container">
                     <label for="athleteSearch" class="visually-hidden">Search athletes</label>
                     <input type="search" id="athleteSearch" name="athlete-search" placeholder="Search" aria-label="Search athletes" autocomplete="off" autocapitalize="none" spellcheck="false">
                     <span class="search-icon"><i class="fa fa-search"></i></span>
@@ -74,7 +76,7 @@
                         <i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="leaderboard-order-reset" id="leaderboardOrderReset" hidden disabled aria-label="Clear ordering" title="Clear ordering">
-                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8m0-8-8 8" /></svg>
+                        <i class="fa-solid fa-undo" aria-hidden="true"></i>
                     </button>
                     <div id="leaderboardOrderPanel" class="leaderboard-order-panel" role="group" aria-label="Order athletes" hidden>
                         <button type="button" id="leaderboardOrderSwap" class="leaderboard-order-swap" aria-label="Swap order by and then by" title="Swap order by and then by" disabled>
@@ -106,7 +108,7 @@
                         </div>
                     </div>
                 </div>
-                <button class="sidebar-toggle" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false" title="Show league filters" data-aos="fade" data-aos-duration="700" data-aos-delay="650">
+                <button class="sidebar-toggle" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false" title="Show league filters">
                     <i class="fa fa-sliders-h"></i>
                 </button>
                 </div>
@@ -135,7 +137,6 @@
         </div>
 
         <div class="leaderboard" id="athleteLeaderboard">
-            <!--LEADERBOARD-INITIAL-RAIL-->
             <div class="sidebar" id="leaderboardFilters" data-lwc-no-gesture>
                 <div class="sidebar-grab" aria-hidden="true"></div>
                 <button type="button" class="sidebar-rail" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false">
@@ -253,7 +254,7 @@
                     <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
                     <td class="athlete-td">
                         <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
+                        <span class="leaderboard-name-skeleton skeleton-shimmer"></span>
                     </td>
                     <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
                     <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
@@ -263,7 +264,7 @@
                     <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
                     <td class="athlete-td">
                         <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
+                        <span class="leaderboard-name-skeleton skeleton-shimmer"></span>
                     </td>
                     <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
                     <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
@@ -273,37 +274,7 @@
                     <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
                     <td class="athlete-td">
                         <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
-                    </td>
-                    <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                </tr>
-                <tr class="leaderboard-skeleton-row" aria-hidden="true">
-                    <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
-                    <td class="athlete-td">
-                        <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
-                    </td>
-                    <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                </tr>
-                <tr class="leaderboard-skeleton-row" aria-hidden="true">
-                    <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
-                    <td class="athlete-td">
-                        <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
-                    </td>
-                    <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                    <td class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
-                </tr>
-                <tr class="leaderboard-skeleton-row" aria-hidden="true">
-                    <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
-                    <td class="athlete-td">
-                        <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                        <span class="athlete-name skeleton-shimmer"></span>
+                        <span class="leaderboard-name-skeleton skeleton-shimmer"></span>
                     </td>
                     <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
                     <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
@@ -321,7 +292,6 @@
             <div class="modal-content">
                 <div class="athlete-header-anchor">
                     <div class="modal-sticky-header" id="modalStickyHeader">
-                        <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
                         <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="sticky-header-left">
                             <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
@@ -485,72 +455,18 @@
             </div>
 
         </div>
+<template id="athleteModalDeferredSectionsTemplate">
+    <div class="events-embed" id="athleteHighlights" data-archived-identities="{{ARCHIVED_IDENTITIES}}" hidden></div>
+</template>
 <!--ATHLETE-DIALOG-END-->
     </div>
-
-<!--ATHLETE-DIALOG-DEFERRED-START-->
-<template id="athleteModalDeferredSectionsTemplate">
-    <div class="biomarkers-section" id="athlete-biomarkers">
-        <div class="biomarkers-heading">
-            <h3>Results over time</h3>
-            <p class="biomarker-overview-range"></p>
-        </div>
-        <div id="biomarkerResultList">
-            <table class="biomarker-overview-table" role="table">
-                <caption></caption>
-                <thead>
-                    <tr>
-                        <th scope="col">Result</th>
-                        <th scope="col" class="biomarker-overview-history">History</th>
-                        <th scope="col">Latest</th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
-    </div>
-
-    <div class="events-embed" id="athleteHighlights" data-archived-identities="{{ARCHIVED_IDENTITIES}}" hidden></div>
-
-    <div class="proofs-section" id="athlete-proofs">
-        <div class="proofs-heading">
-            <h3>Proofs</h3>
-            <button type="button" class="proofs-toggle" hidden aria-expanded="false" aria-controls="proofsGallery">Show all proofs</button>
-        </div>
-        <div class="proofs-gallery" id="proofsGallery"></div>
-    </div>
-</template>
-<!--ATHLETE-DIALOG-DEFERRED-END-->
-
-<template id="leaderboardRowTemplate">
-    <tr>
-        <td class="rank-td">
-            <span class="rank"></span>
-        </td>
-        <td class="athlete-td">
-            <a class="portrait-wrapper athlete-profile-link" aria-label="View athlete profile">
-                <img src="" alt="" class="portrait" loading="lazy">
-            </a>
-            <div class="athlete-identity">
-                <a class="athlete-name" title="View stats"><span class="athlete-name-content"></span></a>
-                <span class="athlete-name-links"></span>
-            </div>
-            <div class="badge-section"></div>
-        </td>
-        <td class="sponsor-td"></td>
-        <td data-label="Age reduction" class="age-reduction-td">
-            <span class="age-reduction"></span>
-        </td>
-        <td class="media-contact-td"></td>
-    </tr>
-</template>
 </div>
 
 <!--LEADERBOARD-RUNTIME-SCRIPTS-START-->
 <script type="application/json" id="leaderboardOrderCatalog"><!--ORDER-CATALOG--></script>
 <script src="{{ASSET_LEADERBOARD_ORDERING_JS}}"></script>
+<script src="{{ASSET_RESULT_UNITS_JS}}"></script>
 <script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-media="{{ASSET_ATHLETE_MEDIA_JS}}" data-media-style="{{ASSET_ATHLETE_MEDIA_CSS}}" data-catalog="{{ASSET_ATHLETE_MEDIA_JSON}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
 <script src="{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"></script>
-<script src="{{ASSET_ATHLETE_STORY_JS}}"></script>
 
 <script src="{{ASSET_ATHLETE_HIGHLIGHTS_JS}}" data-highlights-css="{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}" data-events-js="{{ASSET_EVENTS_PAGE_JS}}" data-markup-js="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>

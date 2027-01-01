@@ -35,11 +35,6 @@
             padding: clamp(0.75rem, 3dvh, 2rem) var(--edit-page-pad) 2rem;
         }
 
-        .edit-profile-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         .edit-profile-card {
             container: edit-profile-card / inline-size;
             box-sizing: border-box;
@@ -1174,7 +1169,7 @@
 <body class="play-flow-route">
     <!--HEADER-->
     <main class="edit-profile-main initial-view-main">
-        <div class="edit-profile-card" data-aos="fade" data-aos-duration="700" data-aos-delay="300">
+        <div class="edit-profile-card">
             <div class="edit-profile-visual">
                 <picture>
                     <source srcset="{{ASSET_PLAY_ATHLETE_PLACEHOLDER_WEBP}}" type="image/webp">

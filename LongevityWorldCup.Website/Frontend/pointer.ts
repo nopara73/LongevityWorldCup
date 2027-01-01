@@ -22,6 +22,8 @@ interface LwcPointerApi {
     readonly modality: () => "pointer" | "keyboard" | "touch";
     readonly isStationary: (event: PointerEvent) => boolean;
     readonly refreshRing: () => void;
+    readonly focusFirstResult: (input: HTMLInputElement) => void;
+    readonly refitResult: (active: HTMLElement) => boolean;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
     readonly followEnd: (panel: HTMLElement, deferredContent?: Element | null) => void;
@@ -110,6 +112,7 @@ interface Window {
     tip.append(tipText);
 
     let tipOwner: HTMLElement | null = null;
+    let tipActivationScroll: { x: number; y: number } | null = null;
     let tipShowTimer = 0;
     let tipHideTimer = 0;
     let tipWarmUntil = 0;
@@ -208,7 +211,9 @@ interface Window {
         const height = tip.offsetHeight;
         const centre = rect.left + rect.width / 2;
         const left = Math.min(Math.max(margin, centre - width / 2), viewportWidth - width - margin);
-        const above = bounds.top - gap - height;
+        // Keep a podium score, the athlete’s name and their contact links reachable together.
+        const name = owner.matches(".podium-score") ? owner.parentElement?.querySelector(".name-row") : null;
+        const above = (name?.getBoundingClientRect().top ?? bounds.top) - gap - height;
         // Keep the year buttons above the calendar free for the next click.
         const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
         const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
@@ -243,6 +248,7 @@ interface Window {
         if (tipOwner && tipOwner !== owner) detachTipOwner();
         tipOwner = owner;
         tipText.textContent = text;
+        tipText.style.whiteSpace = owner.dataset.lwcTip?.includes("\n") ? "pre-line" : "";
         const wasOpen = !tip.hidden;
         tip.hidden = false;
         if (supportsPopover && !tip.matches(":popover-open")) {
@@ -276,6 +282,7 @@ interface Window {
         tipAddedDescribedBy = false;
         releaseTitle(tipOwner);
         tipOwner = null;
+        tipActivationScroll = null;
     }
 
     function hideTip(immediate = false): void {
@@ -386,7 +393,10 @@ interface Window {
     document.addEventListener("click", event => {
         if (event.defaultPrevented) return;
         const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-lwc-tip]") : null;
-        if (button) scheduleTip(button, 0, modality === "keyboard" ? "keyboard" : "pointer");
+        if (button) {
+            scheduleTip(button, 0, modality === "keyboard" ? "keyboard" : "pointer");
+            tipActivationScroll = { x: window.scrollX, y: window.scrollY };
+        }
     });
 
     document.addEventListener("pointerout", event => {
@@ -418,6 +428,9 @@ interface Window {
     }, true);
     window.addEventListener("scroll", event => {
         if (!tipOwner || (event.target instanceof Node && tip.contains(event.target))) return;
+        // A scroll that brought the button into view can be reported after activation.
+        if (event.target === document && tipActivationScroll
+            && tipActivationScroll.x === window.scrollX && tipActivationScroll.y === window.scrollY) return;
         // A late profile layout adjustment can scroll the focused result by
         // a few pixels. Keep its pending keyboard tip, or refit the open one.
         if (tipSource === "keyboard" && document.activeElement === tipOwner
@@ -477,7 +490,8 @@ interface Window {
         const key = `${rect.left}|${rect.top}|${width}|${height}`;
         if (key === lastRect) return false;
         lastRect = key;
-        const offset = 3;
+        // A row draws its focus edge inside itself; the halo hugs it outside.
+        const offset = ringTarget.matches("tr[data-athlete-name], tr.leaderboard-waiting-row") ? 0 : 3;
         ring.style.setProperty("--lwc-ring-x", `${rect.left - offset}px`);
         ring.style.setProperty("--lwc-ring-y", `${rect.top - offset}px`);
         ring.style.setProperty("--lwc-ring-w", `${width + offset * 2}px`);
@@ -499,9 +513,9 @@ interface Window {
     }
 
     function radiusFor(element: HTMLElement): string {
+        if (element.matches("tr")) return "6px";
         const style = getComputedStyle(element);
         const radius = parseFloat(style.borderTopLeftRadius) || 0;
-        if (element.matches("tr")) return "6px";
         // A circle stays a circle; everything else gets a soft corner plus the gap.
         const rect = element.getBoundingClientRect();
         if (style.borderTopLeftRadius.endsWith("%") || radius >= Math.min(rect.width, rect.height) / 2 - 1) return "999px";
@@ -512,9 +526,12 @@ interface Window {
         if (!ring.isConnected) document.body.append(ring);
         const glide = ringTarget !== null && ring.classList.contains("is-on") && !reduced.matches;
         ring.classList.toggle("is-gliding", glide);
-        ringTarget = element;
+        // Follow the box the link covers, including a whole Hall of fame placing.
+        const row = element.matches("a.athlete-name") && !root.classList.contains("lb-rows-unlinked")
+            ? element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") : null;
+        ringTarget = row ?? element.closest<HTMLElement>(".archive-table td[data-place]") ?? element;
         lastRect = "";
-        ring.style.setProperty("--lwc-ring-radius", radiusFor(element));
+        ring.style.setProperty("--lwc-ring-radius", radiusFor(ringTarget));
         ring.hidden = false;
         if (!glide) {
             // Appear in place: no travel from wherever the ring last rested.
@@ -599,7 +616,6 @@ interface Window {
         "#athleteLeaderboard > table > tbody",
         ".leaderboard table tbody",
         ".events-board table tbody",
-        ".archive-table tbody",
         ".flag-leaderboard tbody",
         "[data-lwc-arrows='rows']",
     ].join(", ");
@@ -611,6 +627,7 @@ interface Window {
         ".site-menu nav",
         ".footer-links",
         ".podium",
+        ".archive-table tbody",
         ".lmx-tabs",
         "[data-lwc-arrows='line']",
     ].join(", ");
@@ -643,8 +660,8 @@ interface Window {
     const arrivals = new Map<HTMLElement, number>();
     const resultLink = "#athleteLeaderboard :is(a.athlete-name, a.archive-profile, .flag-team > summary)";
 
-    function settleFocus(next: HTMLElement, direction: number): void {
-        next.focus({ preventScroll: true });
+    function settleFocus(next: HTMLElement, direction: number, refit = false): void {
+        if (!refit) next.focus({ preventScroll: true });
         if (document.activeElement !== next) return;
         const row = next.closest<HTMLElement>("tr");
         const rect = next.getBoundingClientRect();
@@ -655,9 +672,10 @@ interface Window {
             : parseFloat(getComputedStyle(root).scrollPaddingTop) || 64;
         // Result links reserve extra space for the pinned tools and table headings.
         const margin = parseFloat(getComputedStyle(next).scrollMarginTop) || 0;
-        const top = header + Math.max(4, margin);
-        const bottom = window.innerHeight - 12;
-        const behavior = reduced.matches ? "auto" : "smooth";
+        // Leave room on the edge where a remembered athlete will be held.
+        const top = header + Math.max(4, margin) + (window.LwcOwnRow?.clearance(next) ?? 0);
+        const bottom = window.innerHeight - 12 - (window.LwcOwnRow?.clearance(next, "bottom") ?? 0);
+        const behavior = refit ? "instant" : reduced.matches ? "auto" : "smooth";
         if (search || next.matches(resultLink)) {
             // A name can be fully visible while its rank or score is cut off.
             // Move only the missing distance, prioritizing focus in a tall row.
@@ -673,7 +691,7 @@ interface Window {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
             if (scroller) next.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
         }
-        if (row && !reduced.matches) {
+        if (!refit && row && !reduced.matches && !row.closest(".archive-table")) {
             window.clearTimeout(arrivals.get(row));
             row.classList.add("lwc-key-arrive");
             arrivals.set(row, window.setTimeout(() => {
@@ -711,22 +729,29 @@ interface Window {
         else if (current !== input) pulseRing("bump", 1);
     }
 
-    function moveInSearch(current: HTMLElement, up: boolean): boolean {
+    function moveInSearch(current: HTMLElement, event: KeyboardEvent): boolean {
+        const { key } = event;
+        const up = key === "ArrowUp";
         const input = document.getElementById("athleteSearch");
         if (!(input instanceof HTMLInputElement) || !input.value.trim()) return false;
         if (current === input) {
             const query = input.value;
-            const atEnd = () => input.selectionStart === query.length && input.selectionEnd === query.length;
-            if (up || !atEnd()) return false;
+            // Enter submits the whole query. Leave arrow keys to the editor
+            // until the caret is at the end.
+            const canLeave = () => key === "Enter" || (input.selectionStart === query.length && input.selectionEnd === query.length);
+            if (up || !canLeave()) return false;
             // Filtering runs on the next frame. Do not follow a stale result
-            // if the reader has kept typing, moved the caret or left.
+            // if the reader has kept typing or left.
             requestAnimationFrame(() => {
-                if (document.activeElement !== input || input.value !== query || !atEnd()) return;
+                if (document.activeElement !== input || input.value !== query || !canLeave()) return;
                 if (document.querySelector("#athleteLeaderboard > table > tbody:is([data-server-rendered], [aria-busy=true])")) return;
                 stepSearch(input, input, false);
             });
         } else {
-            if (!current.matches(resultLink) || !window.getSelection()?.isCollapsed || hasTextSelection(current)) return false;
+            if (!current.matches(resultLink)) return false;
+            // Holding Enter must not open the newly focused profile or expand a team.
+            if (key === "Enter") return event.repeat;
+            if (!window.getSelection()?.isCollapsed || hasTextSelection(current)) return false;
             stepSearch(input, current, up);
         }
         return true;
@@ -760,7 +785,9 @@ interface Window {
         const items = focusablesIn(list).filter(item => item.closest(lineLists) === list);
         const index = items.indexOf(current);
         if (index < 0) return false;
-        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']");
+        // The Hall of fame keeps its table markup when its placings stack.
+        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']")
+            || (list.matches(".archive-table tbody") && getComputedStyle(list).display === "block");
         const forward = vertical ? "ArrowDown" : "ArrowRight";
         const backward = vertical ? "ArrowUp" : "ArrowLeft";
         let target = index;
@@ -851,7 +878,7 @@ interface Window {
         const current = event.target;
         if (!(current instanceof HTMLElement)) return;
         const filterJump = edge && current.matches(".sidebar-panel[aria-modal=true] input[type=checkbox]");
-        if ((event.key === "ArrowDown" || event.key === "ArrowUp") && moveInSearch(current, event.key === "ArrowUp")) {
+        if ((event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter") && moveInSearch(current, event)) {
             event.preventDefault();
             return;
         }
@@ -948,6 +975,12 @@ interface Window {
         modality: () => modality,
         isStationary: event => stationaryMoves.has(event),
         refreshRing,
+        focusFirstResult: input => stepSearch(input, input, false),
+        refitResult: active => {
+            if (!active.matches(resultLink)) return false;
+            settleFocus(active, 0, true);
+            return true;
+        },
         hideTip: () => hideTip(true),
         hasTextSelection,
         followEnd,

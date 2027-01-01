@@ -201,7 +201,7 @@ public sealed class AthleteOgImageService
                 });
                 return;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _log.LogWarning(ex, "Failed to render athlete profile image for {Slug}", payload.InternalSlug);
             }

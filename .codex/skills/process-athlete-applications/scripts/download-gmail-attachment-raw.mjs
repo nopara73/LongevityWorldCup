@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
@@ -646,12 +647,26 @@ async function main() {
     });
 
     const savedPath = resolveOutputPath(args.out, attachment.filename);
+    const privateLab = /^private-labs-/i.test(attachment.filename ?? '');
+    if (privateLab) {
+      // These ZIPs contain the original reports. Keep the ordinary ApplicationReviewer
+      // destination off limits even when an operator passes it explicitly.
+      const id = /^private-labs-([a-f0-9]{32})(?:-\d+-of-\d+)?\.zip$/.exec(attachment.filename)?.[1];
+      let dir = fileURLToPath(new URL('../../../../', import.meta.url));
+      if (!id || resolve(savedPath) !== join(dir, '.artifacts', 'pending-lab-reviews', id, attachment.filename))
+        throw new Error('Save private labs only to .artifacts/pending-lab-reviews/<id>/ with the original filename.');
+      for (const name of ['.artifacts', 'pending-lab-reviews', id]) {
+        dir = join(dir, name);
+        if (!existsSync(dir)) await mkdir(dir, { mode: 0o700 });
+        if (!lstatSync(dir).isDirectory()) throw new Error('Expected a private directory.');
+      }
+    }
     if (existsSync(savedPath) && !args.overwrite) {
       throw new Error(`${savedPath} already exists. Pass --overwrite to replace it.`);
     }
 
     await mkdir(dirname(savedPath), { recursive: true });
-    await writeFile(savedPath, attachment.bytes);
+    await writeFile(savedPath, attachment.bytes, privateLab ? { flag: 'wx', mode: 0o600 } : undefined);
 
     const sha256 = createHash('sha256').update(attachment.bytes).digest('hex');
     const output = {

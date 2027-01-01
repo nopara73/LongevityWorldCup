@@ -657,6 +657,36 @@ public sealed class ProofUploadBrowserTests(
     }
 
     [Fact]
+    public async Task DelayedReceipt_DoesNotFinishARequestReplacedInAnotherTab()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await RoutePageDependenciesAsync(context, delayProofHelper: false);
+        var page = await context.NewPageAsync();
+        var other = await context.NewPageAsync();
+        foreach (var tab in new[] { page, other })
+        {
+            await tab.GotoAsync("/");
+            await tab.WaitForFunctionAsync("() => typeof window.tryRecoverPendingApplicationSubmission === 'function'");
+        }
+
+        var request = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/application/submission-status", route => request.TrySetResult(route));
+        const string Remember = """
+            id => window.rememberPendingApplicationSubmission({
+                submissionId: id, payloadFingerprint: id, submissionKind: 'edit-request', applicantName: 'Fixture'
+            })
+            """;
+        await page.EvaluateAsync(Remember, "first");
+        var recovery = page.EvaluateAsync<bool>("async () => !!await window.tryRecoverPendingApplicationSubmission('edit-request')");
+        var status = await request.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await other.EvaluateAsync(Remember, "next");
+        await status.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
+
+        Assert.False(await recovery);
+        Assert.Equal("next", await page.EvaluateAsync<string>("() => window.getPendingApplicationSubmission('edit-request').submissionId"));
+    }
+
+    [Fact]
     public async Task LostResultReceipt_SurvivesAnInterveningProfileEditAndReload()
     {
         await using var context = await NewContextAsync(Browser, App);
@@ -769,19 +799,30 @@ public sealed class ProofUploadBrowserTests(
         {
             Status = 200,
             ContentType = "application/json",
-            Body = JsonSerializer.Serialize(new { checkedInvoice = true, isPaid, notificationSent = false, alreadyNotified = false })
+            Body = JsonSerializer.Serialize(new { checkedInvoice = true, isPaid, status = isPaid ? "Settled" : "New", notificationSent = false, alreadyNotified = false })
+        }));
+        await context.RouteAsync("**/api/application/submission-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"success":true,"invoiceId":"review-invoice","paymentRequired":true,"checkoutLink":"https://pay.example.test/i/review-invoice"}"""
         }));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => typeof window.rememberPendingApplicationSubmission === 'function'");
         await page.EvaluateAsync("""
             newer => {
-                const payment = JSON.stringify({invoiceId:'review-invoice', submissionId:'paid-submission', accountEmail:'review@example.test'});
+                const payment = JSON.stringify({
+                    invoiceId: 'review-invoice', submissionId: 'paid-submission', accountEmail: 'review@example.test',
+                    submissionType: 'application', canResumeCheckout: true
+                });
                 sessionStorage.setItem('pendingPaymentInvoice', payment);
                 localStorage.setItem('pendingPaymentInvoicePersistent', payment);
-                localStorage.setItem('pendingApplicationSubmission', JSON.stringify({
-                    submissionId: newer ? 'newer-submission' : 'paid-submission',
-                    payloadFingerprint:'review-test', submissionKind:'full-application', createdAt:Date.now()
-                }));
+                const remember = id => window.rememberPendingApplicationSubmission({
+                    submissionId: id, payloadFingerprint: id, submissionKind: 'full-application'
+                });
+                remember('other-submission');
+                remember('paid-submission');
+                if (newer) remember('newer-submission');
             }
             """, newerSubmission);
 
@@ -803,6 +844,15 @@ public sealed class ProofUploadBrowserTests(
                 await page.WaitForFunctionAsync("() => localStorage.getItem('pendingPaymentInvoicePersistent') === null");
                 if (!newerSubmission)
                     Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('pendingApplicationSubmission')"));
+                // The visitor can leave as soon as the receipt shows payment.
+                var retries = await page.EvaluateAsync<string[]>(
+                    "JSON.parse(localStorage.getItem('pendingApplicationIds') || '[]').map(item => item.submissionId)");
+                string[] expected = newerSubmission ? ["other-submission", "newer-submission"] : ["other-submission"];
+                Assert.Equal(expected, retries);
+            }
+            else
+            {
+                await Assertions.Expect(page.Locator("#reviewCheckout")).ToBeVisibleAsync();
             }
         }
         finally

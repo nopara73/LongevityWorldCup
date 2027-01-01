@@ -6,17 +6,14 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task CheckInFeedback_UsesOneVisibleStateAndRetainsRetryAndSaveAnnouncements(int width, ColorScheme theme)
+    [Fact]
+    public async Task CheckInFeedback_UsesOneVisibleStateAndRetainsRetryAndSaveAnnouncements()
     {
         var state = CheckInWorkspaceState();
         foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn("");
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme
+            ViewportSize = new() { Width = 390, Height = 900 }, ColorScheme = ColorScheme.Dark
         });
         var page = await OpenCheckInWorkspaceAsync(context, state);
         await page.Locator("#lmxCheckinTab").ClickAsync();

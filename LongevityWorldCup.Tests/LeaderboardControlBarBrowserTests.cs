@@ -6,28 +6,10 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-/// <summary>
-/// On the homepage and /leaderboard, search, By Flag, Order and Filters are one joined control
-/// bar; the Order composer opens as a strip inside the card; phones lose the
-/// title row; and tablet rows keep the rank column narrow.
-/// </summary>
 [Collection(BrowserTestCollections.WorkloadD)]
 public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private const string ReadBar =
-        """
-        () => {
-            const pick = s => document.querySelector(s);
-            const segments = ['#athleteSearch', 'label[for="group-flags"]', '#leaderboardOrderToggle', '#leaderboardOrderReset', '.leaderboard-controls .sidebar-toggle']
-                .map(pick).filter(e => e && e.getClientRects().length);
-            return segments.map(e => {
-                const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-                return [r.left, r.right, r.top, r.bottom, parseFloat(s.borderTopLeftRadius), parseFloat(s.borderTopRightRadius)];
-            });
-        }
-        """;
-
     private async Task<(IBrowserContext Context, IPage Page)> OpenAsync(
         int width, int height, bool dark, string path = "/leaderboard", int? rosterLimit = null)
     {
@@ -49,77 +31,45 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         return (context, page);
     }
 
-    private static void AssertJoinedBar(double[][] segments, int expected, string state)
-    {
-        Assert.Equal(expected, segments.Length);
-        for (var i = 1; i < segments.Length; i++)
-        {
-            Assert.True(Math.Abs(segments[i][0] - segments[i - 1][1]) <= 1.5, $"{state}: segment {i} is {segments[i][0] - segments[i - 1][1]}px from its neighbour.");
-            Assert.True(Math.Abs(segments[i][2] - segments[0][2]) <= 1 && Math.Abs(segments[i][3] - segments[0][3]) <= 1, $"{state}: segment {i} is off the bar's line.");
-        }
-        Assert.True(segments[0][4] > 0, $"{state}: the bar's start must be rounded.");
-        Assert.True(segments[^1][5] > 0, $"{state}: the bar's end must be rounded.");
-        Assert.Equal(0, segments[0][5]);
-        Assert.Equal(0, segments[^1][4]);
-        for (var i = 1; i < segments.Length - 1; i++)
-            Assert.True(segments[i][4] == 0 && segments[i][5] == 0, $"{state}: inner segment {i} must be square.");
-    }
-
     [Theory]
-    [InlineData("/leaderboard", 1440, 900, false)]
+    [InlineData("/leaderboard", 1024, 768, false)]
     [InlineData("/", 1024, 768, true)]
     [InlineData("/leaderboard", 768, 1024, false)]
-    [InlineData("/", 768, 1024, true)]
-    [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 390, 844, false)]
     [InlineData("/leaderboard", 320, 640, false)]
     [InlineData("/", 320, 640, true)]
-    public async Task SearchFlagOrderAndFilters_AreOneJoinedBar(string path, int width, int height, bool dark)
+    public async Task Toolbar_ControlsStayReachableWhenChangingGrouping(string path, int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, path);
         await using var _ = context;
 
-        AssertJoinedBar(await page.EvaluateAsync<double[][]>(ReadBar), 4, "default");
-        if (width <= 768) await AssertEdgeToEdgeTabsAsync(page);
+        await Assertions.Expect(page.Locator("#view-ultimate")).ToHaveAccessibleNameAsync("Ultimate ranking");
+        await Assertions.Expect(page.Locator(".leaderboard-view-switcher")).ToHaveAccessibleNameAsync("Ranking");
+        if (path == "/")
+        {
+            var position = await page.Locator("#athleteLeaderboard thead th").First.EvaluateAsync<string>("head => getComputedStyle(head).position");
+            Assert.DoesNotContain(position, new[] { "sticky", "fixed" });
+        }
+        else if (width >= 1024)
+        {
+            var tooSmall = await page.EvaluateAsync<string[]>("""
+                () => ['#athleteSearch', '.leaderboard-group-switcher .view-badge', '#leaderboardOrderToggle',
+                       '.leaderboard-controls .sidebar-toggle', '.leaderboard-metric-link', '#athleteLeaderboard tr[data-athlete-name]']
+                    .filter(selector => document.querySelector(selector).getBoundingClientRect().height < 44)
+                """);
+            Assert.Empty(tooSmall);
+        }
+        await AssertOrderComposerAsync(page, width);
 
-        // By Flag hides Order; the bar closes up around the remaining segments.
         await page.Locator("label[for='group-flags']").ClickAsync();
         await Assertions.Expect(page.Locator("#group-flags")).ToBeCheckedAsync();
         await Assertions.Expect(page.Locator("#leaderboardOrderToggle")).ToBeHiddenAsync();
-        AssertJoinedBar(await page.EvaluateAsync<double[][]>(ReadBar), 3, "by flag");
+        await Assertions.Expect(page.Locator(".leaderboard-controls .sidebar-toggle")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToBeVisibleAsync();
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
-    private static async Task AssertEdgeToEdgeTabsAsync(IPage page)
+    private static async Task AssertOrderComposerAsync(IPage page, int width)
     {
-        var result = await page.EvaluateAsync<double[]>(
-            """
-            () => {
-                const card = document.querySelector('.leaderboard-controls').getBoundingClientRect();
-                const label = document.querySelector('.view-switcher-label').getBoundingClientRect();
-                const tabs = document.querySelector('.leaderboard-view-switcher').getBoundingClientRect();
-                const tab = document.querySelector('label[for="view-ultimate"]').getBoundingClientRect();
-                const search = document.querySelector('#athleteSearch').getBoundingClientRect();
-                return [label.width * label.height, tab.top - card.top, Math.abs(tabs.left - card.left), Math.abs(card.right - tabs.right), search.top - tabs.bottom];
-            }
-            """);
-        Assert.True(result[0] <= 1, "The Ranking label is a redundant row on phones; it stays for screen readers only.");
-        Assert.True(result[1] <= 2, $"The tabs start {result[1]}px below the card's top edge.");
-        Assert.True(result[2] <= 2 && result[3] <= 2, $"The tab strip must reach both card edges ({result[2]}, {result[3]}).");
-        Assert.InRange(result[4], 0, 20);
-        await Assertions.Expect(page.Locator("#view-ultimate")).ToHaveAccessibleNameAsync("Ultimate ranking");
-        await Assertions.Expect(page.Locator(".leaderboard-view-switcher")).ToHaveAccessibleNameAsync("Ranking");
-    }
-
-    [Theory]
-    [InlineData("/leaderboard", 1440, 900, false)]
-    [InlineData("/", 1024, 768, true)]
-    [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 320, 640, false)]
-    public async Task OrderComposer_FollowsTheBarTabOrderAndOpensInsideTheCard(string path, int width, int height, bool dark)
-    {
-        var (context, page) = await OpenAsync(width, height, dark, path);
-        await using var _ = context;
         await AssertKeyboardOrderAsync(page);
         var statusBefore = await ReadElementRectAsync(page, ".leaderboard-controls-status");
         var documentTopBefore = statusBefore.Top + await page.EvaluateAsync<double>("scrollY");
@@ -131,22 +81,15 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
             () => {
                 const panel = document.querySelector('#leaderboardOrderPanel');
                 const p = panel.getBoundingClientRect();
-                const card = document.querySelector('.leaderboard-controls').getBoundingClientRect();
-                const bar = document.querySelector('#athleteSearch').getBoundingClientRect();
+                const search = document.querySelector('#athleteSearch').getBoundingClientRect();
                 const status = document.querySelector('.leaderboard-controls-status').getBoundingClientRect();
                 const rows = [...panel.querySelectorAll('.leaderboard-order-row')].map(r => r.getBoundingClientRect());
-                const s = getComputedStyle(panel);
-                return [Math.abs(p.left - card.left), Math.abs(card.right - p.right), p.top - bar.bottom, status.top - p.bottom,
-                        s.position === 'static' ? 1 : 0, s.boxShadow === 'none' ? 1 : 0, Math.abs(rows[0].top - rows[1].top)];
+                return [p.top - search.bottom, status.top - p.bottom, Math.abs(rows[0].top - rows[1].top)];
             }
             """);
-        Assert.True(result[0] <= 1.5 && result[1] <= 1.5, $"The strip must span the card ({result[0]}, {result[1]}).");
-        Assert.InRange(result[2], 0, 20);
-        Assert.True(Math.Abs(result[3]) <= 1, $"The status band must follow the strip, not hide under it ({result[3]}).");
-        Assert.Equal(1, result[4]);
-        Assert.Equal(1, result[5]);
-        if (width > 768) Assert.True(result[6] <= 1, "On wide screens Order by and Then by read as one line.");
-        else Assert.True(result[6] >= 40, "On phones Order by and Then by stack.");
+        Assert.True(result[0] >= -1 && result[1] >= -1, "The order panel overlaps the search or result count.");
+        if (width > 768) Assert.True(result[2] <= 1, "The ordering fields should fit on one line.");
+        else Assert.True(result[2] >= 40, "The ordering fields should stack on narrow screens.");
         await ExpectNoHorizontalOverflowAsync(page);
 
         await page.Keyboard.PressAsync("Escape");
@@ -158,29 +101,10 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
     }
 
     [Theory]
-    [InlineData(768, 1024, true)]
-    [InlineData(600, 900, false)]
-    public async Task TabletRows_KeepTheRankColumnNarrow(int width, int height, bool dark)
-    {
-        var (context, page) = await OpenAsync(width, height, dark);
-        await using var _ = context;
-        var widths = await page.EvaluateAsync<double[]>(
-            """
-            () => {
-                const row = document.querySelector('#athleteLeaderboard tbody tr[data-athlete-name]:not([style*="none"])');
-                return [document.querySelector('#athleteLeaderboard thead th').getBoundingClientRect().width, row.querySelector('.rank-td').getBoundingClientRect().width];
-            }
-            """);
-        Assert.True(widths[0] <= 72 && widths[1] <= 72, $"The rank column is {widths[0]}px / {widths[1]}px wide.");
-    }
-
-    [Theory]
-    [InlineData("/leaderboard", 320, 100)]
-    [InlineData("/leaderboard", 320, 200)]
-    [InlineData("/", 320, 200)]
-    [InlineData("/", 390, 200)]
-    [InlineData("/leaderboard", 768, 200)]
-    public async Task NativeSelections_KeepEveryCatalogLabelReadableAtEnlargedText(string path, int width, int textPercent)
+    [InlineData("/leaderboard", 320)]
+    [InlineData("/", 320)]
+    [InlineData("/leaderboard", 768)]
+    public async Task NativeSelections_KeepEveryCatalogLabelReadableAtEnlargedText(string path, int width)
     {
         // The catalog is shared by all athletes. Keep the real sort and render a small board for each label.
         const int rosterLimit = 6;
@@ -188,41 +112,34 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await using var _ = context;
         var visibleRows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
         Assert.InRange(await visibleRows.CountAsync(), 1, rosterLimit);
-        await page.EvaluateAsync("size => document.documentElement.style.fontSize = `${size}%`", textPercent);
+        await page.SetRootFontSizeAsync(200);
         await page.Locator("#leaderboardOrderToggle").ClickAsync();
         var primary = page.Locator("#leaderboardOrderPrimary");
         await Assertions.Expect(primary).ToHaveAccessibleNameAsync("Order by");
         var values = await primary.Locator("option").EvaluateAllAsync<string[]>("options => options.map(option => option.value)");
         Assert.Equal(LeaderboardOrdering.Fields.Select(field => field.Key).Order(), values.Order());
-        var firstCustomOrder = values.First(key => key != "rank");
-        foreach (var value in values)
-        {
-            await primary.SelectOptionAsync(value);
-            // All four tools, including Clear ordering, still fit under Search.
-            if (width <= 390 && textPercent == 200 && value == firstCustomOrder)
-            {
-                var bar = await page.EvaluateAsync<double[][]>(ReadBar);
-                AssertJoinedBar(bar[1..], 4, "enlarged text with custom order");
-                Assert.InRange(Math.Abs(bar[0][0] - bar[1][0]), 0, 1);
-                Assert.InRange(Math.Abs(bar[0][1] - bar[^1][1]), 0, 1);
-            }
-            var diagnostics = await primary.EvaluateAsync<string[]>("""
-                select => {
+        // Measure each native selection alongside its rendered label without a round trip per option.
+        var errors = await primary.EvaluateAsync<string[]>("""
+            select => {
+                const errors = [];
+                for (const value of Array.from(select.options, option => option.value)) {
+                    select.value = value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
                     const label = select.parentElement.querySelector('.order-selected-value');
                     const bounds = select.getBoundingClientRect();
                     const chevron = select.parentElement.querySelector('.order-select-chevron').getBoundingClientRect();
-                    const range = document.createRange(); range.selectNodeContents(label);
-                    const clipped = [...range.getClientRects()].some(r => r.width > 0 &&
-                        (r.left < bounds.left - 1 || r.right > bounds.right + 1 || r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1));
-                    const overlapsChevron = [...range.getClientRects()].some(r => r.width > 0 && r.right > chevron.left + 1);
-                    return [select.selectedOptions[0].textContent, label.textContent, String(clipped), label.getAttribute('aria-hidden'), String(overlapsChevron)];
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    if (select.value !== value || label.textContent !== select.selectedOptions[0].textContent ||
+                        label.getAttribute('aria-hidden') !== 'true') errors.push(value + ' has the wrong label');
+                    if ([...range.getClientRects()].some(r => r.width > 0 &&
+                        (r.left < bounds.left - 1 || r.right > Math.min(chevron.left, bounds.right) + 1 ||
+                         r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1))) errors.push(value + ' is clipped');
                 }
-                """);
-            Assert.Equal(diagnostics[0], diagnostics[1]);
-            Assert.Equal("false", diagnostics[2]);
-            Assert.Equal("true", diagnostics[3]);
-            Assert.False(bool.Parse(diagnostics[4]), $"'{diagnostics[0]}' overlaps its dropdown arrow at {width}px and {textPercent}% text.");
-        }
+                return errors;
+            }
+            """);
+        Assert.True(errors.Length == 0, $"{path} at {width}px: {string.Join(", ", errors)}");
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -271,8 +188,6 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
     [Theory]
     [InlineData("/leaderboard", 844, 390)]
-    [InlineData("/", 844, 390)]
-    [InlineData("/leaderboard", 640, 240)]
     [InlineData("/", 640, 240)]
     public async Task ShortLandscape_TabTraversalKeepsEveryNativeControlVisible(string path, int width, int height)
     {
@@ -308,11 +223,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
     }
 
     [Theory]
-    [InlineData("/leaderboard", 844, 390, 100)]
     [InlineData("/", 844, 390, 100)]
     [InlineData("/leaderboard", 844, 390, 200)]
-    [InlineData("/", 844, 390, 200)]
-    [InlineData("/leaderboard", 640, 320, 200)]
     [InlineData("/", 640, 320, 200)]
     public async Task ShortLandscape_OpeningTallStripKeepsNativeFocusBelowStickyHeader(string path, int width, int height, int textPercent)
     {

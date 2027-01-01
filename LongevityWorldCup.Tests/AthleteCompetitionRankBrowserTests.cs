@@ -329,7 +329,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         {
             if (rank != 37) await page.EvaluateAsync("rank => location.hash = 'rank-' + rank", rank);
             await Assertions.Expect(page.Locator("tr[aria-current='location'] .rank")).ToHaveTextAsync(rank.ToString());
-            await page.WaitForFunctionAsync("""
+            const string inContext = """
                 rank => {
                     const context = document.getElementById('rank-' + Math.max(1, rank - 1));
                     const target = document.getElementById('rank-' + rank);
@@ -339,7 +339,16 @@ public sealed class AthleteCompetitionRankBrowserTests(
                     const gap = context.getBoundingClientRect().top - top;
                     return gap >= -1 && gap <= 8 && target.getBoundingClientRect().bottom <= innerHeight;
                 }
-                """, rank);
+                """;
+            await page.WaitForFunctionAsync(inContext, rank);
+            if (rank == 37)
+            {
+                // Rotate within the compact layout and across the tablet breakpoint.
+                await page.SetViewportSizeAsync(width == 390 ? 844 : 768, width);
+                await page.WaitForFunctionAsync(inContext, rank);
+                await page.SetViewportSizeAsync(width, 844);
+                await page.WaitForFunctionAsync(inContext, rank);
+            }
         }
 
         if (width <= 768)

@@ -246,6 +246,68 @@ public class XApiClient
         return null;
     }
 
+    internal bool IsPreview => _env.IsDevelopment();
+
+    internal async Task<XPostMetrics?> ReadMetricsAsync(string id, CancellationToken cancellationToken)
+    {
+        if (IsPreview || !ulong.TryParse(id, out _)) return null;
+        var url = $"https://api.x.com/2/tweets/{id}?tweet.fields=public_metrics%2Cnon_public_metrics";
+        using var doc = await ReadXAsync(url, cancellationToken);
+        if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.GetProperty("id").GetString() != id)
+            return null;
+
+        long? Count(string group, string key) =>
+            data.TryGetProperty(group, out var metrics) && metrics.TryGetProperty(key, out var field) &&
+            field.ValueKind == JsonValueKind.Number && field.TryGetInt64(out var n) ? n : null;
+        var impressions = Count("public_metrics", "impression_count") ?? Count("non_public_metrics", "impression_count");
+        var clicks = Count("non_public_metrics", "url_link_clicks");
+        if (impressions is null && clicks is null) return null;
+
+        var reposts = Count("public_metrics", "retweet_count");
+        bool? ownerReposted = reposts == 0 ? false : null;
+        if (reposts > 0)
+        {
+            // Check one page at most. Never infer absence from a partial list
+            // and never let this optional lookup discard the post metrics.
+            try
+            {
+                using var list = await ReadXAsync($"https://api.x.com/2/tweets/{id}/retweeted_by?max_results=10", cancellationToken);
+                if (list is not null && list.RootElement.TryGetProperty("data", out var users))
+                {
+                    if (users.EnumerateArray().Any(u => string.Equals(u.GetProperty("username").GetString(),
+                        "nopara73", StringComparison.OrdinalIgnoreCase))) ownerReposted = true;
+                    else if (users.GetArrayLength() == reposts) ownerReposted = false;
+                }
+            }
+            catch (Exception ex) { _log.LogWarning(ex, "X repost lookup unavailable for {Id}", id); }
+        }
+        return new(impressions, clicks, Count("non_public_metrics", "user_profile_clicks"),
+            Count("public_metrics", "like_count"), Count("public_metrics", "reply_count"), reposts, ownerReposted);
+    }
+
+    private async Task<JsonDocument?> ReadXAsync(string url, CancellationToken cancellationToken)
+    {
+        var oauth = GetOAuth1Credentials();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            var token = GetAccessToken();
+            if (oauth is { } credentials)
+                req.Headers.TryAddWithoutValidation("Authorization", BuildOAuth1AuthorizationHeader(HttpMethod.Get, url,
+                    credentials.ConsumerKey, credentials.ConsumerSecret, credentials.AccessToken, credentials.AccessTokenSecret));
+            else if (!string.IsNullOrWhiteSpace(token))
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            else return null;
+
+            using var response = await _http.SendAsync(req, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized && oauth is null && attempt == 0 &&
+                await TryRefreshTokenAsync(token)) continue;
+            response.EnsureSuccessStatusCode();
+            return JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        }
+        return null;
+    }
+
     private string? GetAccessToken()
     {
         return _config.XAccessToken;

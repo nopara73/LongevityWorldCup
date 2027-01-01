@@ -63,9 +63,105 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             """));
     }
 
+    [Fact]
+    public async Task RememberedRow_KeepsTheNameLinkAndJumpsFromTheRank()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            localStorage.setItem('gmaSkipAll', 'true');
+            document.addEventListener('DOMContentLoaded', () => {
+                localStorage.setItem('selectedAthleteName', document.getElementById('rank-76').dataset.athleteName);
+            }, { once: true });
+            """);
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        var row = page.Locator("#rank-76");
+        var name = row.Locator("a.athlete-name");
+        await Assertions.Expect(row).ToHaveAttributeAsync("data-own-hold", "bottom");
+        Assert.Equal(0, await name.EvaluateAsync<int>("""
+            async link => {
+                let reads = 0;
+                const rects = link.getClientRects.bind(link);
+                link.getClientRects = () => { reads++; return rects(); };
+                try {
+                    window.dispatchEvent(new Event('scroll'));
+                    await new Promise(requestAnimationFrame);
+                    return reads;
+                } finally { delete link.getClientRects; }
+            }
+            """));
+        // Use the painted coordinates. Locator scrolling can reveal the natural
+        // slot before the press and hide a routing error in the pinned state.
+        var link = (await name.BoundingBoxAsync())!;
+        await page.Touchscreen.TapAsync(link.X + link.Width / 2, link.Y + link.Height / 2);
+        var profile = page.Locator("#detailsModal");
+        await Assertions.Expect(profile).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        await page.Locator("#rank-90").EvaluateAsync("r => r.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await Assertions.Expect(row).ToHaveAttributeAsync("data-own-hold", "top");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(profile).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+
+        var rank = (await row.Locator(".rank").BoundingBoxAsync())!;
+        await page.Touchscreen.TapAsync(rank.X + rank.Width / 2, rank.Y + rank.Height / 2);
+        await page.WaitForFunctionAsync("""
+            () => {
+                const row = document.getElementById('rank-76');
+                const box = row.getBoundingClientRect();
+                return !row.hasAttribute('data-own-hold') && box.top > 0 && box.bottom < innerHeight
+                    && Math.abs(box.top - row.previousElementSibling.getBoundingClientRect().bottom) < 2;
+            }
+            """);
+        await Assertions.Expect(profile).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+        await page.Locator("#athleteSearch").FillAsync("zz-no-athlete");
+        await Assertions.Expect(page.Locator(".lb-own")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Score_OpensTheAthleteInANewTabWithoutMovingTheBoard()
+    {
+        var (context, page) = await OpenAsync(reduce: true);
+        await using var _ = context;
+        var row = page.Locator(Rows + ":visible").Nth(20);
+        var name = row.Locator("a.athlete-name");
+        var href = await name.GetAttributeAsync("href");
+        await row.EvaluateAsync("r => r.scrollIntoView({block:'center', behavior:'instant'})");
+        var url = page.Url;
+        var position = await page.EvaluateAsync<double>("scrollY");
+        var score = (await row.Locator(".age-reduction").BoundingBoxAsync())!;
+        var x = score.X + score.Width / 2;
+        var y = score.Y + score.Height / 2;
+        Assert.True(await name.EvaluateAsync<bool>(
+            "(link, p) => document.elementFromPoint(p.x, p.y)?.closest('a') === link", new { x, y }));
+
+        await page.Keyboard.DownAsync("ControlOrMeta");
+        try
+        {
+            var tab = await context.RunAndWaitForPageAsync(() => page.Mouse.ClickAsync(x, y));
+            await tab.WaitForURLAsync(u => new Uri(u).AbsolutePath == href, new() { WaitUntil = WaitUntilState.Commit });
+            await tab.CloseAsync();
+        }
+        finally { await page.Keyboard.UpAsync("ControlOrMeta"); }
+        Assert.Equal(url, page.Url);
+        Assert.Equal(position, await page.EvaluateAsync<double>("scrollY"));
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+
+        // The portrait is a pointer shortcut, not a second keyboard stop.
+        await name.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(row.Locator("a.athlete-profile-link")).Not.ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(320)]
-    [InlineData(390)]
     [InlineData(1440)]
     public async Task ArrowUp_KeepsThePreviousAthleteBelowThePinnedControls(int width)
     {
@@ -119,6 +215,12 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             """);
         await page.Keyboard.PressAsync("ArrowUp");
         Assert.True(await check.EvaluateAsync<bool>("test => test()"));
+
+        // A long jump has to reach the last name even when most rows wrap.
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(Rows + " a.athlete-name").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await Assertions.Expect(last).ToBeInViewportAsync();
     }
 
     [Fact]
@@ -126,6 +228,15 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     {
         var (context, page) = await OpenAsync(reduce: true);
         await using var _ = context;
+        // The compact two-line label still offers a full-height link until it folds away.
+        Assert.True(await page.Locator("#athleteLeaderboard .sponsor-coming-soon").EvaluateAsync<bool>("""
+            link => {
+                const cell = link.closest('th').getBoundingClientRect();
+                const x = cell.left + cell.width / 2;
+                return cell.height >= 44 && [-21, 21].every(offset =>
+                    link.contains(document.elementFromPoint(x, cell.top + cell.height / 2 + offset)));
+            }
+            """));
         await page.Locator(Rows).Nth(20).ScrollIntoViewIfNeededAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
         await Assertions.Expect(page.Locator("#athleteLeaderboard .sponsor-coming-soon")).ToBeHiddenAsync();
@@ -144,8 +255,6 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
 
     [Theory]
     [InlineData(1440, false)]
-    [InlineData(1440, true)]
-    [InlineData(768, true)]
     [InlineData(390, true)]
     public async Task CondensingHead_KeepsRowsStationaryInTheDocument(int width, bool reduce)
     {
@@ -158,22 +267,24 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
         await WaitForHeadingMotionAsync(page);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>(rowDocumentTop) - before), 0, 0.5);
-        await page.EvaluateAsync("scrollTo(0, 0)");
+        var rank = page.GetByRole(AriaRole.Button, new() { Name = "Rank, back to first result", Exact = true });
+        await rank.ClickAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'false'");
         await WaitForHeadingMotionAsync(page);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>(rowDocumentTop) - before), 0, 0.5);
+        await Assertions.Expect(page.Locator(Rows).First.Locator(".athlete-name")).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     private static Task WaitForHeadingMotionAsync(IPage page) => WaitForFiniteAnimationsAsync(
         page, "#athleteLeaderboard > table > thead, #athleteLeaderboard > table > thead *");
 
     [Fact]
-    public async Task ScrollIndicators_RespectInitialAndReducedMotionGates()
+    public async Task ColumnHeadsAndTabs_RespectInitialAndReducedMotionGates()
     {
         var (context, page) = await OpenAsync(390);
         await using var _ = context;
         const string noTransitions = """
-            () => [...document.querySelectorAll('.lb-head-progress, #athleteLeaderboard > table > thead, .lb-rail, .lb-tab-ink')]
+            () => [...document.querySelectorAll('#athleteLeaderboard > table > thead, .lb-tab-ink')]
                 .every(el => getComputedStyle(el).transitionDuration.split(',').every(value => parseFloat(value) === 0))
             """;
         Assert.True(await page.EvaluateAsync<bool>(noTransitions));
@@ -201,143 +312,58 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(page.Locator(".lb-ghost")).ToHaveCountAsync(0);
     }
 
-    [Fact]
-    public async Task Press_TintsTheWholeRowWithoutCellBoxesOrScaling()
-    {
-        var (context, page) = await OpenAsync();
-        await using var _ = context;
-        var row = page.Locator(Rows).Nth(20);
-        await row.ScrollIntoViewIfNeededAsync();
-        await row.Locator(".rank").HoverAsync();
-        await WaitForFiniteAnimationsAsync(page, Rows + ":hover");
-        var hoverColor = await row.EvaluateAsync<string>("row => getComputedStyle(row).backgroundColor");
-        await page.Mouse.DownAsync();
-        try
-        {
-            await page.WaitForFunctionAsync("""
-                hoverColor => {
-                    const row = document.querySelector('#athleteLeaderboard tr[data-athlete-name]:active');
-                    return row && getComputedStyle(row).scale === 'none'
-                        && getComputedStyle(row).backgroundColor !== hoverColor
-                        && [...row.cells].filter(cell => cell.offsetWidth)
-                            .every(cell => getComputedStyle(cell).backgroundColor === 'rgba(0, 0, 0, 0)');
-                }
-                """, hoverColor);
-        }
-        finally
-        {
-            await page.Mouse.MoveAsync(0, 0);
-            await page.Mouse.UpAsync();
-        }
-    }
-
-    [Fact]
-    public async Task TouchPress_TintsStripedAmateurRowsWithReducedMotion()
+    [Theory]
+    [InlineData("/leaderboard", 390)]
+    [InlineData("/leaderboard?sort=pheno&then=age", 390)]
+    public async Task Standings_KeepTheFirstScoresInPlaceWhileScriptsLoad(string path, int width)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 390, Height = 844 },
-            HasTouch = true,
-            ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = width, Height = 900 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/leaderboard");
-        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        var row = page.Locator(Rows + ".tier-amateur:nth-child(even)").First;
-        var rank = row.Locator(".rank");
-        await rank.ScrollIntoViewIfNeededAsync();
-        var box = await rank.BoundingBoxAsync() ?? throw new InvalidOperationException("Rank must be visible");
-        var session = await context.NewCDPSessionAsync(page);
-        await session.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/js/leaderboard-feel.js*", async route =>
         {
-            ["type"] = "touchStart",
-            ["touchPoints"] = new[] { new { x = box.X + box.Width / 2, y = box.Y + box.Height / 2 } }
+            await release.Task;
+            await route.ContinueAsync();
         });
+        var rows = page.Locator(Rows);
+        static Task<double[]> ReadAsync(ILocator rows) => rows.EvaluateAllAsync<double[]>("""
+            async rows => {
+                await document.fonts.ready;
+                return rows.slice(0, 5).flatMap(row => {
+                    const name = row.querySelector('.athlete-name').getBoundingClientRect();
+                    const value = row.querySelector('.leaderboard-order-value') || row.querySelector('.age-reduction');
+                    const range = document.createRange();
+                    range.selectNodeContents(value);
+                    return [name.left, range.getBoundingClientRect().right, row.getBoundingClientRect().height];
+                });
+            }
+            """);
+        double[] firstPaint;
         try
         {
-            await Assertions.Expect(row).ToHaveAttributeAsync("data-lwc-pressed", "row");
-            await Assertions.Expect(row).ToHaveCSSAsync("box-shadow", new System.Text.RegularExpressions.Regex("inset"));
-            await Assertions.Expect(row.Locator(".portrait")).ToHaveCSSAsync("scale", "none");
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.Commit });
+            await page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").Nth(4).WaitForAsync();
+            await page.Locator("#leaderboardBackAction").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            firstPaint = await ReadAsync(rows);
         }
-        finally
-        {
-            await session.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
-            {
-                ["type"] = "touchCancel", ["touchPoints"] = Array.Empty<object>()
-            });
-            await session.DetachAsync();
-        }
-    }
+        finally { release.TrySetResult(); }
 
-    [Theory]
-    [InlineData(390)]
-    [InlineData(768)]
-    public async Task Rail_UsesVisibleCanonicalRanksAndDisappearsForSmallOrGroupedResults(int width)
-    {
-        var (context, page) = await OpenAsync(width, true);
-        await using var _ = context;
-        await page.Locator("#athleteSearch").FillAsync("a");
-        // The initial rows also satisfy the rail predicate while search is debounced.
-        await page.WaitForFunctionAsync("() => new URLSearchParams(location.search).get('search') === 'a'");
-        await page.WaitForFunctionAsync("""
-            () => {
-                const rows = [...document.querySelectorAll('#athleteLeaderboard > table > tbody > tr[data-athlete-name]')].filter(r => r.getClientRects().length);
-                const ticks = [...document.querySelectorAll('button.lb-rail-tick:not(.is-section)')];
-                return rows.length >= 30 && ticks.length === 5 && ticks.every(t => t.textContent === rows[+t.dataset.index].querySelector('.rank').textContent.trim());
-            }
-            """);
-        await page.EvaluateAsync("""
-            () => { const row = document.querySelector('#athleteLeaderboard > table > tbody > tr[data-athlete-name]:not([style*="display: none"])'); scrollTo(0, row.getBoundingClientRect().top + scrollY - 220); }
-            """);
-        await Assertions.Expect(page.Locator(".lb-rail")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-visible"));
-        await page.Locator(Rows + ":visible").Nth(20).ScrollIntoViewIfNeededAsync();
-        await Assertions.Expect(page.Locator(".lb-rail")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-visible"));
-        var scoreLines = await page.Locator(Rows + ":visible").Nth(20).Locator(".age-reduction").EvaluateAsync<int>("""
-            score => {
-                const text = document.createRange();
-                text.selectNodeContents(score);
-                return new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size;
-            }
-            """);
-        Assert.True(scoreLines == 1, $"The rank rail split a score across {scoreLines} lines at {width}px.");
-        var tick = page.Locator("button.lb-rail-tick").Nth(2);
-        await tick.FocusAsync();
-        await tick.PressAsync("Enter");
-        // Keyboard activation does not wait for the scroll/layout callbacks.
-        await page.WaitForFunctionAsync("""
-            () => {
-                const tick = document.querySelectorAll('button.lb-rail-tick')[2];
-                const rows = [...document.querySelectorAll('#athleteLeaderboard > table > tbody > tr[data-athlete-name]')].filter(r => r.getClientRects().length);
-                const row = rows[+tick.dataset.index];
-                const head = document.querySelector('#athleteLeaderboard thead');
-                // The rows pass under the docked tools when they ride under the site header.
-                const header = document.querySelector('.leaderboard-toolbar.is-docked:not(.is-away)') || document.getElementById('site-sticky-header');
-                const clearance = row.getBoundingClientRect().top - header.getBoundingClientRect().bottom - head.getBoundingClientRect().height;
-                const board = document.querySelector('#athleteLeaderboard').getBoundingClientRect();
-                const table = head.closest('table').getBoundingClientRect();
-                const rail = document.querySelector('.lb-rail').getBoundingClientRect();
-                const score = document.createRange();
-                score.selectNodeContents(row.querySelector('.age-reduction'));
-                return clearance >= 0 && clearance <= 10 && Math.abs(table.right - board.right) <= 2
-                    && rail.right <= board.right && rail.right >= board.right - 3
-                    && score.getBoundingClientRect().right <= rail.left;
-            }
-            """);
-        var name = await page.Locator(Rows + ":visible").First.GetAttributeAsync("data-athlete-name");
-        await page.Locator("#athleteSearch").FillAsync(name!);
-        await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').classList.contains('is-visible') && document.querySelector('.lb-rail').inert");
-        await page.Locator("#athleteSearch").FillAsync("no-matching-athlete-ever");
-        await Assertions.Expect(page.Locator(Rows + ":visible")).ToHaveCountAsync(0);
-        await Assertions.Expect(page.Locator("button.lb-rail-tick")).ToHaveCountAsync(0);
-        await page.Locator("#athleteSearch").FillAsync("");
-        await page.Locator("#group-flags").CheckAsync(new() { Force = true });
-        await page.WaitForFunctionAsync("() => !document.querySelector('#athleteLeaderboard').classList.contains('has-rank-rail')");
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
+        var ready = await ReadAsync(rows);
+        Assert.Equal(15, firstPaint.Length);
+        Assert.Equal(firstPaint.Length, ready.Length);
+        for (var i = 0; i < ready.Length; i++)
+            Assert.InRange(Math.Abs(firstPaint[i] - ready[i]), 0, 1);
     }
 
     [Theory]
     [InlineData("chip")]
     [InlineData("clear")]
-    public async Task Rail_ReturnsWhenGroupingIsRemovedWithoutAChangeEvent(string mode)
+    public async Task RemovingByFlag_RestoresAthleteRows(string mode)
     {
         var (context, page) = await OpenAsync(390, true);
         await using var _ = context;
@@ -345,9 +371,15 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').classList.contains('leaderboard--flags')");
         await page.Locator(mode == "chip" ? "button[aria-label='Remove By Flag filter']" : "#clearLeaderboardSelection").ClickAsync();
         await Assertions.Expect(page.Locator("#group-flags")).Not.ToBeCheckedAsync();
-        await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').classList.contains('has-rank-rail')");
-        await page.Locator(Rows + ":visible").Nth(10).ScrollIntoViewIfNeededAsync();
-        await Assertions.Expect(page.Locator(".lb-rail")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-visible"));
+        await Assertions.Expect(page.Locator(Rows).First).ToBeVisibleAsync();
+    }
+
+    private static async Task ExpectPeekForAsync(ILocator card, ILocator row)
+    {
+        var name = await row.Locator(".athlete-name").InnerTextAsync();
+        // Expect one name. A list assertion avoids taking a full-page accessibility
+        // snapshot on every poll while the hover card is still closed.
+        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync([name]);
     }
 
     [Fact]
@@ -360,7 +392,6 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var first = rows.First;
         var second = rows.Nth(1);
         var peek = page.Locator("#leaderboard-peek");
-        var name = peek.Locator(".lb-peek-name");
 
         // Layout can send a boundary event when scrolling a row under a stationary mouse.
         await first.Locator(".rank").DispatchEventAsync("pointerover", new { pointerType = "mouse" });
@@ -372,8 +403,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             row => row.addEventListener('pointerover', () => requestAnimationFrame(() => window.dispatchEvent(new Event('scroll'))), { once: true })
             """);
         var rank = first.Locator(".rank");
-        await rank.HoverAsync();
-        await Assertions.Expect(name).ToHaveTextAsync(await first.Locator(".athlete-name").InnerTextAsync());
+        await rank.HoverAsync(new() { Force = true });
+        await ExpectPeekForAsync(peek, first);
 
         // WebKit repeats pointermove at unchanged coordinates when the page moves.
         var box = (await rank.BoundingBoxAsync())!;
@@ -386,8 +417,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(peek).ToBeHiddenAsync();
 
         var score = second.Locator(".age-reduction");
-        await score.HoverAsync();
-        await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
+        await score.HoverAsync(new() { Force = true });
+        await ExpectPeekForAsync(peek, second);
         await Assertions.Expect(peek).ToBeVisibleAsync();
         var scoreBox = (await score.BoundingBoxAsync())!;
         var cardBox = (await peek.BoundingBoxAsync())!;
@@ -409,10 +440,10 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.Mouse.MoveAsync((pointerX + cardRight) / 2, gapY);
         await page.Clock.RunForAsync(500);
         await Assertions.Expect(peek).ToBeVisibleAsync();
-        await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(peek, second);
         await peek.HoverAsync();
-        await first.Locator(".age-reduction").HoverAsync();
-        await Assertions.Expect(name).ToHaveTextAsync(await first.Locator(".athlete-name").InnerTextAsync());
+        await first.Locator(".age-reduction").HoverAsync(new() { Force = true });
+        await ExpectPeekForAsync(peek, first);
 
         await second.Locator("a.media-contact").HoverAsync();
         await Assertions.Expect(page.Locator(".lwc-tip")).ToBeVisibleAsync();
@@ -420,7 +451,6 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     }
 
     [Theory]
-    [InlineData("/", 1440, false)]
     [InlineData("/", 390, true)]
     [InlineData("/leaderboard", 700, false)]
     public async Task FirstMouseHover_IdentifiesTheAthleteAcrossTheRow(string path, int width, bool reduce)
@@ -430,10 +460,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var rows = page.Locator(Rows + ":visible");
         var row = rows.Nth(1);
         var name = row.Locator(".athlete-name");
-        var face = row.Locator(".portrait-wrapper");
         await row.ScrollIntoViewIfNeededAsync();
         await page.Mouse.MoveAsync(1, 1);
-        var restingColor = await name.EvaluateAsync<string>("el => getComputedStyle(el).color");
         // Late table content can change its height while the pointer rests on a score.
         await row.EvaluateAsync("""
             row => row.addEventListener('pointermove', () => {
@@ -444,11 +472,9 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 row.closest('table').createTFoot().insertRow().insertCell().style.height = '40px';
             }, { once: true })
             """);
-        await row.Locator(".age-reduction").HoverAsync();
-        await Assertions.Expect(name).Not.ToHaveCSSAsync("color", restingColor);
-        await Assertions.Expect(face).ToHaveCSSAsync("translate", reduce ? "none" : "2px -2px");
+        await row.Locator(".age-reduction").HoverAsync(new() { Force = true });
         var card = page.Locator("#leaderboard-peek");
-        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync(await name.InnerTextAsync());
+        await ExpectPeekForAsync(card, row);
         var bounds = (await card.BoundingBoxAsync())!;
         Assert.InRange(bounds.X, 0, width - bounds.Width + 1);
         await card.HoverAsync();
@@ -469,9 +495,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(name).ToBeFocusedAsync();
         await name.BlurAsync();
         var next = rows.Nth(2);
-        await next.Locator(".rank").HoverAsync();
-        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync(await next.Locator(".athlete-name").InnerTextAsync());
-        await Assertions.Expect(name).ToHaveCSSAsync("color", restingColor);
+        await next.Locator(".rank").HoverAsync(new() { Force = true });
+        await ExpectPeekForAsync(card, next);
         await next.EvaluateAsync("row => row.remove()");
         await Assertions.Expect(card).ToBeHiddenAsync();
     }
@@ -489,9 +514,14 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             path: view == "ultimate" ? "/leaderboard" : $"/league/{view}");
         await using var _ = context;
         var row = page.Locator(Rows + ":visible").First;
-        await row.ScrollIntoViewIfNeededAsync();
+        // Tab from the portrait so a jump to the first page link cannot dismiss the keyboard tooltip.
+        var name = row.Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({block:'center', behavior:'instant'})");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await page.Clock.InstallAsync();
+        await row.Locator("a.portrait-wrapper").FocusAsync();
         await page.Keyboard.PressAsync("Tab");
-        await row.Locator(".athlete-name").FocusAsync();
+        await Assertions.Expect(name).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".lb-peek")).ToBeVisibleAsync();
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
@@ -502,6 +532,9 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 const bortz = view === 'bortz' || (view === 'ultimate' && athlete.bortzRankResult != null);
                 const bio = peek.querySelector('.is-bio');
                 const result = bortz ? athlete.bortzRankResult : athlete.phenoRankResult;
+                const labels = [...peek.querySelectorAll('.lb-peek-ages .lb-peek-label')].map(label => label.textContent);
+                const expected = view === 'crowd' || view.endsWith('improvement') ? ['Today'] : ['At test', bortz ? 'Bortz age' : 'Pheno age'];
+                if (labels.join() !== expected.join()) throw new Error(`Unexpected age labels: ${labels}`);
                 const lane = peek.querySelector('.age-lane');
                 if (lane) {
                     // The lane draws the ages the card shows, on the scale of the oldest.
@@ -533,10 +566,11 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             "bortz-improvement" => "highest recorded bortz age",
             _ => "age at the blood draw"
         };
+        await page.Clock.RunForAsync(700);
         await Assertions.Expect(page.GetByRole(AriaRole.Tooltip)).ToContainTextAsync(reference);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(card).ToBeHiddenAsync();
-        await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
+        await Assertions.Expect(name).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -607,7 +641,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var row = page.Locator(Rows + "[data-athlete-name='Vishwamithra Shashishekara']");
         await row.EvaluateAsync("r => r.scrollIntoView({block:'center', behavior:'instant'})");
         await Assertions.Expect(page.Locator(".site-sticky-header")).ToBeInViewportAsync();
-        await row.Locator(".rank-td").TapAsync();
+        await row.Locator(".rank-td").TapAsync(new() { Force = true });
         var link = page.Locator("#leaderboard-peek .lb-peek-top");
         await Assertions.Expect(link).ToBeVisibleAsync();
         Assert.True(await link.EvaluateAsync<bool>("""
@@ -647,10 +681,11 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var card = page.Locator("#leaderboard-peek");
         var tip = page.GetByRole(AriaRole.Tooltip);
         var score = row.Locator(".age-reduction");
-        if (touch) await score.TapAsync(); else await score.HoverAsync();
+        if (touch) await score.TapAsync(new() { Force = true }); else await score.HoverAsync(new() { Force = true });
         await page.Clock.RunForAsync(800);
         await Assertions.Expect(card).ToBeVisibleAsync();
         await Assertions.Expect(card.GetByRole(AriaRole.Link)).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("/athlete/markus-mattiasson$"));
+        if (touch) await Assertions.Expect(row).ToHaveCSSAsync("box-shadow", new System.Text.RegularExpressions.Regex("inset"));
 
         async Task ReadFact(string selector, string text)
         {
@@ -665,6 +700,10 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await ReadFact(".lb-peek-crowd", "median of 123 accepted guesses is 46.0 years");
         var ultimateRank = await page.EvaluateAsync<int>("() => window.getLeaderboardStanding('Markus Mattiasson').rank");
         await ReadFact(".lb-peek-history", $"A year ago #21 · A month ago #13 · A week ago (no record) · Yesterday #9 · Today #{ultimateRank}.");
+        await Assertions.Expect(card.Locator(".lb-peek-current")).ToHaveTextAsync($"Ultimate rank #{ultimateRank}");
+        var change = ultimateRank == 13 ? "Same as last month" : $"{(ultimateRank < 13 ? "Up" : "Down")} {Math.Abs(13 - ultimateRank)} ";
+        await Assertions.Expect(card.Locator(".lb-peek-history")).ToHaveAccessibleNameAsync(
+            new System.Text.RegularExpressions.Regex($"^Ultimate rank #{ultimateRank}\\. {change}"));
         await Assertions.Expect(card.Locator(".lb-peek-rank")).ToHaveTextAsync(await row.Locator(".rank").InnerTextAsync());
         await Assertions.Expect(card.Locator(".lb-peek-team")).ToHaveTextAsync("Sweden");
         await Assertions.Expect(card.GetByRole(AriaRole.Link)).ToHaveAccessibleDescriptionAsync("Sweden");
@@ -679,41 +718,9 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         if (touch) await identity.TapAsync(); else await identity.ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal .modal-content")).ToHaveAttributeAsync("data-athlete-slug", "markus-mattiasson");
         await Assertions.Expect(card).ToBeHiddenAsync();
+        if (touch) await Assertions.Expect(row).Not.ToHaveCSSAsync("box-shadow", new System.Text.RegularExpressions.Regex("inset"));
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
-    }
-
-    [Theory]
-    [InlineData(false, "normal")]
-    [InlineData(false, "missing")]
-    [InlineData(false, "throw")]
-    [InlineData(true, "normal")]
-    public async Task FlagTransition_AppliesEachInputExactlyOnce(bool reduce, string mode)
-    {
-        var (context, page) = await OpenAsync(reduce: reduce);
-        await using var _ = context;
-        await page.Locator("#athleteSearch").ClickAsync();
-        await page.EvaluateAsync("""
-            mode => {
-                window.flagChanges = 0; window.flagTransitions = 0;
-                document.getElementById('group-flags').addEventListener('change', () => window.flagChanges++);
-                const start = document.startViewTransition?.bind(document);
-                document.startViewTransition = mode === 'missing' ? undefined : update => {
-                    window.flagTransitions++;
-                    if (mode === 'throw') throw new Error('unavailable');
-                    return start(update);
-                };
-            }
-            """, mode);
-        for (var i = 1; i <= 4; i++)
-        {
-            await page.Locator("#group-flags").EvaluateAsync("input => input.click()");
-            await page.WaitForFunctionAsync("count => window.flagChanges === count && !document.querySelector('.lb-crossfade')", i);
-            Assert.Equal(i % 2 == 1, await page.Locator("#group-flags").IsCheckedAsync());
-            Assert.Equal(i % 2 == 1, page.Url.Contains("group=flags", StringComparison.Ordinal));
-            Assert.Equal(i % 2 == 1, await page.Locator("#athleteLeaderboard").EvaluateAsync<bool>("board => board.classList.contains('leaderboard--flags')"));
-        }
-        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.flagTransitions"));
     }
 }

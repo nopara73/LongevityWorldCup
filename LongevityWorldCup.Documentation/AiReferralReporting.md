@@ -1,6 +1,8 @@
 # AI referral and conversion reporting
 
-Open `/internal/site-statistics.html?tab=Source%20Quality`. The **AI referrals** panel uses the existing dashboard window, Flow, Device, and Source filters. Select **AI · all providers**, an individual provider, or click a provider row. Traffic Overview, Source Quality details, event pagination, and CSV exports use the same source policy. The dashboard's existing access model is unchanged; its location under `internal` does not introduce authentication.
+Open `/internal/site-statistics.html?tab=Source%20Quality`. Traffic Overview and **AI referrals** are public. Use the dashboard window, Flow, Device, and Source filters. Select **AI · all providers**, an individual provider, or click a provider row.
+
+For individual events, Source Quality details and CSV export, select the lock and use the [Social Post Manager secret](CustomEvent.md). Select the open lock to sign out. The server checks the operator session on both the dashboard and subsequent event pages. It expires after four hours or a site restart. Event collection stays public.
 
 ## Attribution policy
 

@@ -128,10 +128,12 @@
     2) Utilities / helpers
     ========================= */
  .visually-hidden{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
- /* The marker reaches past its letters without pushing them apart. */
+ /* Give matching letters a little ink on either side without changing line
+    breaks. Padding with negative margins can wrap the last letter in Firefox. */
  .highlight{
-     background:var(--lwc-accent-soft, rgba(0,188,212,.16)); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em; padding:0 .12em; margin:0 -.12em;
-     box-shadow:inset 0 -0.12em 0 rgba(8,118,133,.34);
+     --marker:var(--lwc-accent-soft, rgba(0,188,212,.16));
+     background:var(--marker); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em;
+     box-shadow:inset 0 -.12em 0 rgba(8,118,133,.34), .12em 0 var(--marker), -.12em 0 var(--marker);
  }
  .fade-out{ opacity:0; transition:opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
  /* The footer is a directory of forfeited entries, outside the ranked body. */
@@ -164,13 +166,14 @@
      .archive-ruling{ font-size:.6875rem; letter-spacing:.035em; }
      .archive-ruling span{ padding:.4em .5em; }
  }
- .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; padding:1rem; font-size:1.2rem; }
+ .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; font-size:1.2rem; }
  .leaderboard table tbody tr.no-results{ cursor:default; }
  .leaderboard table tbody tr.no-results:hover{ transform:none; box-shadow:none; background:transparent; }
- .leaderboard table tbody tr.no-results td{ cursor:default; padding:1.5rem 1rem; }
+ /* The row becomes a block on phones. Keep a single gutter around the message. */
+ .leaderboard table tbody tr.no-results td{ cursor:default; padding:clamp(20px, 6vmin, 48px) 12px; }
  .no-results-empty-state{
-     display:flex; flex-direction:column; align-items:center; gap:.85rem; width:min(100%, 380px); margin:0 auto;
-     padding:1.15rem 1rem; box-sizing:border-box;
+     display:flex; flex-direction:column; align-items:center; gap:min(14px, var(--lwc-space-3));
+     width:min(100%, 24rem); margin:0 auto; box-sizing:border-box;
  }
  /* An applicant's own row while their application waits: the review's current
     step at the rank, their face in its dashed ring, nothing scored yet. */
@@ -189,11 +192,11 @@
  }
  @keyframes leaderboard-waiting-in{ from{ opacity:0; transform:translateY(6px); } }
  @keyframes leaderboard-waiting-turn{ to{ transform:rotate(180deg); } }
- .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.5; font-weight:700; }
+ .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.35; text-wrap:balance; font-weight:700; }
  .show-all-athletes-btn,
  .leaderboard-retry-button{
      min-height:44px; border:1px solid var(--primary-color); border-radius:999px; background:var(--card-bg); color:var(--primary-color);
-     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 1rem; cursor:pointer; transform:none !important;
+     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 12px; max-width:100%; box-sizing:border-box; cursor:pointer; transform:none !important;
      appearance:none; -webkit-appearance:none; box-shadow:none;
      transition:border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
  }
@@ -239,6 +242,11 @@
      pointer-events:none;
  }
 
+ /* The alternate row and the default shimmer share the same surface. */
+ .leaderboard table tbody.loading-skeleton .skeleton-shimmer{
+     --lwc-surface-muted:var(--lwc-border);
+ }
+
  .leaderboard table tbody.loading-skeleton .rank{
      display:inline-block;
      width:28px;
@@ -248,14 +256,15 @@
  }
 
  .leaderboard table tbody.loading-skeleton .portrait-wrapper{
+     min-height:44px;
      display:inline-flex;
      align-items:center;
      justify-content:center;
  }
 
  .leaderboard-portrait-skeleton{
-     width:60px;
-     height:60px;
+     width:var(--portrait-size);
+     height:var(--portrait-size);
      border-radius:50%;
      display:inline-block;
      border:none !important;
@@ -266,12 +275,14 @@
      display:none !important;
  }
 
- .leaderboard table tbody.loading-skeleton .athlete-name{
+ /* Keep the name in its column, including beside a narrow portrait. */
+ .leaderboard-name-skeleton{
      display:inline-block;
-     width:160px;
+     width:min(10rem, 100%);
      max-width:70%;
+     min-width:0;
      height:16px;
-     margin-left:.75rem;
+     padding:0;
      border-radius:999px;
      color:transparent;
  }
@@ -308,15 +319,17 @@
      border-radius:6px;
  }
  .leaderboard table th:nth-child(2){ text-align:left; }
- .leaderboard table tr:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
+ /* Count visible results, including when a phone search supplies its own order. */
+ .leaderboard table tr:is(:nth-child(even of :where(:not([hidden], [data-filtered-out]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
+     background-color:var(--lwc-surface-muted, rgba(240,244,248,.5));
+     &.tier-pro:not(:hover):not(:target){ background-color:color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface)); }
+     &.tier-amateur{ background-color:var(--tier-amateur-bg-even); }
+ }
 
  /* Amateur (pheno age) tier – blueish hue; pro (Bortz) rows use default table styling */
  .leaderboard table tbody tr.tier-amateur{
      background-color: var(--tier-amateur-bg);
      border-left: var(--tier-amateur-border);
- }
- .leaderboard table tbody tr.tier-amateur:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
-     background-color: var(--tier-amateur-bg-even);
  }
  .leaderboard table tbody tr.tier-amateur:hover{
      background-color: var(--tier-amateur-hover);
@@ -1580,48 +1593,6 @@
  #detailsModal #retryAthleteLoad:focus-visible{
      box-shadow:var(--athlete-modal-focus);
  }
- #detailsModal .modal-rank-icon{
-     display:inline-flex;
-     align-items:center;
-     justify-content:center;
-     width:1.05em;
-     height:1.05em;
-     margin-left:.25em;
-     border-radius:50%;
-     color:rgba(15,18,18,.9);
-     background:var(--athlete-modal-cream);
-     box-shadow:0 4px 10px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.72);
-     font-size:.7em;
-     vertical-align:.12em;
- }
-
- /* Scroll progress indicator */
- .modal-scroll-progress{
-     position:absolute;
-     top:.45rem;
-     left:1.25rem;
-     right:1.25rem;
-     width:auto;
-     height:3px;
-     margin:0;
-     background:var(--primary-color);
-     z-index:70;
-     transform:scaleX(var(--modal-scroll-progress, 0));
-     transform-origin:left center;
-     transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-     opacity:0;
-     pointer-events:none;
-     border-radius:0 2px 2px 0;
- }
- .modal-scroll-progress.visible{ opacity:1; }
- #detailsModal .modal-scroll-progress{
-     background: linear-gradient(90deg, rgba(246,244,237,.45), rgba(246,244,237,.9));
-     box-shadow: 0 0 16px rgba(246,244,237,.22);
-     position:absolute;
-     z-index:70;
- }
- .modal-content{ position:relative; }
-
  /* =========================
     11) Proofs & enlarged overlay
     ========================= */
@@ -2509,8 +2480,11 @@
          .leaderboard table thead tr > th:nth-child(1),
          .leaderboard table thead tr > th:nth-child(2) { overflow-wrap: normal; }
          .leaderboard table thead tr > th:nth-child(1) { flex: 0 0 2.25rem; text-align: center; }
-         .leaderboard table thead tr > th:nth-child(2) { flex: 1 0 min-content; }
-         .leaderboard table thead tr > th:nth-child(4) { flex: 0 1 auto; min-width: min-content; margin-inline-start: auto; text-align: right; overflow-wrap: normal; }
+         /* Reserve the whole Athlete label. The score can wrap between
+            words, or move to the next line when even that won't fit. */
+         .leaderboard table thead tr > th:nth-child(2) { flex: 0 0 max-content; }
+         .leaderboard table thead tr > th:nth-child(4) { flex: 1 1 min-content; min-width: min-content; margin-inline-start: auto; text-align: right; overflow-wrap: normal; }
+         #athleteLeaderboard:not(.leaderboard--ordered) .leaderboard-metric-heading > .leaderboard-column-order { display:block; min-width:min-content; }
 
          .leaderboard table thead tr > th:nth-child(4) a {
              display: inline-flex;
@@ -2533,6 +2507,21 @@
             keeps its layout, including the natural heights of wrapped names. */
          #athleteLeaderboard > table > tbody > tr { vertical-align: middle; }
          #athleteLeaderboard > table > tbody > tr > td { vertical-align: middle; }
+
+         /* Estimate heights only when the score sits beside the name. Stacked
+            rows vary too much to land End on the final athlete. Keep the
+            actual heights around shared ranks and on paper. */
+         @media screen {
+             @container leaderboard (width > 17em) {
+                 main[data-leaderboard-page="full"] #athleteLeaderboard:not(.leaderboard--ordered) > table > tbody > tr[data-athlete-name] {
+                     &:where(:not([aria-hidden="true"], .lb-own, [aria-current], :has(+ tr[aria-current], + .tier-separator + tr[aria-current]))) {
+                         content-visibility: auto;
+                         contain-intrinsic-block-size: auto 44px;
+                     }
+                     & > td { overflow-anchor: none; }
+                 }
+             }
+         }
          #athleteLeaderboard.leaderboard > table > tbody > tr:is([data-athlete-name], .tier-separator)[aria-hidden="true"] {
              content-visibility: hidden;
              overflow: clip;
@@ -2657,14 +2646,6 @@
              white-space: nowrap;
          }
 
-         .leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
-         .leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
-         .leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
-
-         .leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
-             background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent 62%);
-         }
-
          /* Reflow relative to the reader's text size when three columns no longer fit. */
          @container leaderboard (max-width: 17em) {
              /* Rank and portrait lead; the name and then the score each get the
@@ -2686,7 +2667,7 @@
                  grid-area: portrait;
              }
 
-             .leaderboard table tbody td.athlete-td > .athlete-identity {
+             .leaderboard table tbody td.athlete-td > :is(.athlete-identity, .leaderboard-name-skeleton) {
                  grid-area: name;
              }
 
@@ -2704,30 +2685,6 @@
              /* Stacked under the name, the score is no longer beneath its column head. */
              .leaderboard table td.age-reduction-td::before {
                  content: attr(data-label);
-             }
-         }
-
-         /* When the rank rail would squeeze names under their portraits, put
-            the result on its own line. Both targets keep their full height. */
-         @container leaderboard (min-width:16em) and (max-width:20em) {
-             #athleteLeaderboard.has-rank-rail:where(:not(.leaderboard--ordered)) > table > tbody:where(:not(.leaderboard-search-results)) > tr[data-athlete-name] {
-                 grid-template-columns: 2rem var(--portrait-size) minmax(0, 1fr);
-                 grid-template-areas: "rank portrait name" "rank portrait score";
-                 gap: 0 .5rem;
-                 padding-right: calc(var(--rail-clearance) + .6rem);
-                 padding-block: .125rem;
-                 & > .athlete-td { display:contents; }
-                 & .portrait-wrapper { grid-area:portrait; }
-                 & .athlete-identity { grid-area:name; }
-                 & .athlete-name { align-items:flex-end; padding-bottom:.2rem; }
-                 & > .age-reduction-td {
-                     min-height:44px;
-                     align-items:flex-start;
-                     justify-content:flex-end;
-                     padding-right:0;
-                     padding-top:.125rem;
-                     &::before { content:none; }
-                 }
              }
          }
      }
@@ -2836,13 +2793,6 @@
      }
      #detailsModal .proofs-gallery{
          grid-template-columns:repeat(2, minmax(0, 1fr));
-     }
-     .modal-scroll-progress{
-         left:1rem;
-         right:1rem;
-         width:auto;
-         height:2px;
-         margin:0;
      }
 
      /* Ensure minimum touch target sizes */
@@ -3005,8 +2955,7 @@
  }
 
  .leaderboard table tbody tr,
- .leaderboard table tbody tr.tier-amateur,
- .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden]))) {
+ .leaderboard table tbody tr.tier-amateur {
      border-color: var(--border-color);
  }
 
@@ -3288,7 +3237,7 @@
  .leaderboard-controls .view-switcher-chips { flex-wrap: wrap; min-width: 0; max-width: 100%; }
  .leaderboard-controls .search-wrapper { flex-wrap: wrap; min-width: 0; max-width: 100%; gap: .45rem; }
  .leaderboard-controls .search-container { --search-clear-size: max(44px, 1.5rem); flex: 1 1 10rem; min-width: 0; }
- .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; }
+ .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; scroll-margin-block: var(--lwc-space-2); }
  .leaderboard-controls #athleteSearch:placeholder-shown { padding-right: 2.55rem; }
  .leaderboard-controls .sidebar-toggle {
      flex-shrink: 0; width: max(44px, 2.75rem); height: max(44px, 2.75rem); padding: 0; box-sizing: border-box;
@@ -3301,7 +3250,7 @@
  .leaderboard-identity { flex: 1 1 24rem; min-width: 0; }
  .leaderboard-league-title { margin: 0 0 .25rem; color: var(--primary-color); font-family: Roboto, sans-serif; font-size: 1.125rem; font-weight: 700; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
  .leaderboard-league-title[hidden] { display: none; }
- .leaderboard-controls .ranking-explanation { min-width: 0; margin: 0; }
+ .leaderboard-controls .ranking-explanation { min-width: 0; margin: 0; text-wrap: balance; }
  .leaderboard-controls .leaderboard-selection-summary {
      display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--lwc-space-2);
      min-width: 0; margin: 0; margin-inline-start: auto;
@@ -3313,10 +3262,11 @@
      /* A broad match can include both ranked and disqualified athletes. */
      font-variant-numeric: tabular-nums; white-space: normal; text-wrap: balance; overflow-wrap: anywhere;
  }
- /* Search counts arrive with the badge index. Keep their space even when
-    a short result like "1 athlete" would pull the chips onto another line. */
+ /* Reserve space for the count while the badge index loads. A percentage
+    here depends on the very row we are sizing and can push Clear all
+    down even when the selection fits on one line. */
  .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount {
-     min-inline-size: min(10ch, 100%); min-block-size: 1lh;
+     min-inline-size: min(10ch, 100cqi); min-block-size: 1lh;
  }
  /* Count, chips and Clear all wrap as one line of items, in reading and tab order. */
  .leaderboard-selection-chips { display: contents; }
@@ -3366,8 +3316,38 @@
  .leaderboard-selection-chip:focus-visible,
  .leaderboard-clear-all:focus-visible,
  .sidebar-show-results:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
- @media (max-width: 480px) {
+ @media (max-width: 768px) {
+     /* A query beside a selected league can take two lines. Reserve them
+        from the first letter so the results stay still while typing. */
+     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-controls-status:has(.leaderboard-selection-chip:not([data-chip-key="search"])) { padding-inline: 8px; }
+     .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount { margin-inline-end: 0; }
+     .leaderboard-selection-chip { padding-inline: 8px; }
      .leaderboard-clear-all { padding-inline: min(6px, var(--lwc-space-2)); }
+     .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) {
+         flex: 1 1 8.25rem;
+         justify-content: space-between;
+         min-width: 0;
+         gap: 4px;
+         padding: 2px 4px;
+         line-height: 1.25;
+         min-height: max(44px, var(--search-chip-lines, 2) * 1.25em + 6px);
+         & span:first-child {
+             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--search-chip-lines, 2);
+             white-space: normal; text-align: start; overflow-wrap: anywhere;
+         }
+     }
+ }
+ @media (max-width: 480px) {
+     @container league-status (max-width: 11rem) {
+         /* By Flag is the first chip. When only the query follows it, leave
+            Clear all beside the chips and give the narrower query four lines. */
+         [data-chip-key="by-flag"] + [data-chip-key="search"] { --search-chip-lines: 4; }
+         .leaderboard-selection-summary:has(:not([data-chip-key="by-flag"]) + [data-chip-key="search"]) > :is(.leaderboard-selection-chips, .leaderboard-clear-all) { grid-column: 1 / -1; }
+         .leaderboard-clear-all { justify-self: end; }
+     }
+     @container league-status (max-width: 8.25rem) {
+         .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) { --search-chip-lines: 4; }
+     }
      .leaderboard-controls .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) {
          display: grid; grid-template-columns: minmax(0, 1fr) fit-content(30%); column-gap: min(8px, var(--lwc-space-2)); width: 100%; align-items: end;
      }
@@ -3402,10 +3382,16 @@
  @media (min-width: 769px) {
      /* The four narrow columns ask only for what they hold; when the table
         narrows, the athlete column gives way before a score or a head wraps. */
-     .leaderboard table thead th:nth-child(1) { width: 4.75rem; }
-     .leaderboard table thead th:nth-child(3) { width: 7rem; }
-     .leaderboard table thead th:nth-child(4) { width: 9.5rem; }
-     .leaderboard table thead th:nth-child(5) { width: 8rem; }
+     .leaderboard table {
+         --rank-column: 4.75rem;
+         --sponsor-column: 7rem;
+         --result-column: 9.5rem;
+         --media-column: 8rem;
+     }
+     .leaderboard table thead th:nth-child(1) { width: var(--rank-column); }
+     .leaderboard table thead th:nth-child(3) { width: var(--sponsor-column); }
+     .leaderboard table thead th:nth-child(4) { width: var(--result-column); }
+     .leaderboard table thead th:nth-child(5) { width: var(--media-column); }
      .leaderboard table tbody tr:not(.no-results):not(.tier-separator) .athlete-td {
          display: grid; grid-template-columns: var(--portrait-size) minmax(min-content, 18.5rem) minmax(min-content, 1fr);
          align-items: center; justify-items: start; column-gap: var(--lwc-space-3);
@@ -3416,6 +3402,48 @@
      /* Before badge hydration, the auto table needs each name's whole-word
         intrinsic width; anywhere can shrink that column to a single letter. */
      .leaderboard table tbody[data-server-rendered] tr .athlete-name { overflow-wrap: break-word; }
+ }
+
+ /* When all five columns fit, the heading and each row can share their
+    widths without laying out hundreds of results below the fold. Keep the
+    table's natural sizing for short lists, tighter spaces and print. */
+ @supports (content-visibility: auto) and selector(&) {
+     @media screen and (min-width: 933px) {
+         @container leaderboard-results (width >= 58rem) {
+             main[data-leaderboard-page="full"] #athleteLeaderboard:not(.leaderboard--ordered) > table:has(> tbody > tr:nth-child(30)) {
+                 display: block;
+                 & > :is(thead, tbody, tfoot):not([hidden]) { display: block; }
+                 & > :is(thead, tbody, tfoot) > tr:not([hidden]) {
+                     display: grid;
+                     grid-template-columns: var(--rank-column) minmax(0, 1fr) var(--sponsor-column) var(--result-column) var(--media-column);
+                 }
+                 & > :is(tbody, tfoot) > tr > td[colspan]:only-child { grid-column: 1 / -1; }
+                 /* Pin the group once. Each heading still bounds its own sort button. */
+                 & > thead {
+                     position: sticky;
+                     top: calc(var(--board-sticky-top) + var(--lb-deck-height, 0px));
+                     z-index: 2;
+                     height: auto !important;
+                     background: var(--lwc-surface-accent);
+                 }
+                 & > thead > tr > th {
+                     position: static; top: auto; contain: layout; align-content: center;
+                     width: auto; height: auto; min-height: var(--board-head-height); min-width: 0; box-sizing: border-box;
+                 }
+                 & > tbody > tr.tier-amateur { border-left: 0; }
+                 & > tbody > tr[data-athlete-name] > td { min-width: 0; width: auto; overflow-anchor: none; align-content: center; }
+                 /* Keep an active link ready even when the pointer lands during a scroll.
+                    Remembered rows and shared ranks also need their real heights. */
+                 & > tbody > tr[data-athlete-name]:where(:not(
+                     :hover, :focus-within, :active, .lb-own,
+                     [aria-hidden="true"], [aria-current], :has(+ tr[aria-current], + .tier-separator + tr[aria-current])
+                 )) {
+                     content-visibility: auto;
+                     contain-intrinsic-block-size: auto 57px;
+                 }
+             }
+         }
+     }
  }
 
  /* Let enlarged headings wrap before they collide with Clear and Close. */
@@ -3441,11 +3469,15 @@
      .leaderboard { container: leaderboard-results / inline-size; flex-wrap: wrap; overflow: visible; }
      .leaderboard > :is(table, .flag-leaderboard) { border-radius: 0 var(--radius-lg, 12px) var(--radius-lg, 12px) 0; overflow: clip; }
      .leaderboard > table { flex-basis: 0; min-width: 0; }
+     /* Keep a name legible even when just one result sets the column widths.
+        Allow unusually long names to wrap before pushing the score off the board. */
+     .leaderboard:not(.leaderboard--ordered) > table tbody .athlete-identity { min-width: min(10rem, 42cqi, 100cqi - 11rem); }
      .sidebar { --sidebar-motion-duration: 180ms; box-sizing: border-box; z-index: 3; }
      .sidebar,
      .sidebar:is(:hover, .expanded):not(.button-collapsed):not([aria-hidden="true"]) {
-         display: grid; grid-template-columns: 50px; grid-template-rows: minmax(0, 1fr); position: relative; top: auto;
-         width: 50px; padding: 0; overflow: visible; scrollbar-gutter: auto; transition: none;
+         /* Leave room across the rail for two lines even at large text sizes. */
+         display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); position: relative; top: auto;
+         width: max(50px, 2rem); padding: 0; overflow: visible; scrollbar-gutter: auto; transition: none;
          /* The rail follows the results; the panel can overlay past a short
             card without reserving empty space or moving the footer. */
          height: max(var(--leaderboard-table-height), var(--leaderboard-title-height, 0px));
@@ -3453,7 +3485,7 @@
          background: transparent; box-shadow: none;
      }
      .sidebar-rail { display: flex; flex-direction: column; align-items: center; grid-area: 1 / 1; align-self: stretch; min-height: 0; background: var(--card-bg); border-radius: inherit; overflow: clip; transition: opacity var(--sidebar-motion-duration) var(--lwc-ease, ease); }
-     .sidebar-rail-icon { display: grid; place-items: center; position: relative; flex: 0 0 var(--leaderboard-head-height); width: 50px; box-sizing: border-box; border-bottom: 1px solid var(--lwc-border); background: var(--lwc-surface-accent, var(--surface-accent)); color: var(--primary-color); font-size: 2rem; }
+     .sidebar-rail-icon { display: grid; place-items: center; position: relative; flex: 0 0 var(--leaderboard-head-height); width: 100%; min-height: 0; box-sizing: border-box; border-bottom: 1px solid var(--lwc-border); background: var(--lwc-surface-accent, var(--surface-accent)); color: var(--primary-color); font-size: max(32px, 1.25rem); }
      .sidebar.has-active-state .sidebar-rail-icon::after { content: ''; position: absolute; top: 1rem; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-color); border: 2px solid var(--card-bg); }
      .sidebar .collapsed-title,
      .sidebar:is(:hover, .expanded):not(.button-collapsed):not([aria-hidden="true"]) .collapsed-title { display: block; }
@@ -3778,8 +3810,7 @@
  #detailsModal #athlete-profile > #athleteLoadError[hidden]{ display:none; }
  #detailsModal #athlete-profile:has(> #athleteLoadError:not([hidden])) > #ageVisualization{ display:none; }
 
- /* Sticky header: the close button keeps the place it has at the top of the
-    profile, and the reading progress runs along the header's bottom edge. */
+ /* Keep the close button in the same position when the header sticks. */
  #detailsModal .modal-sticky-header{
      padding:.75rem 1.25rem .75rem 23px;
      gap:.85rem;
@@ -3791,16 +3822,6 @@
      border-radius:50%;
  }
  #detailsModal .modal-sticky-header .sticky-athlete-name{ font-size:1.15rem; }
- #detailsModal .modal-scroll-progress{
-     top:auto;
-     bottom:-1px;
-     left:0;
-     right:0;
-     height:2px;
-     border-radius:0;
-     background:var(--athlete-modal-accent, #7bdde3);
-     box-shadow:none;
- }
 
  @media (max-width: 768px){
      #detailsModal .modal-content{
@@ -3942,12 +3963,12 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switc
     gap:var(--lwc-space-2); padding:0 var(--lwc-space-4); color:var(--lwc-ink); font-size:var(--lwc-type-sm); font-weight:700;
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge i{ color:var(--lwc-accent); }
-main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .sidebar-toggle){
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle){
     display:inline-grid; place-items:center; width:var(--bar-height); padding:0; font-size:1.1rem;
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .sidebar-toggle i{ color:inherit; font-size:1.1rem; }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .sidebar-toggle{ border-radius:0 var(--lwc-radius-md) var(--lwc-radius-md) 0; }
-main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-reset{ width:var(--bar-height); background:var(--lwc-accent-soft); }
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-reset{ background:var(--lwc-accent-soft); }
 
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge:hover,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle):hover:enabled{
@@ -4012,8 +4033,17 @@ main:is([data-leaderboard-page="full"], .homepage-main) select:disabled + .order
 /* The page already reserves the sticky header; leave only focus-ring clearance here. */
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel :is(select, button){ scroll-margin-block:12px; }
 
+/* Let the tabs and By Flag give up a little padding before Search
+   moves to its own row. Keep the full width of the search field. */
+@container lwc-bar (width > 54rem){
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar{
+        --tab-inset:clamp(.375rem, (100cqi - 50rem) / 12, var(--lwc-space-4));
+    }
+    html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher .view-badge{ padding-inline:calc(.75 * var(--tab-inset)); }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ padding-inline:var(--tab-inset); }
+}
 /* Follow the available width and text size: ranking tabs above the tool bar. */
-@container lwc-bar (max-width: 58.75rem){
+@container lwc-bar (max-width: 54rem){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar{
         grid-template-columns:minmax(0, 1fr) repeat(4, auto); padding-bottom:var(--lwc-space-3);
     }
@@ -4054,9 +4084,25 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row + .leaderboard-order-row{ grid-row:2; grid-column:2; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls-status{ padding-inline:var(--bar-pad); }
 }
-/* With Clear ordering visible, a narrow bar leaves room for only a few
-   letters. Give Search a line and keep the four tools together below it. */
-@container lwc-bar (max-width: 21.5rem){
+@container lwc-bar (max-width: 25.5rem){
+    /* Leave room for the name without reducing the Clear target. */
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar {
+        --bar-pad: var(--lwc-space-2);
+        & #athleteSearch { padding-inline-start:var(--lwc-space-2); }
+        & .leaderboard-group-switcher .view-badge { padding-inline:.5em; gap:.25em; }
+        & #athleteSearch:not(:placeholder-shown) { padding-inline-end:var(--search-clear-size); }
+        /* Fit the tint to the icon inside its 44px target. */
+        & .clear-icon.visible {
+            padding:clamp(0px, 22px - .875em, 8px);
+            border-color:transparent;
+            background-clip:content-box;
+        }
+    }
+}
+
+/* Stack Search at 17.5rem plus one 2.75rem button when Clear ordering
+   is present. Wider phones can still keep all four tools beside the field. */
+@container lwc-bar (max-width: 20.25rem){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar:has(.leaderboard-order-tools:not([hidden]) .leaderboard-order-reset:not([hidden])) {
         grid-template-columns:repeat(4, minmax(0, 1fr)); row-gap:var(--lwc-space-1); padding-bottom:var(--lwc-space-2);
         & .leaderboard-view-switcher { margin-bottom:var(--lwc-space-1); }
@@ -4099,7 +4145,16 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:min(12px, 3cqi) calc(1rem + 8px); }
     main[data-leaderboard-page="full"] .order-select-chevron{ right:4px; }
 }
-/* Scores keep the same scale as the desktop lane, even after a search. */
+/* The medal travels with the rank through a search, independent of the row stripe. */
+.leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
+.leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
+.leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
+
+.leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent min(62%, 22rem));
+}
+
+/* Scores stay relative to the full field, even after a search. */
 @media (forced-colors: none) {
     #athleteLeaderboard > table > tbody > tr[data-athlete-name] .age-reduction {
         position: relative;
@@ -4136,10 +4191,28 @@ html body main[data-leaderboard-page="full"] .leaderboard table thead th{
 main[data-leaderboard-page="full"] .leaderboard table thead th a{ min-height:44px; min-width:min-content; color:inherit; }
 main[data-leaderboard-page="full"] .leaderboard table thead th,
 main[data-leaderboard-page="full"] .leaderboard table thead th :is(a, #leaderboardMetricHeader){ white-space:normal; }
-main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon{ display:block; letter-spacing:.02em; text-transform:none; }
+/* Center the two lines together and let the note use the whole heading as its target. */
+.leaderboard table thead .sponsor-th{ position:relative; }
+.leaderboard table thead .sponsor-th .sponsor-coming-soon{ display:block; min-height:0; line-height:1.2; }
+.leaderboard table thead .sponsor-th .sponsor-coming-soon::after{ content:""; position:absolute; inset:0; }
+main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon{ letter-spacing:.02em; text-transform:none; }
+@container leaderboard-results (width > 45rem){
+    main[data-leaderboard-page="full"] .leaderboard:not(.leaderboard--ordered) > table thead :is([data-order-key="metric"], .media-contact-th){
+        padding-inline:var(--lwc-space-2);
+    }
+}
 main[data-leaderboard-page="full"] .leaderboard table thead #comingSoon{ font-size:.6875rem; color:var(--lwc-muted); }
 @container leaderboard-results (max-width: 45rem){
-    main[data-leaderboard-page="full"] .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }
+    .leaderboard:not(.leaderboard--ordered) > table {
+        & :is(th:first-child, .rank-td) { padding-inline: 4px; }
+        & thead th:first-child .leaderboard-column-order { min-width: max-content; }
+        & tbody tr:not(.no-results) .athlete-td { column-gap: min(8px, var(--lwc-space-3)); }
+        & tbody .athlete-td .badge-section { min-width: 32px; flex-wrap: wrap; }
+        /* The score is now the last column. Keep it clear of the edge. */
+        & :is(th:nth-child(4), .age-reduction-td) { padding-right: min(var(--lwc-space-4), 1.5cqi); }
+        & tbody tr .age-reduction-td { overflow-wrap: break-word; min-width: 4.75rem; }
+    }
     html body main[data-leaderboard-page="full"] .leaderboard table thead th{ text-transform:none; letter-spacing:.02em; }
 }
 
@@ -4168,10 +4241,7 @@ main[data-leaderboard-page="full"] .leaderboard tbody .age-reduction:not(.skelet
 /* Empty: an open stage inside the board, the way back as its only action. */
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results,
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results:hover{ background:var(--lwc-surface); box-shadow:none; }
-main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ padding:var(--lwc-space-7) var(--lwc-space-4); box-shadow:none; border:0; }
-main[data-leaderboard-page="full"] .no-results-empty-state{
-    width:min(100%, 24rem); gap:var(--lwc-space-4); padding:var(--lwc-space-6) var(--lwc-space-5);
-}
+main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ box-shadow:none; border:0; }
 main[data-leaderboard-page="full"] .no-results-empty-state::before{
     content:"\f002" / ""; display:grid; place-items:center; width:3rem; height:3rem; border-radius:50%;
     background:var(--lwc-surface); box-shadow:inset 0 0 0 1px var(--lwc-border); color:var(--lwc-accent);
@@ -4188,6 +4258,32 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     main[data-leaderboard-page="full"] .leaderboard table th:nth-child(4),
     main[data-leaderboard-page="full"] .leaderboard table td.age-reduction-td{ width:8.5rem; min-width:0; }
     main[data-leaderboard-page="full"] .leaderboard{ --portrait-size:44px; }
+
+    #athleteLeaderboard:not(.leaderboard--ordered) > table {
+        & :is(th:first-child, .rank-td) { padding-inline: 4px; }
+        & :is(th:nth-child(4), .age-reduction-td) {
+            width: min(8.5rem, 27vw);
+            min-width: 0;
+            padding-inline: 0 8px;
+        }
+        & .leaderboard-metric-heading > .leaderboard-column-order { display: block; min-width: min-content; }
+        & tbody .age-reduction-td { overflow-wrap: break-word; line-height: 1.15; }
+
+        /* Keep one long name from widening the whole table. Each row can
+           put its name below the portrait if a word needs that room. */
+        & tbody td.athlete-td {
+            contain: inline-size;
+            padding-inline: 2px;
+            flex-wrap: wrap;
+            gap: .25rem 8px;
+        }
+        & tbody .athlete-identity { flex: 1 1 min-content; max-width: 100%; }
+        & tbody .athlete-name { padding-inline: 0; overflow-wrap: break-word; word-break: normal; }
+
+        /* The flex cell can be shorter than a wrapped score. */
+        & tbody tr[data-athlete-name] { box-shadow: inset 0 -1px var(--lwc-border); }
+        & tbody tr[data-athlete-name] > td { border-bottom-color: transparent; }
+    }
 }
 @media (max-width: 480px) and (pointer: coarse) {
     main[data-leaderboard-page="full"] #athleteLeaderboard tr[data-athlete-name] > :is(.rank-td, .age-reduction-td) {
@@ -4284,6 +4380,40 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
 #detailsModal .result-clock + .result-detail-row + .result-first-biomarker > *{ border-top-width:2px; }
+/* Table cells share a top edge. On a single-test sheet the label and value
+   flex independently, so the row draws the whole group divider. */
+#detailsModal .biomarker-overview-table:not([data-one-test]) .result-domain-start > :is(th,td),
+#detailsModal .biomarker-overview-table[data-one-test] .result-domain-start{
+    box-shadow:inset 0 1px var(--athlete-modal-border);
+}
+/* A domain pressed on the radar lights its group in that clock's colour. */
+#detailsModal .result-summary.result-domain-lit{ background:color-mix(in srgb, var(--result-domain-accent, var(--result-accent)) 8%, transparent); }
+#detailsModal .result-summary.result-domain-lit > th:first-child::before{
+    opacity:1;
+    background:var(--result-domain-accent, var(--result-accent));
+}
+/* Distinguish the keyboard target from the rest of the lit group. */
+#detailsModal .result-domain-lit:has(th button[aria-expanded]:focus-visible){
+    outline:2px solid var(--result-domain-accent);
+    outline-offset:-2px;
+}
+/* Ring the selected test without changing the latest reading. */
+#detailsModal .result-domain-lit .biomarker-overview-trend circle.is-radar-reading{
+    fill:var(--athlete-modal-card-strong);
+    stroke:var(--result-domain-accent);
+    vector-effect:non-scaling-stroke;
+    transform:scale(2);
+}
+@media (prefers-reduced-motion:no-preference){
+    #detailsModal .result-summary.result-domain-lit{ animation:resultDomainArrive 320ms var(--lwc-ease, ease) both; }
+    #detailsModal .result-summary.result-domain-lit > th:first-child::before{ animation:resultDomainRail 320ms var(--lwc-ease, ease) both; }
+}
+@keyframes resultDomainArrive{
+    from{ background-color:transparent; }
+}
+@keyframes resultDomainRail{
+    from{ transform:scaleY(0); }
+}
 
 /* Biomarker rows: name and unit on one line, the value set as a figure. */
 #detailsModal .biomarker-overview-table > tbody > .result-summary:not(.result-clock) > :is(th,td){ padding-block:.2rem; }
@@ -4743,8 +4873,9 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 @media (max-width:360px){
     #detailsModal .modal-content > #athlete-biomarkers{
-        --result-name-width:40%;
-        --result-trend-width:30%;
+        /* Leave room for the 44px unit button across system fonts. */
+        --result-name-width:44%;
+        --result-trend-width:26%;
     }
     #detailsModal .result-clock .biomarker-overview-current{ font-size:1.25rem; }
     #detailsModal .biomarker-overview-table > tbody > .result-summary > td:last-child,
@@ -4903,7 +5034,9 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .biomarker-overview-table > tbody > .result-summary > :is(th,td){ border-bottom:0; }
     /* The group rule runs once across the whole first biomarker, above both its lines. */
     #detailsModal .biomarker-overview-table > tbody > .result-summary.result-first-biomarker{ border-top:2px solid var(--athlete-modal-border); }
-    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-first-biomarker > *{ border-top-style:none; }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-domain-start{ border-top:1px solid var(--athlete-modal-border); }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-domain-start:not(.result-clock) > :is(th,td){ box-shadow:none; }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary:is(.result-first-biomarker, .result-domain-start) > *{ border-top-style:none; }
     #detailsModal .biomarker-overview-table > tbody > .result-summary > .biomarker-overview-history{
         grid-column:1 / -1;
         grid-row:2;
@@ -4954,6 +5087,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     flex-wrap:wrap;
     align-content:center;
     align-items:center;
+    border-top:0;
     border-bottom:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
 }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary > :is(th,td){
@@ -5436,6 +5570,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .flag-leaderboard .flag-team-score small{ display:block; margin:.1rem 0 0; font-size:var(--lwc-type-xs); }
 }
 @container flag-results (max-width: 28rem){
+    .flag-leaderboard .flag-empty{ width:100%; margin:0 auto; padding:24px 12px; text-wrap:balance; line-height:1.35; }
+    .flag-leaderboard .flag-empty .lwc-empty__art{ max-width:min(112px, 36vw); }
     .flag-leaderboard .flag-team{ --flag-pad:var(--lwc-space-3); --flag-gap:var(--lwc-space-2); --flag-rank:2rem; --flag-icon:1.75rem; --flag-face:32px; }
     .flag-leaderboard .flag-section-heading{ padding-inline:var(--lwc-space-3); }
     .flag-leaderboard .flag-team-icon{ font-size:1.3rem; }
@@ -5894,12 +6030,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* =========================
-   18) Phone and tablet rows on the full board
-   On tablets the rank column stays a rank column instead of a seventh of the row.
+   18) Phone and tablet rows
+   Reserve the rank column before the names arrive on both boards.
    ========================= */
 @media (min-width: 481px) and (max-width: 768px){
-    main[data-leaderboard-page="full"] .leaderboard table thead th:first-child,
-    main[data-leaderboard-page="full"] .leaderboard table tbody td.rank-td{ width:64px; }
+    .leaderboard table thead th:first-child,
+    .leaderboard table tbody td.rank-td{ width:64px; }
 }
 
 /* =========================
@@ -6552,138 +6688,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     padding-bottom:1rem;
 }
 
-/* 19) Browsing motion (athlete-browse-motion.js): a horizontal swipe on the
-   profile steps between athletes, so it leaves vertical panning to the page,
-   and an age that counts in keeps its real text while an overlay counts. */
+/* Horizontal swipes switch athletes. Leave vertical scrolling and zoom to the browser. */
 #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ touch-action:pan-y pinch-zoom; }
 
-
-#detailsModal [data-lwc-count]{
-    position:relative;
-    color:transparent !important;
-}
-#detailsModal [data-lwc-count]::after{
-    content:attr(data-lwc-count);
-    content:attr(data-lwc-count) / "";
-    position:absolute;
-    inset:0 auto auto 0;
-    min-width:100%;
-    color:var(--lwc-count-color, currentColor);
-    text-align:inherit;
-    white-space:nowrap;
-    font-variant-numeric:tabular-nums;
-    pointer-events:none;
-}
-
-/* 20) Athlete story (athlete-story.js): the profile unfolds as it is read.
-   Chapters rise in as they scroll into view, badges unlock, the age gap
-   grows out of the calendar age, results trace themselves and the radar
-   blood draws become a scrubbable timeline. Every state here is set by the
-   script only while motion is allowed; without it the profile is static. */
-#detailsModal{
-    --story-enter:var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1));
-    --story-standard:var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
-}
-#detailsModal [data-story="wait"]{
-    opacity:0;
-    transform:translateY(26px) scale(.985);
-}
-#detailsModal [data-story="in"]{
-    transition:opacity 340ms var(--story-enter), transform 480ms var(--story-enter);
-}
-
-/* Badges arrive with a small pop and a ring. Their titles stay readable while
-   the stagger waits, including when another profile arrives before it ends. */
-#detailsModal .modal-badge-strip .modal-badge-item[data-unlock]{ position:relative; }
-#detailsModal .modal-badge-item[data-unlock="open"] .badge-class{
-    animation:lwc-story-unlock 640ms var(--story-standard) backwards;
-}
-#detailsModal .modal-badge-item[data-unlock="open"]::after{
-    content:"";
-    position:absolute;
-    top:.5rem;
-    left:50%;
-    width:56px;
-    height:56px;
-    margin-left:-28px;
-    border-radius:50%;
-    border:2px solid var(--athlete-modal-cream, rgba(246,244,237,.92));
-    box-sizing:border-box;
-    pointer-events:none;
-    animation:lwc-story-ring 620ms var(--story-enter) 180ms both;
-}
-@keyframes lwc-story-unlock{
-    0%{ opacity:.94; transform:scale(.96) rotate(-2deg); }
-    45%{ opacity:1; filter:brightness(1.16); transform:scale(1.05) rotate(1deg); }
-    70%{ filter:brightness(1.04); transform:scale(.99); }
-    100%{ opacity:1; filter:none; transform:none; }
-}
-@keyframes lwc-story-ring{
-    0%{ opacity:.7; transform:scale(.7); }
-    100%{ opacity:0; transform:scale(1.65); }
-}
-
-/* The gap gauge: the calendar age is the middle tick; the biological age is
-   the dot, younger to the left, and the span between them is the gap. */
-#detailsModal .age-radar-summary .age-story-gap{
-    --story-gap:0;
-    position:relative;
-    display:block;
-    flex-basis:100%;
-    height:22px;
-    margin:.15rem .25rem .1rem;
-    color:var(--story-gap-color, var(--athlete-modal-chart-bortz));
-}
-#detailsModal .age-story-gap[hidden]{ display:none; }
-#detailsModal .age-story-gap[data-clock="pheno"]{ color:var(--story-gap-color, var(--athlete-modal-chart-pheno)); }
-#detailsModal .age-story-gap-track{
-    position:absolute;
-    inset:10px 0 auto;
-    height:2px;
-    border-radius:2px;
-    background:linear-gradient(90deg, transparent, var(--athlete-modal-border) 14%, var(--athlete-modal-border) 86%, transparent);
-}
-#detailsModal .age-story-gap-fill{
-    position:absolute;
-    top:9px;
-    left:50%;
-    width:50%;
-    height:4px;
-    border-radius:4px;
-    background:currentColor;
-    box-shadow:0 0 12px currentColor;
-    opacity:.9;
-    transform-origin:0 50%;
-    transform:scaleX(var(--story-gap));
-    transition:transform 820ms var(--story-standard);
-}
-#detailsModal .age-story-gap-chrono{
-    position:absolute;
-    top:2px;
-    left:50%;
-    width:2px;
-    height:18px;
-    margin-left:-1px;
-    border-radius:2px;
-    background:var(--athlete-modal-cream);
-}
-#detailsModal .age-story-gap-bio{
-    position:absolute;
-    top:4px;
-    left:calc(50% + var(--story-gap) * 50%);
-    width:14px;
-    height:14px;
-    margin-left:-7px;
-    border-radius:50%;
-    background:currentColor;
-    box-shadow:0 0 0 3px var(--athlete-modal-card, #1b2530), 0 0 14px currentColor;
-    transition:left 820ms var(--story-standard);
-}
-#detailsModal .age-story-gap[data-direction="even"] .age-story-gap-bio{ background:var(--athlete-modal-cream); }
-#detailsModal .age-story-gap[data-still] .age-story-gap-fill,
-#detailsModal .age-story-gap[data-still] .age-story-gap-bio{ transition:none; }
-
-/* Every blood draw as a timeline under the picker; drag across to scrub. */
+/* Drag across the timeline to select a blood draw. */
 #detailsModal .age-story-timeline{
     position:relative;
     width:min(100%, 360px);
@@ -6695,7 +6703,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     -webkit-user-select:none;
     -webkit-tap-highlight-color:transparent;
 }
-#detailsModal .age-story-timeline[hidden]{ display:none; }
 #detailsModal .age-story-timeline svg,
 #detailsModal .age-story-timeline-dots{
     position:absolute;
@@ -6711,70 +6718,36 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     stroke-width:1.25;
     stroke-linejoin:round;
     stroke-linecap:round;
-    stroke-dasharray:1;
-    stroke-dashoffset:0;
 }
-#detailsModal .age-story-timeline-dot,
-#detailsModal .age-story-timeline-thumb{
+#detailsModal .age-story-timeline-dot{
     position:absolute;
     border-radius:50%;
     box-sizing:border-box;
     transform:translate(-50%, -50%);
-}
-#detailsModal .age-story-timeline-dot{
     width:8px;
     height:8px;
     border:1.5px solid var(--athlete-modal-muted);
     background:var(--athlete-modal-card, #1b2530);
-    transition:border-color 160ms var(--story-standard);
 }
-#detailsModal .age-story-timeline-dot.is-selected{ border-color:transparent; }
-#ageVisualization[data-story-clock="pheno"] .age-story-timeline-thumb{ background:var(--athlete-modal-chart-pheno); }
-/* The thumb sits in the dots layer coordinates (same box as the dots). */
-#detailsModal .age-story-timeline-thumb{
+#detailsModal .age-story-timeline-dot.is-selected{
+    z-index:1;
     width:16px;
     height:16px;
+    border-color:transparent;
     background:var(--athlete-modal-chart-bortz);
-    box-shadow:0 0 0 4px rgba(123,221,227,.18), 0 2px 10px rgba(0,0,0,.4);
-    pointer-events:none;
-    transition:left 260ms var(--story-standard), top 260ms var(--story-standard), transform 160ms var(--story-standard), box-shadow 160ms;
 }
-@media (hover:hover){
-    #detailsModal .age-story-timeline:hover .age-story-timeline-thumb{ transform:translate(-50%, -50%) scale(1.15); }
-    #detailsModal .age-story-timeline:hover .age-story-timeline-dot{ border-color:var(--athlete-modal-cream); }
+#detailsModal #ageVisualization:has(#ageTabPheno[aria-selected="true"]) .age-story-timeline-dot.is-selected{
+    background:var(--athlete-modal-chart-pheno);
 }
-#detailsModal .age-story-timeline.is-scrubbing .age-story-timeline-thumb{
-    transform:translate(-50%, -50%) scale(1.3);
-    box-shadow:0 0 0 7px rgba(123,221,227,.2), 0 2px 12px rgba(0,0,0,.45);
-    transition-duration:120ms;
-}
-#detailsModal .age-story-timeline[data-draw="wait"] .age-story-timeline-line{ stroke-dashoffset:1; }
-#detailsModal .age-story-timeline[data-draw="wait"] .age-story-timeline-dot,
-#detailsModal .age-story-timeline[data-draw="wait"] .age-story-timeline-thumb{ opacity:0; transform:translate(-50%, -50%) scale(.2); }
-#detailsModal .age-story-timeline[data-draw="in"] .age-story-timeline-line{ transition:stroke-dashoffset 700ms var(--story-standard); }
-#detailsModal .age-story-timeline[data-draw="in"] .age-story-timeline-dot{
-    transition:opacity 200ms var(--story-enter), transform 260ms var(--story-standard), border-color 160ms;
-    transition-delay:calc(var(--i) * 60ms + 120ms);
-}
-#detailsModal .age-story-timeline[data-draw="in"] .age-story-timeline-thumb{
-    transition:opacity 200ms 500ms, transform 280ms var(--story-standard) 500ms, left 260ms var(--story-standard), top 260ms var(--story-standard);
+#detailsModal .age-story-timeline.is-scrubbing .is-selected{
+    outline:2px solid var(--athlete-modal-cream);
 }
 
 /* Share and personal links answer hover and press. */
 #detailsModal .athlete-links > a > i,
 #detailsModal .athlete-share-wrapper > button > i{
     position:relative;
-    transition:transform 200ms var(--story-standard), border-color 160ms var(--story-standard), background-color 160ms var(--story-standard), box-shadow 200ms var(--story-standard), color 160ms;
-}
-#detailsModal .athlete-links > a > i::after,
-#detailsModal .athlete-share-wrapper > button > i::after{
-    content:"";
-    position:absolute;
-    inset:-1px;
-    border-radius:inherit;
-    border:2px solid var(--athlete-modal-accent, #7bdde3);
-    opacity:0;
-    pointer-events:none;
+    transition:transform 200ms, border-color 160ms, background-color 160ms, box-shadow 200ms, color 160ms;
 }
 @media (hover:hover){
     #detailsModal .athlete-links > a:hover > i,
@@ -6783,40 +6756,20 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         border-color:var(--athlete-modal-accent, #7bdde3);
         box-shadow:0 8px 18px rgba(0,0,0,.38), 0 0 0 4px rgba(123,221,227,.12);
     }
-    #detailsModal #personalLink:hover > i::before{ display:inline-block; animation:lwc-story-tilt 420ms var(--story-standard); }
-    #detailsModal #shareAthleteProfile:not(:disabled):hover > i::before{ display:inline-block; animation:lwc-story-spin 460ms var(--story-standard); }
-    #detailsModal #mediaContact:hover > i::before{ display:inline-block; animation:lwc-story-nudge 420ms var(--story-standard); }
 }
 #detailsModal .athlete-links > a:active > i,
 #detailsModal .athlete-share-wrapper > button:not(:disabled):active > i{
     transform:scale(.9);
     transition-duration:80ms;
 }
-#detailsModal .athlete-links > a[data-pressed] > i::after,
-#detailsModal .athlete-share-wrapper > button[data-pressed] > i::after{
-    animation:lwc-story-press 480ms var(--story-enter);
-}
 #detailsModal #shareAthleteProfile[aria-expanded="true"] > i{
     border-color:var(--athlete-modal-accent, #7bdde3);
     background:rgba(123,221,227,.12);
 }
-@keyframes lwc-story-press{ 0%{ opacity:.85; transform:scale(1); } 100%{ opacity:0; transform:scale(1.6); } }
-@keyframes lwc-story-tilt{ 40%{ transform:rotate(-22deg) scale(1.1); } }
-@keyframes lwc-story-spin{ 50%{ transform:rotate(-30deg) scale(1.12); } }
-@keyframes lwc-story-nudge{ 30%{ transform:translateY(-2px) rotate(-8deg); } 60%{ transform:translateY(1px) rotate(6deg); } }
 
 @media (prefers-reduced-motion: reduce){
-    #detailsModal [data-story],
-    #detailsModal [data-unlock] .badge-class,
-    #detailsModal [data-unlock] .modal-badge-name{ opacity:1 !important; transform:none !important; filter:none !important; animation:none !important; transition:none !important; }
-    #detailsModal .modal-badge-item[data-unlock]::after{ display:none; }
-    #detailsModal .age-story-gap-fill,
-    #detailsModal .age-story-gap-bio,
-    #detailsModal .age-story-timeline *{ transition:none !important; animation:none !important; }
     #detailsModal .athlete-links > a > i,
-    #detailsModal .athlete-share-wrapper > button > i,
-    #detailsModal .athlete-links i::before,
-    #detailsModal .athlete-links i::after{ transition:none !important; animation:none !important; transform:none !important; }
+    #detailsModal .athlete-share-wrapper > button > i{ transition:none !important; transform:none !important; }
 }
 
 /* =========================
@@ -6942,7 +6895,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .leaderboard table tbody tr:has(.badge-class.is-search-hit) .badge-section .badge-class:not(.is-search-hit){ transition:none; }
 }
 
-@media (max-width: 480px) and (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) {
     .leaderboard { --medal-wash: 16%; }
 }
 
@@ -6953,9 +6906,49 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
 }
 
+/* The whole athlete row is its name's link. A modified or middle press, the
+   link menu and a long press open the profile's own address from anywhere in
+   the row. The row's own controls and tooltips keep their press above it.
+   A browser that cannot hold a link inside its table row (lb-rows-unlinked)
+   keeps the name link and the row's own press, as before. */
+:root:not(.lb-rows-unlinked) .leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row) {
+    position: relative;
+    /* Keep the positioned score bar below the link and all three layers
+       within this row, below the sticky column headings. */
+    z-index: 0;
+    & a.athlete-name::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border-radius: inherit;
+    }
+    /* A pressed link's scale would make the name the link's box mid-press.
+       The row shows the press instead. */
+    & a.athlete-name {
+        scale: none;
+        translate: none;
+    }
+    & :is(.portrait-wrapper, .badge-class, .search-reason, .media-contact, .media-contact-handle, .athlete-name-links > *) {
+        position: relative;
+        z-index: 2;
+    }
+    /* One state per row: the row is the highlight, so the name drops its own
+       chip, and its focus edge runs round the row it covers. The page's
+       gliding halo takes the row's shape too (pointer.ts). */
+    & a.athlete-name:is(:hover, :focus-visible) {
+        background: none;
+        outline: none;
+    }
+    & a.athlete-name:focus-visible::after {
+        outline: 3px solid var(--lwc-ring-color, var(--lwc-accent));
+        outline-offset: -3px;
+    }
+}
+
 /* Identify the athlete immediately as a mouse moves down either standings table. */
 @media (any-hover: hover) and (any-pointer: fine) {
-    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:where(:not(.is-laned)):is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
+    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
         background-color:color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
     }
     :root:not([data-lwc-input="touch"]) #athleteLeaderboard tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)) .athlete-name {
@@ -7004,7 +6997,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .lb-peek.is-open { animation:lb-peek-arrive var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out); }
     @keyframes lb-peek-arrive { from { opacity:0; translate:0 4px; } }
 }
-.lb-peek-top{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--lwc-space-1) var(--lwc-space-3); min-width:0; color:inherit; text-decoration:none; }
+.lb-peek-top{ display:flex; flex-wrap:wrap; align-items:center; gap:min(4px, var(--lwc-space-1)) min(12px, var(--lwc-space-3)); min-width:0; color:inherit; text-decoration:none; }
 .lb-peek-top:is(:hover, :focus-visible) .lb-peek-name{ color:var(--lwc-accent-hover); text-decoration:underline; text-underline-offset:.15em; }
 .lb-peek-top > img{ width:44px; height:44px; border-radius:50%; object-fit:cover; flex:none; box-shadow:0 0 0 2px var(--lwc-surface), 0 0 0 3px var(--lwc-border); }
 /* With enlarged text a name may need the full line under the portrait. */
@@ -7014,8 +7007,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek-team{ display:flex; flex:1 1 6em; align-items:center; gap:.4em; min-width:0; overflow-wrap:anywhere; }
 .lb-peek-team .lwc-flag-icon{ flex:none; margin:0; border-radius:2px; box-shadow:0 0 0 1px var(--lwc-border); }
 /* Use the space between facts before asking the visitor to scroll. */
-.lb-peek.is-compact{ gap:4px; padding:8px 12px; }
-.lb-peek.is-compact button.lb-peek-metric{ padding-bottom:6px; }
+.lb-peek.is-compact{ gap:3px; padding:6px 12px; }
+.lb-peek.is-compact button.lb-peek-metric{ font-size:1.25rem; line-height:1.15; padding-bottom:6px; }
 .lb-peek-rank::before{ content:"#"; }
 .lb-peek-name{ font-weight:700; overflow-wrap:anywhere; }
 .lb-peek button{
@@ -7030,11 +7023,23 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     font-size:1.5rem; font-weight:800; line-height:1.25; letter-spacing:-.01em; color:var(--lwc-accent); overflow-wrap:anywhere;
     padding-bottom:var(--lwc-space-2); border-bottom:1px solid var(--lwc-border);
 }
-.lb-peek-facts{ display:flex; flex-wrap:wrap; gap:var(--lwc-space-2) var(--lwc-space-4); color:var(--lwc-muted); font-size:var(--lwc-type-sm); }
-.lb-peek-facts > button{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:.4em; }
+.lb-peek-facts{ display:flex; flex-wrap:wrap; align-items:start; gap:8px 10px; justify-content:space-between; color:var(--lwc-muted); font-size:var(--lwc-type-sm); }
+.lb-peek-facts > button{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; max-width:100%; }
 .lb-peek-facts i{ font-size:.8em; opacity:.8; }
+.lb-peek-figure{ display:grid; gap:2px; line-height:1.2; overflow-wrap:anywhere; }
+.lb-peek-label{ font-size:var(--lwc-type-xs); }
+.lb-peek.is-compact .lb-peek-figure{ line-height:1.08; gap:1px; }
 .lb-peek-age{ color:var(--lwc-ink); font-weight:700; }
 .lb-peek-age.is-bio{ color:var(--lwc-accent); }
+.lb-peek-results{
+    display:grid; gap:5px; padding:5px 8px; margin-inline:-5px;
+    background:var(--lwc-surface-muted); border-radius:var(--lwc-radius-sm);
+    color:var(--lwc-muted); font-size:var(--lwc-type-xs); line-height:1.25;
+}
+.lb-peek-value{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 6px; overflow-wrap:anywhere; }
+.lb-peek-result{ margin-inline-start:auto; text-align:end; color:var(--lwc-ink); font-weight:700; font-size:var(--lwc-type-sm); }
+.lb-peek-tested{ flex-basis:100%; }
+.lb-peek-results > .lb-peek-tested{ text-align:end; }
 .lb-peek .age-lane{
     --age-lane-height:26px;
     --age-lane-accent:var(--lwc-accent);
@@ -7043,14 +7048,27 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     --age-lane-ground:var(--lwc-surface);
     --age-lane-glow:35%;
 }
-.lb-peek-spark{ display:block; width:100%; height:32px; overflow:visible; }
-.lb-peek-spark polyline{ fill:none; stroke:var(--lwc-accent); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.75; }
+.lb-peek button.lb-peek-history{
+    display:flex; flex-wrap:wrap; align-items:center; align-content:center; justify-content:space-between; gap:2px 8px;
+    min-width:0; min-height:44px; color:var(--lwc-muted); font-size:var(--lwc-type-xs); font-weight:600;
+    line-height:1.25; text-wrap:balance; overflow-wrap:anywhere;
+}
+.lb-peek-current, .lb-peek-change{ display:inline-flex; flex-wrap:wrap; align-items:center; column-gap:.25em; }
+.lb-peek-position{ display:inline-flex; align-items:center; color:var(--lwc-ink); font-weight:700; white-space:nowrap; }
+.lb-peek-position i{ font-size:.9em; margin-right:1px; }
+.lb-peek-position.is-up{ color:var(--lwc-success); }
+.lb-peek-position.is-down{ color:var(--lwc-danger); }
+.lb-peek-change{ justify-content:flex-end; margin-inline-start:auto; text-align:right; }
+/* In short spaces keep the current rank and graph. The full comparison is still on the button. */
+.lb-peek.is-compact .lb-peek-change{ display:none; }
+.lb-peek-spark{ display:block; width:calc(100% - 12px); min-width:0; height:17px; margin:5px 6px; overflow:visible; }
+.lb-peek-spark line{ fill:none; stroke:var(--lwc-accent); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.75; }
 .lb-peek-spark circle{ fill:var(--lwc-accent); stroke:var(--lwc-surface); stroke-width:1.5; }
 .lb-peek-spark circle:last-child{ stroke-width:2; }
-.lb-peek-history:is(:hover, :focus-visible) polyline{ opacity:1; }
+.lb-peek-history:is(:hover, :focus-visible) line{ opacity:1; }
 @media (pointer:coarse) {
     /* Keep the touch minimum independent of text size, including on the sparkline. */
-    .lb-peek button{ min-height:44px; }
+    .lb-peek button{ min-width:44px; min-height:44px; }
 }
 
 /* Athlete profile header and action rail. */

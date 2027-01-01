@@ -164,11 +164,6 @@
             display: none !important;
         }
 
-        .phenoage-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         /* Visually Hidden Class for Accessibility */
         .visually-hidden {
             position: absolute !important;
@@ -271,7 +266,6 @@
             border-radius: var(--lwc-radius-lg, 12px);
             font-size: 1.5rem;
             opacity: 0;
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             overflow: hidden;
         }
@@ -302,16 +296,9 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-bottom: 1.5rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 600;
             letter-spacing: 0;
             text-transform: uppercase;
-        }
-
-        #phenoAgeResult.show #validAgeInput > div:first-child {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Main age number container */
@@ -337,17 +324,9 @@
             text-shadow: none;
             line-height: 1;
             letter-spacing: 0;
-            opacity: 0;
-            transform: translateY(4px);
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             z-index: 1;
             font-family: 'Roboto', sans-serif;
-        }
-
-        #phenoAgeResult.show #animatedAge {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Color variations based on performance */
@@ -375,15 +354,8 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-top: 1rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 500;
             letter-spacing: 0;
-        }
-
-        #phenoAgeResult.show #yearsText {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Responsive design */
@@ -438,17 +410,6 @@
 
             #yearsText {
                 font-size: 1rem;
-            }
-        }
-
-        /* Respect reduced motion preference */
-        @media (prefers-reduced-motion: reduce) {
-            #phenoAgeResult,
-            #animatedAge,
-            #validAgeInput > div:first-child,
-            #yearsText {
-                animation: none !important;
-                transition: none !important;
             }
         }
 
@@ -665,31 +626,34 @@
 
         }
     </style>
+    <link rel="stylesheet" href="{{ASSET_LAB_ENTRY_CSS}}">
+    <script src="{{ASSET_UPLOAD_PHOTO_JS}}" data-decoder="{{ASSET_HEIC_DECODER_JS}}" defer></script>
+    <script src="{{ASSET_LAB_APPLICATION_JS}}" defer></script>
+    <script src="{{ASSET_LAB_UPLOAD_JS}}" defer></script>
 </head>
-<body class="play-flow-route" data-journey-stage="2">
+<body class="play-flow-route entry-journey lab-entry" data-clock="pheno" data-journey-stage="2">
     <!--HEADER-->
     <main class="phenoage-main initial-view-main">
         <div class="lwc-steps-shell" id="lwcStepsShell">
             <!--MAIN-PROGRESS-BAR-->
             <!--SHARED-BIOAGE-RESULT-->
-            <h1 id="mainPageTitleH2" data-aos="fade" data-aos-duration="700" data-aos-delay="250">
-                This is <span class="blood-sport-accent">blood</span> sport
-            </h1>
-            <p id="mainInstructions" class="lab-reassurance" data-aos="fade" data-aos-duration="700" data-aos-delay="300">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
-            <section id="phenoLabAccessPanel" class="lab-access-panel" data-aos="fade" data-aos-duration="700" data-aos-delay="325" aria-labelledby="phenoLabAccessTitle" hidden>
+            <div class="lab-hero">
+                <h1 id="mainPageTitleH2">This is <span class="blood-sport-accent">blood</span> sport</h1>
+                <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong></p>
+            </div>
+            <section id="phenoLabAccessPanel" class="lab-access-panel" aria-labelledby="phenoLabAccessTitle" hidden>
                 <h2 id="phenoLabAccessTitle">Need the blood panel?</h2>
                 <p id="phenoLabAccessDescription">This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.</p>
                 <a id="phenoLabAccessLink" class="lab-access-link" href="https://merch.longevityworldcup.com/product/amateur-league-test-package-new-zealand/" target="_blank" rel="noopener noreferrer">
                     Open New Zealand panel&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>
                 </a>
             </section>
-            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
+            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off">
                 <div class="lwc-wizard-nav">
                     <div class="lwc-dot lwc-dot--on" id="lwcDot1" role="button" tabindex="0" aria-label="Go to Step 1"></div>
                     <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
                 </div>
                 <section id="lwc-step-1" class="lwc-step lwc-step--active lwc-step--visible" aria-labelledby="lwcStep1Title">
-
                     <!-- Date of Birth Fields -->
                     <fieldset id="dobFieldset">
                         <h2 id="lwcStep1Title" class="visually-hidden">Step 1: Your age & blood draw date</h2>
@@ -756,6 +720,12 @@
                     <h2 id="lwcStep2Title" class="visually-hidden">Step 2: Enter biomarkers</h2>
 
                     <!-- Biomarkers grouped by domain (aligned with leaderboard Best domain badges) -->
+                    <div class="lab-alternative">
+                        <div><strong>Too much typing?</strong><small>Results by email in 1–2 days</small></div>
+                        <button type="button" id="uploadLabs" aria-haspopup="dialog" data-helpers="{{ASSET_PROOF_HELPERS_JS}}">
+                            <i class="fas fa-upload" aria-hidden="true"></i>Upload labs
+                        </button>
+                    </div>
                     <fieldset>
                         <legend><i class="fas fa-virus category-icon" aria-hidden="true"></i>Immune</legend>
                         <div class="biomarker-card">
@@ -936,16 +906,12 @@
                 </section>
             </form>
         </div>
-        <div id="phenoAgeResult" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="400" inert aria-hidden="true">
+        <div id="phenoAgeResult" class="bioageform" inert aria-hidden="true">
             <button type="button" class="lwc-share-trigger bioage-result-share" data-lwc-share data-result-version="{{BIOAGE_RESULT_VERSION}}" data-share-url="/pheno-age" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
             <div id="validAgeInput">
                 <div data-bioage-result-context>pheno age:</div>
                 <div class="bio-age-number-container">
-                    <span class="bioage-result-value-stack">
-                        <span id="animatedAge">0</span>
-                        <span class="bioage-result-visual" data-bioage-result-visual aria-hidden="true">0.0</span>
-                        <span class="bioage-result-halo" aria-hidden="true"></span>
-                    </span>
+                    <span id="animatedAge"></span>
                 </div>
                 <div id="yearsText" data-bioage-result-difference>years</div>
                 <span class="visually-hidden" data-bioage-result-announcement role="status" aria-live="polite" aria-atomic="true"></span>
@@ -957,7 +923,7 @@
             <div id="phenoAgeRankPreview" class="bioage-rank-preview" data-bioage-result-rank hidden aria-live="polite"></div>
         </div>
 
-        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
+        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" hidden>
             <button type="button" id="continueButton" class="option-button green flow-action" onclick="proceedToNextPage()">
                 <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>
@@ -978,6 +944,7 @@
         const bioageFlow = window.LwcBioageFlow;
         const parseBiomarkerInput = bioageFlow.parseBiomarkerInput;
         const isUpdate = bioageFlow.isUpdateMode(window.location.search);
+        if (isUpdate) document.body.classList.remove('lab-entry', 'entry-journey');
 
         function getBioageBackDestination() {
             return bioageFlow.getBackDestination(isUpdate);
@@ -1066,8 +1033,6 @@
                 return null;
             }
         }
-
-        let resumingBioageResult = false;
 
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference, chronoBortzDifference) {
             let serializedPaymentOffer = null;
@@ -1428,7 +1393,7 @@
                 updateCalculateButton();
                 resultElement.classList.add('show');
                 bioageFlow.syncBioageResultVisibility();
-                bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: true });
+                bioageFlow.syncBioageResult(resultElement, phenoAge);
                 ensureCorrectInputSuggestion.style.display = 'block';
                 validAgeInput.style.display = 'none';
                 if (window.LwcBioAgeRankPreview) window.LwcBioAgeRankPreview.clear('phenoAgeRankPreview');
@@ -1439,13 +1404,9 @@
                 validAgeInput.style.display = 'block';
             }
 
-            // Present the complete result immediately; motion must never gate the next action.
-            const animatedAgeElement = document.getElementById('animatedAge');
             const yearsTextElement = document.getElementById('yearsText');
             
-            // Determine age category for color coding
             const ageDiff = phenoAge - chronologicalAgeAtTimeOfTest;
-            const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const phenoRankPreview = {
                 clock: 'pheno',
                 measurements: panel.values,
@@ -1469,9 +1430,6 @@
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your biological age is ${phenoAge.toFixed(1)} years.`);
-            animatedAgeElement.innerText = phenoAge.toFixed(1);
-            animatedAgeElement.classList.remove('age-excellent', 'age-good', 'age-average');
-            animatedAgeElement.classList.add(ageCategory);
 
             const yearsDelta = ageDiff < 0 ? `- ${Math.abs(ageDiff).toFixed(1)} ` : (ageDiff > 0 ? `+ ${ageDiff.toFixed(1)} ` : '');
             yearsTextElement.textContent = `${yearsDelta}years${ageDiff < 0 ? ' 🚀' : ''}`;
@@ -1480,8 +1438,7 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            // A result the athlete returns to is already known: it stands, without counting up again.
-            bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: resumingBioageResult });
+            bioageFlow.syncBioageResult(resultElement, phenoAge);
 
             isResultCalculated = true;
         }
@@ -1805,10 +1762,7 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
-            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', () => {
-                resumingBioageResult = true;
-                try { calculateResult(); } finally { resumingBioageResult = false; }
-            })) return;
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', calculateResult)) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         });
