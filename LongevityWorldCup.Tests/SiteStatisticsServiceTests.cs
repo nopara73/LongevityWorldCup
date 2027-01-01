@@ -447,8 +447,19 @@ public sealed class SiteStatisticsServiceTests
             await Post(view with { eventName = name });
         foreach (var flow in new[] { "invented", "site!", " site", "SITE", "" })
             await Post(new { eventName = "calculator_used", sessionId = "rejected", flow });
+        var calculator = view with
+        {
+            eventName = "calculator_used", flow = "pheno", route = "/pheno-age",
+            component = "calculator", outcome = "started"
+        };
+        var application = calculator with { eventName = "application_started", flow = "application", route = "/apply", component = "application" };
         foreach (var invalid in new[]
         {
+            calculator with { component = "pheno", step = "result", outcome = "seen", metadata = new { probe = true } },
+            calculator with { metadata = new { extra = true } }, calculator with { flow = "bortz" },
+            calculator with { route = "/apply" }, calculator with { step = "result" },
+            application with { component = "calculator" }, application with { outcome = "seen" },
+            application with { metadata = new { extra = true } }, application with { route = "/review" },
             view with { component = null, outcome = null }, view with { component = "custom" },
             view with { outcome = "custom" }, view with { flow = "application" }, view with { route = "invented" },
             view with { route = "/invented" }, view with { route = "/athlete/invented-profile-000" },
@@ -513,6 +524,13 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal(accepted.Select(e => e.Name).Append("site_page_viewed").Append("challenge_signup_succeeded").Order(),
             dashboard.Events.Where(e => e.EventName != "client_error_observed").Select(e => e.EventName).Order());
         Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
+
+        await Post(calculator with { route = "/pheno-age?update=1" });
+        await Post(calculator with { flow = "bortz", route = "/onboarding/bortz-age.html" });
+        await Post(application with { route = "/onboarding/convergence.html" });
+        var starts = (await statistics.GetDashboardAsync(new())).Events;
+        Assert.Equal(2, starts.Count(e => e.EventName == "calculator_used"));
+        Assert.Single(starts, e => e.EventName == "application_started");
 
         var board = factory.Services.GetRequiredService<AthleteDataService>().GetPublicLeaderboard();
         string[] paths = [board.Athletes.First().Row.AthletePath, board.FlagRoutes.Values.First().Path,

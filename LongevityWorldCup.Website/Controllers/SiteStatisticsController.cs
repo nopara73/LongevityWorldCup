@@ -21,7 +21,8 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
         // Check the raw beacon before it can create a session or affect first-touch attribution.
         if (request is null || !SiteStatisticsService.IsBrowserSource(request.Source) ||
             !SiteStatisticsService.IsBrowserSource(request.FirstSource) ||
-            (request.EventName == "site_page_viewed" && !IsSitePageView(request)) ||
+            (request.EventName is "site_page_viewed" or "calculator_used" or "application_started" &&
+             !MatchesPageViewOrStart(request)) ||
             !IsPublishedRoute(request.Route) ||
             (request.LandingRoute != request.Route && !IsPublishedRoute(request.LandingRoute)))
             return NoContent();
@@ -30,15 +31,29 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
         return NoContent();
     }
 
-    // setupPageViews sends the elapsed time and first touch even when storage is unavailable.
-    private static bool IsSitePageView(SiteStatisticsEventRequest request) => request is
+    // These beacons include first touch and elapsed time but no custom fields. Validate starts
+    // before a bad event can take the session's one calculator use or application start.
+    private static bool MatchesPageViewOrStart(SiteStatisticsEventRequest request)
     {
-        Flow: "site", Component: "site", Outcome: "viewed", Step: null, ErrorCode: null,
-        Metadata: null or { Count: 0 }, SessionId: { Length: > 0 and <= 64 }, Source: { Length: > 0 },
-        DurationMs: >= 0, Route: not null, LandingRoute: not null, FirstSource: not null,
-        DeviceClass: "desktop" or "mobile" or "tablet", BrowserFamily: "Chrome" or "Firefox" or "Edge" or "Safari" or "other"
-    } && request.SessionId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
-      && !request.Route.Contains('?');
+        if (request is not
+            {
+                Step: null, ErrorCode: null, Metadata: null or { Count: 0 },
+                SessionId: { Length: > 0 and <= 64 }, Source: { Length: > 0 },
+                DurationMs: >= 0, Route: not null, LandingRoute: not null, FirstSource: not null,
+                DeviceClass: "desktop" or "mobile" or "tablet", BrowserFamily: "Chrome" or "Firefox" or "Edge" or "Safari" or "other"
+            } || !request.SessionId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+            return false;
+
+        if (request.EventName == "site_page_viewed")
+            return request is { Flow: "site", Component: "site", Outcome: "viewed" } && !request.Route.Contains('?');
+
+        // Calculator entry-mode queries are projected into metadata by the server.
+        return request.Outcome == "started" &&
+            (request.EventName, request.Flow, request.Component, RouteCanonicalization.GetCanonicalPath(request.Route)) is
+                ("calculator_used", "pheno", "calculator", "/pheno-age") or
+                ("calculator_used", "bortz", "calculator", "/bortz-age") or
+                ("application_started", "application", "application", "/apply");
+    }
 
     // Match published documents, including historical aliases and archived athletes.
     // analyticsRoute redacts sensitive paths to "" and keeps calculator entry-mode queries.
