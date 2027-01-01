@@ -323,11 +323,10 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
 window.addEventListener('resize', queueHeaderFit);
 // A resize doesn't repeat the browser's focus scroll. Let responsive rows
 // and pinned headings settle, then use their native scroll margins.
-const revealsFocusOnResize = active => !!active?.closest('table, [role="table"], .am-card, .am-lead, .lmx-discussion-video') &&
-    !active.closest('dialog, [role="dialog"]') && active.matches(':focus-visible');
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (!revealsFocusOnResize(active)) return;
+    if (!active?.closest('table, [role="table"], .am-card, .am-lead, .lmx-discussion-video') ||
+        active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
         // Closing a phone keyboard can interrupt the scroll to a result.
         // Finish revealing its score and rank along with the focused name.
@@ -352,19 +351,31 @@ window.addEventListener('resize', () => {
     let gestureAt = -Infinity;
     const moving = () => touching || performance.now() - gestureAt < 250;
     const locked = () => /\b(no-scroll|site-menu-open|athlete-scroll-locked)\b/.test(document.body.className);
-    // A field in use and a focused result are revealed by their own page, and a
-    // linked destination is still landing: none becomes a scroll of the keeper's.
-    const deferred = () => {
-        const active = document.activeElement;
-        return !!window.lwcInitialJump && !window.lwcInitialJump.aborted || revealsFocusOnResize(active)
-            || !!active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
-    };
     const pinned = (element, scroller) => {
         for (let node = element; node && node !== document.body && node !== scroller; node = node.parentElement) {
             const position = getComputedStyle(node).position;
             if (position === 'sticky' || position === 'fixed') return node;
         }
         return null;
+    };
+    // Keyboard focus that scrolls with its page or layer is revealed by the page.
+    const travels = element => {
+        for (let node = element; node && node !== document.body; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.position === 'sticky' || style.position === 'fixed') return false;
+            if (node !== element && /(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return true;
+        }
+        return true;
+    };
+    // A field in use and keyboard focus are kept in view by their own page, a
+    // linked destination is still landing, and a page that turns the browser's
+    // anchoring off keeps its own place: none becomes a scroll of the keeper's.
+    const deferred = () => {
+        const active = document.activeElement;
+        return !!window.lwcInitialJump && !window.lwcInitialJump.aborted
+            || !!active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)
+                || active !== document.body && active.matches(':focus-visible') && travels(active))
+            || !place.scroller && getComputedStyle(document.documentElement).overflowAnchor === 'none';
     };
     // A profile, a proof or a drawer open over the page scrolls on its own.
     function openScroller() {
@@ -421,6 +432,8 @@ window.addEventListener('resize', () => {
         const words = place.words?.getBoundingClientRect();
         return words?.height ? words.top : place.target.getBoundingClientRect().top;
     };
+    // Where the place sits in the document rather than on the screen.
+    const placeDepth = () => placeTop() + scrolled(place.scroller);
 
     function notePlace() {
         placeFrame = 0;
@@ -481,6 +494,12 @@ window.addEventListener('resize', () => {
             endHold();
             return;
         }
+        // Someone else scrolled while the page stood still: a script, a reveal
+        // or a restored position now owns the place.
+        if (hold.y !== null && Math.abs(scrolled(scroller) - hold.y) >= 1 && Math.abs(placeDepth() - hold.depth) < 1) {
+            endHold();
+            return;
+        }
         const box = target.getBoundingClientRect();
         const line = readingLine(window.innerWidth * place.share, scroller);
         const wordsBox = words?.getBoundingClientRect();
@@ -502,6 +521,8 @@ window.addEventListener('resize', () => {
             hold.miss = NaN;
             hold.calm++;
         }
+        hold.y = scrolled(scroller);
+        hold.depth = placeDepth();
         // Let go once the layout has been quiet for a few frames.
         if (hold.calm >= 8 || performance.now() >= hold.until) {
             endHold();
@@ -565,7 +586,7 @@ window.addEventListener('resize', () => {
         if (!hold) {
             // Observers run in the order they were made. A new one reports
             // after the board's and the header's own refits in this frame.
-            hold = { width, until: 0, frame: 0, calm: 0, miss: NaN, watch: new ResizeObserver(applyHold) };
+            hold = { width, until: 0, frame: 0, calm: 0, miss: NaN, y: null, depth: 0, watch: new ResizeObserver(applyHold) };
             hold.watch.observe(document.documentElement);
             if (place.scroller) for (const part of [place.scroller, ...[...place.scroller.children].slice(0, 40)]) hold.watch.observe(part);
         }
@@ -580,12 +601,16 @@ window.addEventListener('resize', () => {
     new ResizeObserver(() => { if (!hold) queuePlace(); }).observe(document.documentElement);
     document.addEventListener('focusin', queuePlace);
     document.addEventListener('focusout', queuePlace);
-    window.addEventListener('pageshow', () => {
+    // Back, Forward and a new fragment bring their own place.
+    const arrive = () => {
         if (hold) endHold();
         place.width = window.innerWidth;
         place.target = place.words = place.settled = null;
         queuePlace();
-    });
+    };
+    window.addEventListener('pageshow', arrive);
+    window.addEventListener('popstate', arrive);
+    window.addEventListener('hashchange', arrive);
     queuePlace();
 })();
 window.addEventListener('pageshow', event => {
