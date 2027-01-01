@@ -54,6 +54,8 @@ public sealed class BestResultRankingBrowserTests(
                 """, new { name, clock });
             Assert.Equal(result.BiologicalAge, values[0], precision: 8);
             Assert.Equal(result.ChronologicalAge, values[1], precision: 8);
+            Assert.Equal(result.DateUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                await page.EvaluateAsync<string>("({ name, clock }) => window.getLeaderboardPeek(name)[clock + 'RankResult'].date", new { name, clock }));
             // The phone dock only keeps search and filters in view.
             await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
             await page.Locator($"label[for='view-{clock}']").ClickAsync();

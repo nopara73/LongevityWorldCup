@@ -57,11 +57,19 @@ public static class LeaderboardHtmlRenderer
             var place = new[] { "1st Place", "2nd Place", "3rd Place" }[row.Rank - 1];
             var medal = row.Rank == 1 ? "" : row.Rank.ToString(CultureInfo.InvariantCulture);
             var blurred = visibleSlugs.Contains(row.Slug) ? "" : " blurred";
+            var result = athlete.Stats.BortzRankResult ?? athlete.Stats.PhenoRankResult;
+            var clock = athlete.Stats.BortzRankResult is null ? "pheno" : "bortz";
+            var reduction = PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals);
+            var ages = result is null ? "" :
+                $" data-clock=\"{clock}\" data-precision=\"{row.MetricDecimals}\" data-reduction=\"{reduction}\"" +
+                $" data-tested=\"{result.DateUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}\"" +
+                $" data-age=\"{PublicHtmlFormat.Fixed(result.ChronologicalAge, row.MetricDecimals)}\"" +
+                $" data-estimate=\"{PublicHtmlFormat.Fixed(result.BiologicalAge, row.MetricDecimals)}\"";
             sb.Append($"<div class=\"podium-item {rankClass}{blurred}\" data-athlete-name=\"{EncodeAttribute(row.AthleteName ?? row.DisplayName)}\">")
                 .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{medal}</div>")
                 .Append($"<a class=\"athlete-profile-link\" href=\"{EncodeAttribute(row.AthletePath)}\" aria-label=\"View stats of {EncodeAttribute(row.DisplayName)}\"><img src=\"{EncodeAttribute(row.LeaderboardThumbnailUrl)}\" alt=\"{EncodeAttribute(row.DisplayName)} portrait\" class=\"podium-portrait\" {PodiumPortraitLoading(row.Rank)}></a>")
                 .Append($"<div class=\"name-row\"><a class=\"athlete-name\" href=\"{EncodeAttribute(row.AthletePath)}\" title=\"View stats of {EncodeAttribute(row.DisplayName)}\">{EncodeText(row.DisplayName)}</a></div>")
-                .Append($"<div class=\"podium-score\"><span class=\"age-reduction\">{PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals)} years</span> reduced</div>")
+                .Append($"<div class=\"podium-score\"{ages}><span class=\"age-reduction\">{reduction} years</span> reduced</div>")
                 .Append(RenderPodiumLinks(athlete))
                 .Append("<a class=\"podium-item-lower\" href=\"#contribute\" aria-label=\"Donate to the prize pool\" aria-busy=\"true\"><div class=\"btc-amount\">&nbsp;</div><div class=\"prize-money\">&mdash;</div></a></div>");
         }

@@ -509,7 +509,14 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
             Assert.Equal(0, await page.Locator(".podium-skeleton-item").CountAsync());
-            // The published winners need no directory response to show their prizes.
+            // The timeout sequence is complete. Let the score tooltip run its timer.
+            await page.Clock.ResumeAsync();
+            // Prize amounts and the ranked ages are independent of the directory.
+            var score = page.Locator(".podium-item.first button.podium-score");
+            await score.ClickAsync();
+            await Assertions.Expect(page.Locator("#lwc-tip:visible")).ToContainTextAsync("Age at blood test");
+            Assert.Matches(@"Tested\s+\d{4}-\d{2}-\d{2}", await page.Locator("#lwc-tip").InnerTextAsync());
+            await page.Keyboard.PressAsync("Escape");
             await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         }
         await CaptureAsync(page, $"failure-{width}");

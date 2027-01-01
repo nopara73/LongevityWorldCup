@@ -1,11 +1,12 @@
 // The homepage and full standings share the same athlete preview.
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
+    type RankedAges = { readonly date: string; readonly bio: number; readonly chrono: number };
     type PeekAthlete = {
         readonly ultimateRank: number;
         readonly flag: string;
         readonly chronologicalAge: number;
-        readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
-        readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
+        readonly bortzRankResult: RankedAges | null;
+        readonly phenoRankResult: RankedAges | null;
         readonly crowdAge: number | null;
         readonly crowdCount: number;
         readonly placements: readonly (number | null)[];
@@ -238,7 +239,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             const bio = labScore ? result?.bio : null;
             if (age != null && Number.isFinite(age)) {
                 const years = age.toFixed(1);
-                const ageText = labScore ? `${displayName} was ${years} years old at the blood draw.` : `${displayName} is ${years} years old today.`;
+                const ageText = labScore && result ? `${displayName} was ${years} years old at the blood draw on ${result.date}.` : `${displayName} is ${years} years old today.`;
                 const children = [ageFigure(labScore ? "At test" : "Today", years)];
                 if (bio != null && Number.isFinite(bio)) {
                     const estimate = bio.toFixed(1);
