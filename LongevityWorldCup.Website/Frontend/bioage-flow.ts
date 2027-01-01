@@ -119,6 +119,7 @@ interface BioageLiveInstrumentOptions {
     calculate: () => void;
     hide: () => void;
     getStep: () => number;
+    setStep?: (step: 1 | 2, options?: { focus?: boolean }) => void;
 }
 
 interface BioageCrpEntry {
@@ -1533,9 +1534,11 @@ interface Window {
             event.returnValue = '';
         });
         window.addEventListener('pagehide', () => {
+            // Starting over lets the pages go with the rest of that person's draw.
+            const kept = returningPages === pages;
             returningPages = null;
-            if (getSessionItem('proofPagesReturn') === pages) return;
-            if (!window.proofRecovery.save(pages)) {
+            if (kept && getSessionItem('proofPagesReturn') === pages) return;
+            if (!kept || !window.proofRecovery.save(pages)) {
                 removeSessionItem('proofTrackerTicks');
                 try {
                     const id: unknown = JSON.parse(pages)?.id;
@@ -3112,6 +3115,279 @@ interface Window {
         remove('proofPagesReturn');
     }
 
+    // Starting over: one press empties the calculator for the next person at
+    // this device, and the same control brings the draw back until that
+    // person's first edit or until this page is left. The copy is held only by
+    // this document; storage keeps nothing of the first person meanwhile.
+    interface BioageStartOver {
+        storage: Array<[string, string | null]>;
+        fields: Record<string, BioageDraftField>;
+        step: 1 | 2;
+        source: BioageDraftSource;
+        persisted: boolean;
+        url: string;
+        pages: string | null;
+        receipt: Element | null;
+        labUnits: Array<[HTMLInputElement, { undo: LabUnitEdit[]; redo: LabUnitEdit[] } | undefined]>;
+    }
+
+    // Everything of one draw that a later visitor could meet: both calculators,
+    // the handoff to the application with its price, and the proof return.
+    function startOverKeys(): string[] {
+        return [getBioageDraftKey('pheno'), getBioageDraftKey('bortz'), 'biomarkerData', 'bioageClock',
+            'chronoPhenoDifference', 'chronoBortzDifference', 'biomarkerDraftKey', 'biomarkerSheet', 'bioageResultPath',
+            'proofPagesReturn', 'proofReturn', 'proofTrackerTicks', 'bioageResumeResult', 'bioageForPlay', 'bioageForUpdate',
+            'pendingPaymentOffer', 'applicationEntryId'];
+    }
+
+    // A fresh visit: no birth year, December 31, today's draw, no values.
+    function hasStartOverEntries(controller: BioageBiomarkerEntryController): boolean {
+        const value = (id: string) => controller.form.querySelector<HTMLInputElement | HTMLSelectElement>('#' + id)?.value ?? '';
+        return value('dob-year') !== '' || value('dob-month') !== '12' || !['', '31'].includes(value('dob-day'))
+            || value('blood-draw-date') !== localDate(new Date())
+            || controller.inputs.some(input => input.value.trim() !== '');
+    }
+
+    function fireStartOver(control: Element | null, ...types: string[]): void {
+        types.forEach(type => control?.dispatchEvent(new Event(type, { bubbles: true })));
+    }
+
+    // The site's step motion carries the sheet between the draw and an empty start.
+    function withStartOverMotion(update: () => void): void {
+        if (desktopEntry.matches && document.body.classList.contains('lab-entry')
+            && !prefersReducedBioageResultMotion() && document.startViewTransition) {
+            document.startViewTransition(update).types?.add('lwc-lab-steps');
+            return;
+        }
+        update();
+    }
+
+    function bindStartOver(controller: BioageBiomarkerEntryController, options: BioageLiveInstrumentOptions): void {
+        const { form } = controller;
+        const band = form.querySelector<HTMLElement>('.lwc-wizard-nav');
+        if (!band || !options.setStep || controller.isUpdate) return;
+        const nav: HTMLElement = band;
+        const setStep: NonNullable<BioageLiveInstrumentOptions['setStep']> = options.setStep;
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'bioage-start-over';
+        button.hidden = true;
+        const glyph = document.createElement('i');
+        glyph.setAttribute('aria-hidden', 'true');
+        button.append(glyph);
+        nav.append(button);
+
+        let held: BioageStartOver | null = null;
+        let lastPress = -Infinity;
+        // True while this control itself moves the fields, so only the next
+        // person's edits end the way back.
+        let quiet = false;
+
+        function sync(): void {
+            const undo = !!held;
+            const shown = undo || hasStartOverEntries(controller);
+            if (button.hidden === shown) button.hidden = !shown;
+            setAttributeIfChanged(button, 'aria-label', undo ? 'Undo reset' : 'Reset all');
+            const icon = undo ? 'fa-solid fa-rotate-left' : 'fa-solid fa-eraser';
+            if (glyph.className !== icon) glyph.className = icon;
+        }
+
+        function shareNothing(): void {
+            const share = document.querySelector<HTMLButtonElement>('.bioage-result-share');
+            if (!share) return;
+            window.LwcShare?.discard(share);
+            share.disabled = true;
+            share.dataset.shareUrl = `/${controller.clock}-age`;
+            delete share.dataset.shareImage;
+            delete share.dataset.shareTitle;
+        }
+
+        function forgetLiveResult(): void {
+            cancelLiveCalculation();
+            clearScheduledBioageResultReveals();
+            livePartialAge = NaN;
+            liveResultForm = '';
+            const result = getLiveResultElement();
+            if (!result) return;
+            liveResultValues.delete(result);
+            result.classList.remove('bioage-result--stale');
+            // The hidden result and its printed sheet keep nothing of that age.
+            delete result.dataset.chronologicalAge;
+            const value = result.querySelector<HTMLElement>('#animatedAge');
+            if (value) {
+                value.textContent = '';
+                value.classList.remove('age-average', 'age-good', 'age-excellent');
+            }
+            result.querySelectorAll('[data-bioage-result-difference], [data-bioage-result-announcement], #phenoAgeValue, #phenoAgeDelta')
+                .forEach(element => { element.textContent = ''; });
+            const phenoRow = result.querySelector<HTMLElement>('#phenoAgeRow');
+            if (phenoRow) phenoRow.style.display = 'none';
+            const notice = result.querySelector<HTMLElement>('#ensureCorrectInputSuggestion');
+            if (notice) notice.style.display = 'none';
+            const lane = result.querySelector<HTMLElement>('.bioage-age-lane');
+            ['--lane-decades', '--lane-chronological', '--lane-age'].forEach(name => lane?.style.removeProperty(name));
+        }
+
+        function empty(): void {
+            if (controller.saveTimer) window.clearTimeout(controller.saveTimer);
+            controller.saveTimer = 0;
+            const storage = startOverKeys().map((key): [string, string | null] => [key, getSessionItem(key)]);
+            held = {
+                storage,
+                fields: serializeDraftFields(form, false),
+                step: controller.step,
+                source: controller.draftSource,
+                persisted: controller.hasPersistedDraft,
+                url: location.href,
+                pages: returningPages,
+                receipt: form.querySelector('.result-import.is-loaded'),
+                labUnits: controller.inputs.map(input => [input, labUnits.get(input)])
+            };
+            storage.forEach(([key]) => removeSessionItem(key));
+            // A fresh visit's draft: nothing saved until the next person's first edit.
+            controller.draftSource = 'preview';
+            controller.hasPersistedDraft = false;
+            returningPages = null;
+            const url = new URL(location.href);
+            panelPrefillKeys(controller.clock).forEach(key => url.searchParams.delete(key));
+            if (url.href !== location.href) history.replaceState(history.state, '', url);
+
+            const receipt = held.receipt;
+            withStartOverMotion(() => {
+                quiet = true;
+                try { clearEntries(); } finally { quiet = false; }
+            });
+
+            function clearEntries(): void {
+                // The age leaves with the values, before the sheet changes step.
+                forgetLiveResult();
+                options.hide();
+                document.querySelector('.bioage-partial-review')?.remove();
+                shareNothing();
+                setStep(1, { focus: false });
+                receipt?.remove();
+                controller.inputs.forEach(input => labUnits.delete(input));
+                controller.restoring = true;
+                try {
+                    const year = form.querySelector<HTMLSelectElement>('#dob-year');
+                    const month = form.querySelector<HTMLSelectElement>('#dob-month');
+                    const day = form.querySelector<HTMLSelectElement>('#dob-day');
+                    if (year) year.value = '';
+                    if (month) month.value = '12';
+                    if (day) day.value = '';
+                    // The page rebuilds the days and selects the last one.
+                    fireStartOver(month, 'change');
+                    fireStartOver(year, 'change');
+                    // A minor's year hides the month and day; an empty year shows them.
+                    for (const id of ['dob-month-label', 'dob-month', 'dob-day-label', 'dob-day', 'privacyNote']) {
+                        const element = document.getElementById(id);
+                        if (element && form.contains(element)) element.style.display = '';
+                    }
+                    const draw = form.querySelector<HTMLInputElement>('#blood-draw-date');
+                    if (draw) draw.value = localDate(new Date());
+                    fireStartOver(draw, 'input', 'change');
+                    controller.inputs.forEach(input => {
+                        input.value = '';
+                        setBiomarkerError(input, false);
+                        fireStartOver(input, 'input');
+                    });
+                    const stepOne = form.querySelector<HTMLElement>('#lwc-step-1');
+                    if (stepOne) clearDateErrors(stepOne);
+                } finally {
+                    controller.restoring = false;
+                }
+                controller.draftFields = serializeDraftFields(form, false);
+                forgetLiveResult();
+                syncBiomarkerExamplePlaceholders(form);
+                syncBiomarkerCompletion(controller);
+                syncLiveReadout();
+                sync();
+                window.scrollTo({ top: 0, behavior: 'instant' });
+                form.querySelector<HTMLSelectElement>('#dob-year')?.focus({ preventScroll: true });
+            }
+        }
+
+        function restore(saved: BioageStartOver): void {
+            saved.storage.forEach(([key, value]) => {
+                if (value === null) removeSessionItem(key);
+                else setSessionItem(key, value);
+            });
+            returningPages = saved.pages;
+            if (saved.url !== location.href) history.replaceState(history.state, '', saved.url);
+
+            withStartOverMotion(() => {
+                quiet = true;
+                try { restoreEntries(); } finally { quiet = false; }
+            });
+
+            function restoreEntries(): void {
+                if (saved.receipt) nav.after(saved.receipt);
+                saved.labUnits.forEach(([input, units]) => {
+                    if (units) labUnits.set(input, units);
+                });
+                controller.restoring = true;
+                try {
+                    const month = form.querySelector('#dob-month');
+                    applyDraftField(form, saved.fields, 'dob-year');
+                    applyDraftField(form, saved.fields, 'dob-month');
+                    fireStartOver(month, 'change');
+                    applyDraftField(form, saved.fields, 'dob-day');
+                    fireStartOver(form.querySelector('#dob-year'), 'change');
+                    Object.keys(saved.fields)
+                        .filter(id => !id.startsWith('dob-'))
+                        .forEach(id => applyDraftField(form, saved.fields, id));
+                    fireStartOver(form.querySelector('#blood-draw-date'), 'input', 'change');
+                    controller.inputs.forEach(input => fireStartOver(input, 'input'));
+                } finally {
+                    controller.restoring = false;
+                }
+                controller.draftSource = saved.source;
+                controller.hasPersistedDraft = saved.persisted;
+                controller.draftFields = serializeDraftFields(form, false);
+                syncBiomarkerExamplePlaceholders(form);
+                syncBiomarkerCompletion(controller);
+                setStep(saved.step, { focus: false });
+                // Show the same age at once rather than after the live delay.
+                if (saved.step === 2) flushLiveInstrument();
+                sync();
+                button.focus({ preventScroll: true });
+            }
+        }
+
+        // A repeated key, or the second half of a double press, lands on the
+        // control that replaced the first press. Neither may undo it.
+        button.addEventListener('keydown', event => {
+            if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+        });
+        button.addEventListener('click', event => {
+            const now = performance.now();
+            if (event.detail > 1 || now - lastPress < 450) return;
+            lastPress = now;
+            const saved = held;
+            held = null;
+            if (saved) restore(saved);
+            else if (hasStartOverEntries(controller)) empty();
+        });
+
+        // The way back ends with the next person's first edit, or with this page.
+        const release = (event: Event) => {
+            if (!held || quiet
+                || !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) return;
+            held = null;
+        };
+        form.addEventListener('input', release, true);
+        form.addEventListener('change', release, true);
+        form.addEventListener('input', sync);
+        form.addEventListener('change', sync);
+        window.addEventListener('pagehide', () => {
+            held = null;
+            sync();
+        });
+        window.addEventListener('pageshow', sync);
+        sync();
+    }
+
     function updateCalculateButton(): void {
         const calculateButton = document.querySelector('.bioage-calculate-button');
         const nextButton = document.getElementById('continueButton');
@@ -3946,6 +4222,7 @@ interface Window {
                 controller.restoring = true;
             }
         });
+        bindStartOver(controller, options);
     }
 
     // When the keyboard displaces the action bar after focus settles, the

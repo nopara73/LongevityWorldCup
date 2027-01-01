@@ -1908,7 +1908,8 @@
                 clock: 'bortz',
                 calculate: calculateResult,
                 hide: hideCalculatedResult,
-                getStep: () => lwcCurrentStep
+                getStep: () => lwcCurrentStep,
+                setStep: lwcSetStep
             });
 
             if (isUpdate && hasSelectedAthlete) {
