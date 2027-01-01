@@ -486,7 +486,9 @@ public sealed class AthleteAgeBoardBrowserTests(
         if (javascript)
             await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"/athlete/{slug}", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        // With scripts disabled, page timers cannot poll for a late print stylesheet.
+        var ready = javascript ? WaitUntilState.DOMContentLoaded : WaitUntilState.Load;
+        await page.GotoAsync($"/athlete/{slug}", new() { WaitUntil = ready });
         if (javascript)
             await page.WaitForFunctionAsync("""
                 slug => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === slug
@@ -495,9 +497,8 @@ public sealed class AthleteAgeBoardBrowserTests(
                 """, slug);
         else
         {
-            // Without script, frames never run, so poll on a timer and skip the frame settle.
-            await page.WaitForFunctionAsync("() => [...document.querySelectorAll('link[rel=\"stylesheet\"]')].every(link => !!link.sheet)",
-                null, new() { PollingInterval = 100, Timeout = 30000 });
+            Assert.Empty(await page.Locator("link[rel=stylesheet]").EvaluateAllAsync<string[]>(
+                "links => links.filter(link => !link.sheet).map(link => link.href)"));
             await page.EvaluateAsync("() => document.fonts?.ready");
             return page;
         }
