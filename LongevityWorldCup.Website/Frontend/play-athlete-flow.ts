@@ -1426,6 +1426,32 @@ function refreshFlowActionDock(): void {
 
 const dashboardCommandKeys = new WeakMap<HTMLElement, string>();
 
+// Back for a retest, an athlete takes the same list to the lab as a newcomer
+// on /join, for the track they compete in. The Pro list covers both clocks.
+function renderDashboardLab(isPro: boolean): void {
+    const slot = document.getElementById("athleteDashboardLab");
+    const card = isPro ? ".play-join-card--pro" : ".play-join-card:not(.play-join-card--pro)";
+    const source = document.querySelector<HTMLElement>(`#joinTrackPanel ${card} .play-join-biomarkers`);
+    if (!slot || !source) return;
+    const track = isPro ? "pro" : "amateur";
+    if (slot.dataset.track === track && slot.childElementCount) return;
+    const block = source.cloneNode(true) as HTMLElement;
+    block.querySelector("details")?.removeAttribute("open");
+    block.querySelectorAll(".is-twin-lit").forEach(item => item.classList.remove("is-twin-lit"));
+    const share = block.querySelector<HTMLElement>(".play-join-biomarkers-share");
+    if (share) {
+        const count = block.querySelector("summary")?.textContent?.trim() ?? "";
+        const names = Array.from(block.querySelectorAll("li"), item => item.textContent?.trim() ?? "");
+        share.dataset.shareTitle = count;
+        share.dataset.shareText = [count, "", ...names].join("\n");
+        share.setAttribute("aria-expanded", "false");
+    }
+    slot.dataset.track = track;
+    slot.classList.toggle("play-dashboard-lab--pro", isPro);
+    slot.replaceChildren(block);
+    slot.hidden = false;
+}
+
 function renderDashboardActions(
     athlete: PlayAthlete,
     options: AthleteDashboardActionsOptions
@@ -1441,6 +1467,7 @@ function renderDashboardActions(
         const goProDiscountResult = !isPro && typeof window.proDiscounts?.buildDiscountBreakdown === "function"
             ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
             : null;
+        renderDashboardLab(isPro);
         const freePass = !isPro && window.hasFreePass?.();
         // Back and reopen usually keep the same commands. Recheck the offer,
         // excluding the full athlete record repeated in each badge component.
@@ -1760,9 +1787,21 @@ function bindPlayerStageFit(): void {
         const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(getComputedStyle(panel).marginBottom);
         const clearance = Number(deck.dataset.flowDockGap || 12) + 4;
         const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + clearance : 0;
-        const room = visibleHeight - Math.max(pageBottom, commandsBottom);
-        const height = Math.floor(natural + Math.min(0, room));
-        let fits = natural > 0 && height >= Math.min(natural, STAGE_FLOOR_PX);
+        const stageFor = (bottom: number): number => Math.floor(natural + Math.min(0, visibleHeight - Math.max(bottom, commandsBottom)));
+        const stageFits = (stage: number): boolean => natural > 0 && stage >= Math.min(natural, STAGE_FLOOR_PX);
+        // The lab list under the commands gets the portrait's room, measured closed,
+        // only while the portrait keeps its floor. Past that it scrolls, and never
+        // docks the commands.
+        const lab = document.getElementById("athleteDashboardLab");
+        const labDetails = lab?.querySelector<HTMLDetailsElement>("details[open]");
+        const labOpening = labDetails ? labDetails.offsetHeight - (labDetails.querySelector("summary")?.offsetHeight ?? 0) : 0;
+        let height = stageFor(pageBottom - labOpening);
+        let fits = stageFits(height);
+        if (!fits && lab && !lab.hidden) {
+            const labStyle = getComputedStyle(lab);
+            height = stageFor(pageBottom - lab.offsetHeight - parseFloat(labStyle.marginTop) - parseFloat(labStyle.marginBottom));
+            fits = stageFits(height);
+        }
 
         // The dock placeholder doesn't carry every inline margin. Keep the last
         // inline decision for the same viewport and content to avoid oscillation.
