@@ -79,27 +79,35 @@ function createNearMissMark(kind: string, item: NearMissItem): HTMLElement {
     return mark;
 }
 
-function offerNearMisses(): void {
+async function offerNearMisses(): Promise<void> {
     const catalog = readNearMisses();
     const actions = document.querySelector(".not-found-actions");
     const query = readAddressName();
     const normalize = window.normalizeString;
     if (!catalog || !actions || !query || !window.findSimilarNames || !normalize) return;
+    // A flag is also missed by its country's other names: /flag/deutschland.
+    const flags = catalog.kind === "flag" ? window.LwcFlags : undefined;
+    if (flags) await flags.prepareFlagNames();
+    const otherNames = (item: NearMissItem) => flags?.getFlagOtherNames(item.n).map(other => other.name).join(" ") ?? "";
 
     // A very short fragment can start a name, but "zz" inside "Buzzeo"
     // isn't enough to suggest a person. Keep short words in longer queries.
     const fragment = normalize(query).length < 3;
     const people = catalog.items.map(item => {
-        const text = normalize(`${item.n} ${item.d ?? ""}`);
+        const others = otherNames(item);
+        const text = normalize(`${item.n} ${item.d ?? ""} ${others}`);
+        const displayName = item.d || others;
         return {
             name: item.n,
-            ...(item.d ? { displayName: item.d } : {}),
+            ...(displayName ? { displayName } : {}),
             matches: (term: string) => fragment
                 ? text.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(term))
                 : text.includes(term)
         };
     });
-    const found = window.findSimilarNames(query, people);
+    // A whole name of exactly one flag's country is the answer by itself.
+    const exact = flags ? catalog.items.flatMap((item, index) => flags.matchFlagName(item.n, query)?.exact ? [{ index }] : []) : [];
+    const found = exact.length === 1 ? exact : window.findSimilarNames(query, people);
     // Many equally good readings are not an answer; a guess is never offered.
     if (!found.length || found.length > MOST_NEAR_MISSES) return;
 
@@ -127,6 +135,6 @@ function offerNearMisses(): void {
     if (list.childElementCount) actions.before(list);
 }
 
-void window.modulesReady?.then(offerNearMisses, () => {});
+void window.modulesReady?.then(offerNearMisses).catch(() => {});
 
 export {};

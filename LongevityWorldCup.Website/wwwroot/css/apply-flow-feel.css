@@ -202,8 +202,9 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 }
 
 /* A finished field earns a check inside its right edge. The empty error line
-   under it carries the mark, so nothing moves when it appears. */
-#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid + .error-message:empty {
+   under it carries the mark, so nothing moves when it appears. A flag field
+   holding the typed name to take back shows that instead. */
+#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):not(.lwc-flag-input--undo):valid + .error-message:empty {
     position: relative;
     display: block;
     height: 0;
@@ -213,7 +214,7 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
     overflow: visible;
 }
 
-#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid + .error-message:empty::after {
+#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):not(.lwc-flag-input--undo):valid + .error-message:empty::after {
     content: "\2713" / "";
     position: absolute;
     right: 12px;
@@ -231,7 +232,7 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
     pointer-events: none;
 }
 
-#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid {
+#inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):not(.lwc-flag-input--undo):valid {
     padding-right: var(--apply-check-space, 44px);
 }
 
@@ -252,7 +253,7 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    #inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid + .error-message:empty::after {
+    #inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):not(.lwc-flag-input--undo):valid + .error-message:empty::after {
         animation: apply-check-in var(--lwc-motion-move) var(--lwc-ease-pop) backwards;
     }
 }
