@@ -2322,17 +2322,17 @@ body.lmx-checkin-dialog-open{
 }
 
 .lmx-quote-dialog {
-    --lmx-quote-padding: clamp(1rem, 3vw, 1.75rem);
+    --lmx-quote-padding: clamp(1.25rem, 6vw, 2.25rem);
     container-type: inline-size;
-    width: min(43rem, 100% - 24px);
+    width: min(33rem, 100% - 2rem);
     max-width: none;
     max-height: none;
     padding: 0;
     border: 0;
-    border-radius: var(--lwc-radius-lg);
+    border-radius: calc(var(--lwc-radius-lg) + var(--lwc-radius-md));
     background: var(--lmx-surface);
     color: var(--lmx-ink);
-    box-shadow: var(--lwc-elevation-4);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lmx-accent) 18%, transparent), var(--lwc-elevation-4);
 }
 
 .lmx-quote-dialog::backdrop {
@@ -2341,55 +2341,61 @@ body.lmx-checkin-dialog-open{
 }
 
 .lmx-quote-dialog-card {
-    position: relative;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    min-height: min(21rem, 100dvh - 24px);
-    max-height: calc(100dvh - 24px);
-    padding-inline-start: 38%;
+    max-height: calc(100dvh - 2rem);
     overflow-wrap: anywhere;
-    background: var(--lmx-surface);
+    background: radial-gradient(ellipse 100% 12rem at 50% 0, color-mix(in srgb, var(--lmx-accent) 12%, transparent), transparent);
 }
 
 .lmx-quote-dialog-main {
     display: flex;
     flex-direction: column;
-    justify-content: safe center;
-    gap: 1rem;
+    gap: 1.25rem;
     padding: var(--lmx-quote-padding);
+    padding-top: max(2rem, var(--lmx-quote-padding));
     overflow-y: auto;
     overscroll-behavior: contain;
+    text-align: center;
 }
 
 .lmx-quote-dialog blockquote {
     margin: 0;
     color: var(--lmx-ink);
-    font-size: clamp(1.1rem, 2.25vw, 1.32rem);
-    font-weight: 500;
-    line-height: 1.4;
+    font: 400 clamp(1.25rem, 5.5vw, 1.625rem)/1.42 Georgia, "Times New Roman", serif;
+    letter-spacing: var(--lwc-tracking-h2);
     text-wrap: balance;
 }
 
-.lmx-quote-dialog blockquote::before {
-    content: "“";
+.lmx-quote-dialog blockquote::before,
+.lmx-quote-dialog blockquote::after {
+    color: var(--lmx-accent);
+    font-weight: 700;
 }
 
-.lmx-quote-dialog blockquote::after {
-    content: "”";
-}
+.lmx-quote-dialog blockquote::before { content: "“" / ""; }
+.lmx-quote-dialog blockquote::after { content: "”" / ""; }
 
 .lmx-quote-source {
+    order: -1;
+    position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.8rem;
+    justify-content: center;
+    gap: 1rem;
+    align-self: center;
 }
 
 .lmx-quote-portrait {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 38%;
+    width: clamp(5.25rem, 23vw, 6.5rem);
+    aspect-ratio: 1;
+    flex: none;
+    border-radius: 50%;
     overflow: hidden;
     background: var(--lmx-surface-muted);
+    box-shadow: 0 0 0 3px var(--lmx-surface), 0 0 0 4px var(--lmx-accent),
+        0 0 0 11px color-mix(in srgb, var(--lmx-accent) 8%, transparent);
 }
 
 .lmx-quote-portrait img {
@@ -2402,140 +2408,156 @@ body.lmx-checkin-dialog-open{
 }
 
 .lmx-quote-athlete {
+    flex-basis: 100%;
     display: grid;
-    justify-items: start;
-    align-content: center;
+    justify-items: center;
     min-width: 0;
-}
-
-.lmx-quote-athlete a,
-.lmx-quote-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    color: var(--lmx-accent);
-    font-weight: 700;
-    text-decoration: none;
+    gap: 0.25rem;
 }
 
 .lmx-quote-athlete a {
-    padding-block: 0.4rem;
-    margin-block: -0.4rem;
-    font-size: var(--lwc-type-body);
-    line-height: 1.25;
+    color: var(--lmx-ink);
+    font-size: var(--lwc-type-h2);
+    font-weight: 700;
+    line-height: var(--lwc-leading-h2);
+    text-decoration: none;
+}
+
+/* The portrait and name open one profile with one keyboard stop. */
+.lmx-quote-athlete a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
 }
 
 .lmx-quote-rank {
-    min-height: 1.35em;
     font-size: var(--lwc-type-sm);
-    line-height: 1.35;
+    line-height: var(--lwc-leading-caption);
     color: var(--lmx-muted);
+    text-wrap: balance;
 }
 
-.lmx-quote-dialog a:hover {
+.lmx-quote-rank strong {
+    color: var(--lmx-accent);
+}
+
+.lmx-quote-athlete a:hover {
     color: var(--lmx-accent-hover);
     text-decoration: underline;
+    text-underline-offset: 0.15em;
 }
 
 .lmx-quote-dialog :focus-visible {
     outline: 2px solid var(--lmx-accent);
-    outline-offset: 2px;
+    outline-offset: 3px;
 }
 
 .lmx-quote-dialog-actions {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    align-items: stretch;
+    justify-content: center;
     gap: 0.75rem;
-    margin-inline: var(--lmx-quote-padding);
-    padding-block: 0.85rem;
-    border-top: 1px solid var(--lmx-border);
-    font-size: var(--lwc-type-sm);
+    padding: 0 4cqi 1.5rem;
+}
+
+.lmx-quote-link,
+.lmx-quote-dialog-card .lmx-button {
+    min-height: 44px;
+    padding: 0.6rem min(1.25rem, 5cqi);
+    border-radius: var(--lwc-radius-pill);
+    font-size: var(--lwc-type-body);
+    font-weight: 700;
+    line-height: 1.25;
 }
 
 .lmx-quote-link {
-    gap: 0.4rem;
-    line-height: 1.25;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.6rem;
+    color: var(--lmx-accent-hover);
+    background: var(--lmx-accent-soft);
+    text-decoration: none;
+}
+
+.lmx-quote-link:hover {
+    color: var(--lmx-accent-hover);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
 }
 
 .lmx-quote-link i {
     font-size: 0.8em;
-    flex: 0 0 1.5em;
+    flex: none;
 }
 
 .lmx-quote-dialog-card .lmx-button {
-    min-width: 5rem;
     flex: none;
-    padding: 0.55rem 1rem;
-    font-size: var(--lwc-type-body);
+    min-width: min(5.5rem, 23cqi);
 }
 
-@media (max-width: 44rem), (max-height: 28rem) {
+@media (max-height: 32rem) {
     .lmx-quote-dialog {
-        width: min(30rem, 100% - 24px);
-    }
-
-    .lmx-quote-dialog-card {
-        min-height: 0;
-        padding-inline-start: 0;
-    }
-
-    .lmx-quote-portrait {
-        position: static;
-        width: 3.8rem;
-        height: 3.8rem;
-        flex: none;
-        border-radius: 50%;
-    }
-
-    .lmx-quote-dialog-actions {
-        padding-block: 0.65rem;
-    }
-}
-
-@media (max-height: 28rem) {
-    .lmx-quote-dialog {
-        --lmx-quote-padding: 0.85rem;
-        width: min(36rem, 100% - 24px);
+        --lmx-quote-padding: 1rem;
+        width: min(38rem, 100% - 2rem);
     }
 
     .lmx-quote-dialog-main {
-        gap: 0.6rem;
+        gap: 0.85rem;
+        padding-top: 1.25rem;
+    }
+
+    .lmx-quote-portrait {
+        width: 3rem;
+    }
+
+    .lmx-quote-athlete {
+        flex-basis: auto;
+        justify-items: start;
+        text-align: start;
+    }
+
+    .lmx-quote-athlete a {
+        font-size: var(--lwc-type-h3);
     }
 
     .lmx-quote-dialog blockquote {
-        font-size: var(--lwc-type-body);
+        font-size: var(--lwc-type-h3);
+    }
+
+    .lmx-quote-dialog-actions {
+        padding-bottom: 0.75rem;
     }
 }
 
-/* Leave room for enlarged text on narrow screens. */
 @container (max-width: 16rem) {
     .lmx-quote-dialog-card {
-        --lmx-quote-padding: min(1rem, 5cqi);
+        --lmx-quote-padding: 5cqi;
     }
 
     .lmx-quote-source {
         flex-direction: column;
-        align-items: start;
-        gap: 0.3rem;
     }
 
-    .lmx-quote-portrait {
-        width: 64px;
-        height: 64px;
+    .lmx-quote-athlete {
+        flex-basis: auto;
+        justify-items: center;
+        text-align: center;
     }
 
     .lmx-quote-dialog-actions {
         gap: 0.4rem;
-        padding-block: 0.4rem;
+        padding-bottom: 0.65rem;
     }
 
+    .lmx-quote-link,
     .lmx-quote-dialog-card .lmx-button {
         min-width: 44px;
-        padding: 0.4rem 0.65rem;
+        padding-inline: 0.65rem;
     }
 
-    .lmx-quote-dialog-card .lmx-button i {
+    .lmx-quote-link i {
         display: none;
     }
 }

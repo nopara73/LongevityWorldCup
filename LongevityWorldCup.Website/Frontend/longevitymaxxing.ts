@@ -6635,8 +6635,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         requiredElement("lmxQuoteDialogLinkLabel", HTMLElement).textContent = label;
         link.setAttribute("aria-label", `${label} on ${quote.sourceName}`);
         link.title = quote.sourceName;
-        requiredElement("lmxQuoteDialogRank", HTMLElement).textContent =
-            `#${standing.rank} ${standing.leagueType === "flag" ? "for" : "in"} ${standing.leagueLabel}`;
+        const rank = document.createElement("strong");
+        rank.textContent = `#${standing.rank}`;
+        requiredElement("lmxQuoteDialogRank", HTMLElement).replaceChildren(rank,
+            ` ${standing.leagueType === "flag" ? "for" : "in"} ${standing.leagueLabel}`);
         updateQuotePortrait(quote);
         document.body.classList.add("lmx-quote-open");
         dialog.hidden = false;
@@ -6647,9 +6649,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     function updateQuotePortrait(quote: ChallengeQuote): void {
         const portrait = requiredElement("lmxQuoteDialogPortrait", HTMLElement);
         const athlete = athleteDirectory.find(row => row.slug === quote.athleteSlug);
-        const thumbnail = athlete?.profilePic;
-        const compact = window.matchMedia("(max-width: 44rem), (max-height: 28rem)").matches;
-        const image = compact && thumbnail ? thumbnail : athlete?.fullProfilePic || thumbnail;
+        const image = athlete?.fullProfilePic || athlete?.profilePic;
         const hasImage = image && !isPlaceholderProfileImage(image);
         portrait.dataset.lwcImageRole = hasImage ? "athlete" : "illustration";
         portrait.dataset.athleteName = quote.athleteName;
@@ -6679,8 +6679,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                             <i class="fas fa-external-link-alt" aria-hidden="true"></i>
                         </a>
                         <button id="lmxQuoteDialogOk" class="lmx-button" type="button" autofocus>
-                            <i class="fas fa-check" aria-hidden="true"></i>
-                            <span>OK</span>
+                            OK
                         </button>
                     </div>
                 </div>
