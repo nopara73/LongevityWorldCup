@@ -193,8 +193,8 @@ declare global {
         if (!athlete) return null;
         var dob = new Date(athlete.DateOfBirth.Year, athlete.DateOfBirth.Month - 1, athlete.DateOfBirth.Day);
         var displayName = getDisplayName(athlete);
-        const phenoSummary = clock === 'bortz' ? null : getPhenoSummary(athlete, dob);
-        const bortzSummary = clock === 'pheno' ? null : getBortzSummary(athlete, dob);
+        const phenoSummary = clock === 'bortz' ? null : getPhenoSummary(athlete.Biomarkers, dob);
+        const bortzSummary = clock === 'pheno' ? null : getBortzSummary(athlete.Biomarkers, dob);
 
         if (!phenoSummary && !bortzSummary) return null;
 
@@ -212,12 +212,12 @@ declare global {
         };
     }
 
-    function getPhenoSummary(athlete: AthleteSource, dob: Date) {
+    function getPhenoSummary(draws: unknown[], dob: Date) {
         var clock = Reflect.get(window, 'PhenoAge') as BiologicalAgeClock | undefined;
         const calculatePhenoAge = clock?.calculatePhenoAge;
         if (typeof calculatePhenoAge !== 'function') return null;
 
-        return bestDraw(athlete, dob, isCompletePhenoBiomarkerSet, (entry, ageAtEntry) => {
+        return bestDraw(draws, dob, isCompletePhenoBiomarkerSet, (entry, ageAtEntry) => {
             var values = [
                 ageAtEntry,
                 entry.AlbGL,
@@ -234,12 +234,12 @@ declare global {
         });
     }
 
-    function getBortzSummary(athlete: AthleteSource, dob: Date) {
+    function getBortzSummary(draws: unknown[], dob: Date) {
         var clock = Reflect.get(window, 'BortzAge') as BiologicalAgeClock | undefined;
         const calculateBortzAge = clock?.calculateBortzAge;
         if (typeof calculateBortzAge !== 'function') return null;
 
-        return bestDraw(athlete, dob, isCompleteBortzBiomarkerSet, (entry, ageAtEntry) => {
+        return bestDraw(draws, dob, isCompleteBortzBiomarkerSet, (entry, ageAtEntry) => {
             var wbc = entry.Wbc1000cellsuL;
             var values = [
                 ageAtEntry,
@@ -270,10 +270,10 @@ declare global {
     }
 
     // Keep the actual panel behind each rank. PhenoStatsCalculator breaks an exact tie by earlier date.
-    function bestDraw<T extends PhenoBiomarkerSet>(athlete: AthleteSource, dob: Date,
+    function bestDraw<T extends PhenoBiomarkerSet>(draws: unknown[], dob: Date,
         complete: (entry: unknown) => entry is T, calculate: (entry: T, age: number) => number) {
         let best: { ageReduction: number; draw: T } | null = null;
-        for (const draw of athlete.Biomarkers) {
+        for (const draw of draws) {
             if (!complete(draw)) continue;
             const day = window.biomarkerTestDay(draw.Date);
             if (!day) continue;
@@ -566,6 +566,26 @@ declare global {
         else showInvitation();
     }, () => {});
 
+    // Published results stay on the season board after it closes. A new
+    // applicant can then contribute only to the all-time pheno team.
+    const seasonClose = Date.parse(document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]')?.dataset.closesAt ?? '');
+    function canJoinBortzTeam(day: string | undefined): boolean {
+        return !!day && window.isBortzSeasonDay(day) && Date.now() < seasonClose;
+    }
+
+    // A calculator result or application may stay open across the deadline.
+    // Only the latest forecast on the page needs a timer.
+    let teamTimer = 0;
+    function refreshTeamAtClose(refresh: () => void): void {
+        window.clearTimeout(teamTimer);
+        const remaining = seasonClose - Date.now();
+        if (remaining > 0) {
+            teamTimer = window.setTimeout(() => refreshTeamAtClose(refresh), Math.min(remaining, 2_147_483_647));
+        } else {
+            refresh();
+        }
+    }
+
     function projectFlag(rows: RankRow[], entrant: RankRow, clock: BioageRankClock, flag: string) {
         const flags = window.LwcFlags;
         if (!flags || !flag || !Number.isFinite(getReduction(entrant, clock)) ||
@@ -613,7 +633,8 @@ declare global {
         let entrant: RankRow | null;
         try { entrant = mapAthlete(JSON.parse(handoff), clocks); }
         catch { return; }
-        if (!entrant || !Number.isFinite(getReduction(entrant, clock))) return;
+        if (!entrant) return;
+        let includeBortz = canJoinBortzTeam(entrant.bortzDraw?.Date);
         const rows = athletes.map(value => mapAthlete(value, clocks)).filter((row): row is RankRow => row !== null);
         if (!rows.length) return;
         const names = new Map(options.map(option => [option.key, option.name]));
@@ -622,8 +643,8 @@ declare global {
             const flag = flags.canEnter(input.value) ? names.get(flags.getFlagFilterKey(input.value)) : undefined;
             if (lastFlag === flag) return;
             lastFlag = flag;
-            const primary = flag ? projectFlag(rows, entrant, clock, flag) : null;
-            const secondary = flag && clock === 'bortz' ? projectFlag(rows, entrant, 'pheno', flag) : null;
+            const primary = flag && includeBortz ? projectFlag(rows, entrant, 'bortz', flag) : null;
+            const secondary = flag ? projectFlag(rows, entrant, 'pheno', flag) : null;
             // Combine the clocks only if the same teammates and the same change in rank would be shown twice.
             const shared = primary && secondary && primary.before?.rank === secondary.before?.rank &&
                 primary.after.rank === secondary.after.rank && primary.after.top.length === secondary.after.top.length &&
@@ -632,6 +653,11 @@ declare global {
             target.hidden = !target.childElementCount;
             installAvatarFallbacks(target);
         };
+        if (includeBortz) refreshTeamAtClose(() => {
+            includeBortz = false;
+            lastFlag = undefined;
+            update();
+        });
         input.addEventListener('input', update);
         input.addEventListener('change', update);
         window.addEventListener('pageshow', update);
@@ -774,6 +800,7 @@ declare global {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
         var renderToken = advanceTargetRenderToken(targetId);
+        window.clearTimeout(teamTimer);
 
         var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
         var ageReduction = Number(options.ageReduction);
@@ -784,8 +811,14 @@ declare global {
             return Promise.resolve();
         }
 
+        const flag = invitedFlag();
+        const draw = flag && clock === 'bortz' ? document.querySelector<HTMLInputElement>('#blood-draw-date')?.value : undefined;
+        const phenoTeam = !!draw && !canJoinBortzTeam(draw);
+        if (draw && !phenoTeam) refreshTeamAtClose(() => {
+            if (isCurrentTargetRenderToken(targetId, renderToken) && !target.hidden) void render(targetId, options);
+        });
         const key = JSON.stringify([clock, ageReduction, options.dateOfBirth.getTime(), options.measurements,
-            !!options.reportedCrp, options.updating?.AthleteSlug, options.updating?.Name, invitedFlag()]);
+            !!options.reportedCrp, options.updating?.AthleteSlug, options.updating?.Name, flag, draw, phenoTeam]);
         const shown = shownPreviews.get(target);
         if (!refresh && shown === key && !target.hidden) {
             // Returning to the displayed result also supersedes an in-flight edit.
@@ -836,8 +869,17 @@ declare global {
                 var rank = youIndex + 1;
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
-                const team = flagImpact(projectFlag(published, you, clock, invitedFlag()));
-                const html = (team ? '<div class="flag-impact">' + team + '</div>' : '')
+                // Keep the requested hypothetical rank and bloodwork comparison.
+                // The invitation must show the team this draw can actually join.
+                let team;
+                if (phenoTeam) {
+                    const summary = getPhenoSummary([{ ...options.measurements, Date: draw }], options.dateOfBirth);
+                    const field = athletes.map(value => mapAthlete(value, 'pheno')).filter((row): row is RankRow => row !== null);
+                    team = projectFlag(field, { ...you, ageReduction: summary?.ageReduction ?? null }, 'pheno', flag);
+                } else {
+                    team = projectFlag(published, you, clock, flag);
+                }
+                const html = (team ? '<div class="flag-impact">' + flagImpact(team) + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
                     + bloodworkHtml(published, clock, options);
                 if (shown) {
@@ -872,6 +914,7 @@ declare global {
         var target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement)) return;
         advanceTargetRenderToken(targetId);
+        window.clearTimeout(teamTimer);
         target.hidden = true;
         target.innerHTML = '';
         clearTargetAccessibilityState(target);
