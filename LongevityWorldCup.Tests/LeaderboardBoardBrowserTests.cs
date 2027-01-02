@@ -389,6 +389,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             const headerBottom = header.getBoundingClientRect().bottom;
             if (!dock) return !requireDock && Math.abs(head.getBoundingClientRect().top - headerBottom) <= 1;
             const box = dock.getBoundingClientRect();
+            // A phone held sideways docks the tools in the header's own row.
+            if (dock.classList.contains('fits-header'))
+                return box.top >= -1 && box.bottom <= headerBottom + 1 && Math.abs(head.getBoundingClientRect().top - headerBottom) <= 1;
             return Math.abs(box.top - headerBottom) <= 1 && Math.abs(head.getBoundingClientRect().top - box.bottom) <= 1;
         }
         """;
