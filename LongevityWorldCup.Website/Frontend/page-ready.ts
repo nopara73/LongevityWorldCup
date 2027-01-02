@@ -56,11 +56,17 @@ interface PublicJsonOptions {
         getSharedArchivedAthletes?(refresh?: boolean): Promise<unknown>;
         getSharedEvents?(refresh?: boolean): Promise<unknown>;
         getSharedPrizeFund?(): Promise<unknown>;
+        publicJsonTag?(payload: unknown): string | undefined;
     } = window;
     let initialized = false;
     window.initializeSharedPageData = function () {
         if (initialized) return;
         initialized = true;
+
+        // Remember which version of the data each answer was, so a page can
+        // later ask the server whether it still has the same one.
+        const tags = new WeakMap<object, string>();
+        data.publicJsonTag = payload => payload && typeof payload === 'object' ? tags.get(payload) : undefined;
 
         // Give the server ten seconds to send headers or the next body chunk.
         data.fetchPublicJson = async function (url, options = {}) {
@@ -71,6 +77,7 @@ interface PublicJsonOptions {
                 let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
                 let expired = false;
                 let retryable = true;
+                let tag: string | null = null;
                 let resetDeadline: () => void;
                 const timeout = new Promise<never>((_, reject) => {
                     const expire = () => {
@@ -99,6 +106,7 @@ interface PublicJsonOptions {
                                 throw new Error(`Public data request failed (${response.status})`);
                             }
                             resetDeadline();
+                            tag = response.headers.get('etag');
                             if (!response.body?.getReader || typeof TextDecoder === 'undefined') return response.json();
                             reader = response.body.getReader();
                             const decoder = new TextDecoder();
@@ -126,6 +134,7 @@ interface PublicJsonOptions {
                         throw new TypeError('Expected a list of public records');
                     }
                     if (options.validate && !options.validate(payload)) throw new TypeError('Unexpected public data');
+                    if (tag && payload && typeof payload === 'object') tags.set(payload, tag);
                     return payload;
                 } catch (error) {
                     if (retry || !retryable) throw error;

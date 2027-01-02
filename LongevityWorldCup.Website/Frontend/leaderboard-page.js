@@ -1539,9 +1539,18 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 .map(input => `${input.name}\n${input.value}`)) : null;
             const refreshFocus = refresh ? document.activeElement : null;
             const refreshScroll = refresh ? window.scrollY : null;
+            // Catching up reads where the rows are before anything changes and lets
+            // no anchor move the page: one layout, in the frame that shows it.
+            const catchingUp = refresh === 'catch-up' && refreshingRenderedBoard;
+            if (catchingUp) {
+                leaderboardPendingMotion = captureLeaderboardRowMotion();
+                holdLeaderboardScroll();
+            }
             const profileResult = createProfileResultMapper();
             athleteResults = athletes.map(profileResult);
             window.LwcOwnRow?.setAthletes(athletes);
+            // A refresh redraws only the rows whose athlete changed.
+            const shownByName = athletesByName;
             athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             toArchivedProfile = profile => ({ ...profileResult(profile), archivedProfile: profile });
             archivedProfiles = archive.map(toArchivedProfile);
@@ -1652,7 +1661,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 });
 
                 podium.addEventListener('click', activateAthleteContainer);
-                updatePodiumPrizes(podium, { refresh });
+                // Coming back to the tab brings new standings, not a new prize quote.
+                updatePodiumPrizes(podium, { refresh: refresh === true });
             } else {
                 // Hide the podium container if not included
                 const podium = runtimeRoot.querySelector('.podium');
@@ -1683,8 +1693,20 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             rankMarkerObserver?.disconnect();
             // Hydrate the rows painted for this URL. performFilter fills the selected board below.
             const initialRows = [];
+            const departed = [];
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
+                if (refreshingRenderedBoard) {
+                    // Each athlete keeps their row, with its focus and portrait, so the
+                    // reorder below starts from where the visitor left them. The rows of
+                    // athletes who left go once the others have taken their places.
+                    if (!row.dataset.athleteName) continue;
+                    if (!athlete) departed.push(row);
+                    else if (leaderboardRowFace(shownByName.get(athlete.name)) !== leaderboardRowFace(athlete)) {
+                        initialRows.push({ athlete, row: resetLeaderboardRow(row) });
+                    }
+                    continue;
+                }
                 if (!fromServer || !athlete) {
                     // Keep the visible empty result. Its reset link may already have focus.
                     if (fromServer && row.classList.contains('no-results') && !tableBody.closest('.leaderboard--flags')) continue;
@@ -1738,6 +1760,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // Hydration must not remove the rank fragment or rewrite the shared URL.
                 performFilter({ updateUrl: pendingLeaderboardEdits && !athleteParam });
                 pendingLeaderboardEdits = false;
+                for (const row of departed) {
+                    leaderboardOrderingSnapshot?.rowsByName?.delete(row.dataset.athleteName);
+                    row.remove();
+                }
                 if (!refresh && returningFromReloadedProfile) {
                     restorePageAfterProfileReload();
                 } else if (!refresh) {
@@ -1747,7 +1773,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     if (!traversal) landOnSharedRank();
                 }
             }
-            setLeaderboardStatus('Leaderboard loaded.');
+            // A board that catches up on return says nothing: the rows show it.
+            if (refresh !== 'catch-up') setLeaderboardStatus('Leaderboard loaded.');
             if (focusResult) requestAnimationFrame(() => {
                 // Let the empty-state artwork settle before focusing its action.
                 if (document.activeElement !== document.body) return;
@@ -1764,7 +1791,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         : refreshFocus instanceof HTMLAnchorElement && element.getAttribute('href') === refreshFocus.getAttribute('href'));
                 replacement?.focus({ preventScroll: true });
             }
-            if (refreshScroll !== null) window.scrollTo({ top: refreshScroll, behavior: 'instant' });
+            if (refreshScroll !== null && !catchingUp) window.scrollTo({ top: refreshScroll, behavior: 'instant' });
         })
         .catch(async error => {
             await window.LwcTouch?.waitForPress?.();
@@ -1805,6 +1832,142 @@ function prepareLeaderboardRows(entries, onCreate) {
         onCreate?.(athlete, ready);
     });
 }
+
+// Everything a row draws from its athlete besides the place, rank and score that
+// performFilter sets. Rank-only fields are left out, so a shift of one place
+// does not redraw every badge below it. Today's age counts as the badges print
+// it, so the next day alone does not redraw every row either.
+const leaderboardRowFaces = new WeakMap();
+const leaderboardFaceAge = age => Number.isFinite(age) ? age.toFixed(1) : age;
+function leaderboardRowFace(athlete) {
+    if (!athlete) return '';
+    let face = leaderboardRowFaces.get(athlete);
+    if (face !== undefined) return face;
+    const markers = athlete.bestBiomarkerValues;
+    try {
+        face = JSON.stringify({
+            ...athlete, rank: undefined, ranks: undefined, bestRankCandidates: undefined, orderValues: undefined, playComparison: undefined,
+            chronologicalAge: leaderboardFaceAge(athlete.chronologicalAge),
+            crowdAgeReduction: leaderboardFaceAge(athlete.crowdAgeReduction),
+            // The best Pheno markers start with today's age.
+            bestBiomarkerValues: Array.isArray(markers) ? [leaderboardFaceAge(markers[0]), ...markers.slice(1)] : markers,
+            placesUp: Number.isFinite(athlete.lastMonthRank) && athlete.rank < athlete.lastMonthRank ? athlete.lastMonthRank - athlete.rank : 0,
+            podium: includePodiumGlobal && athlete.rank <= 3
+        });
+    } catch {
+        face = String(Math.random());
+    }
+    leaderboardRowFaces.set(athlete, face);
+    return face;
+}
+
+// Where the rows stood before a catch-up changed anything. performFilter moves them from there.
+let leaderboardPendingMotion = null;
+
+// A caught-up board keeps the page where it was. Scroll anchoring would follow
+// one moved row instead, so hold it off until the new layout has been painted.
+function holdLeaderboardScroll() {
+    const root = document.documentElement;
+    if (root.style.overflowAnchor) return;
+    root.style.overflowAnchor = 'none';
+    requestAnimationFrame(() => requestAnimationFrame(() => root.style.removeProperty('overflow-anchor')));
+}
+
+// createLeaderboardRow only adds these marks. Clear them before it redraws a kept row.
+function resetLeaderboardRow(row) {
+    row.classList.remove('podium-athlete');
+    const portrait = row.querySelector('img.portrait');
+    if (!portrait) return row;
+    portrait.classList.remove('is-new');
+    portrait.removeAttribute('title');
+    const marker = portrait.closest('.rank-change');
+    marker?.classList.remove('rank-up');
+    marker?.querySelectorAll('.rank-arrow, .new-bubble').forEach(node => node.remove());
+    return row;
+}
+
+// A board left open in another tab catches up when it is seen again. After a
+// few minutes away, one revalidating request asks whether the standings
+// changed: the same answer is a 304 and leaves the board untouched. New
+// standings redraw the board in place, in one frame, keeping the search,
+// filters, order, scroll position, focus and any open profile.
+(() => {
+    if (isAthleteDialogOnlyRuntime || !runtimeRoot.querySelector('.leaderboard table')) return;
+    const AWAY = 3 * 60 * 1000;
+    const tags = new WeakMap();
+    let awaySince = document.hidden || !document.hasFocus() ? Date.now() : null;
+    let checking = false;
+    // Going out of sight is the quiet moment to note what the rows show now.
+    const leave = () => {
+        if (awaySince !== null) return;
+        awaySince = Date.now();
+        if (athleteResultsReady) setTimeout(() => athleteResults.forEach(leaderboardRowFace));
+    };
+    // Rows a visitor is selecting stay put until the selection ends.
+    const selecting = () => {
+        const selection = getSelection();
+        return !!selection && !selection.isCollapsed && selection.rangeCount > 0
+            && !!runtimeRoot.querySelector('.leaderboard')?.contains(selection.getRangeAt(0).commonAncestorContainer);
+    };
+    const selectionEnds = () => new Promise(resolve => {
+        const check = () => {
+            if (selecting()) return;
+            document.removeEventListener('selectionchange', check);
+            resolve();
+        };
+        document.addEventListener('selectionchange', check);
+    });
+    // New faces arrive with the rows that carry them, not a moment later.
+    const portraitsReady = athletes => {
+        const shown = new Set(Array.from(runtimeRoot.querySelectorAll('.leaderboard img.portrait, .podium img'), img => img.getAttribute('src')));
+        const urls = [...new Set(athletes.map(athlete => athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic))]
+            .filter(url => url && !shown.has(url)).slice(0, 12);
+        const decoded = urls.map(url => {
+            const image = new Image();
+            image.src = url;
+            return image.decode();
+        });
+        return Promise.race([Promise.allSettled(decoded), new Promise(resolve => setTimeout(resolve, 1000))]);
+    };
+    async function catchUp() {
+        if (document.hidden || awaySince === null) return;
+        const away = Date.now() - awaySince;
+        awaySince = null;
+        // The play dashboard's own standing has its own refresh.
+        if (away < AWAY || checking || !athleteResultsReady || !renderedLeaderboardSelection || window.getPlayProfile) return;
+        const source = athleteResultsSource;
+        checking = true;
+        try {
+            const shown = await source;
+            const known = tags.get(shown) ?? window.publicJsonTag?.(shown);
+            const response = await fetchWithTimeout('/api/data/athletes', { cache: 'no-cache', headers: { accept: 'application/json' } }, 10000);
+            const tag = response.headers.get('etag');
+            if (!response.ok || (tag && tag === known)) {
+                response.body?.cancel?.().catch(() => {});
+                return;
+            }
+            const athletes = await response.json();
+            if (!Array.isArray(athletes) || !athletes.length) return;
+            if (tag) tags.set(athletes, tag);
+            await portraitsReady(athletes);
+            if (selecting()) await selectionEnds();
+            // A pull refresh or a newer load already owns the board.
+            if (athleteResultsSource !== source || !athleteResultsReady) return;
+            window.__sharedAthletesRequest = Promise.resolve(athletes);
+            await LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal, 'catch-up');
+            leaderboardPendingMotion = null;
+        } catch {
+            // Offline or a slow line: the board that was there stays.
+        } finally {
+            checking = false;
+        }
+    }
+    document.addEventListener('visibilitychange', () => document.hidden ? leave() : catchUp());
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', catchUp);
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', event => { if (event.persisted) catchUp(); });
+})();
 
 // Only client-created rows and missing portraits need this pattern.
 let leaderboardRowPrototype;
@@ -4975,7 +5138,9 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         flagSearchRows.clear();
     }
     const phoneSearch = searchOnly && !includePodiumGlobal && phoneRows.matches;
-    const rowMotion = renderedLeaderboardSelection && !phoneSearch ? captureLeaderboardRowMotion() : null;
+    const pendingMotion = leaderboardPendingMotion;
+    leaderboardPendingMotion = null;
+    const rowMotion = renderedLeaderboardSelection && !phoneSearch ? pendingMotion ?? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
     // Keep the visitor's spelling in history. Only matching ignores case and accents.
     const search = resetSearch ? '' : searchInput.value.trim();
