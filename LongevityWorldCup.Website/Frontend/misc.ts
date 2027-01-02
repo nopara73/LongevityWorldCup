@@ -430,6 +430,18 @@ window.slugifyName = function (name, encode) {
     }
 }
 
+// Where a standing leads: the athlete's own row on that board. A board numbers
+// its rows by its own standing, so its #rank-N is that row. An order (?sort=)
+// keeps every row's Ultimate number, so it names the athlete instead.
+window.lwcBoardPlaceHref = function (board, rank, athletePath) {
+    const place = Number(rank);
+    if (!board || !Number.isSafeInteger(place) || place < 1) return board;
+    const url = new URL(board, location.origin);
+    if (!url.searchParams.has('sort')) return `${board}#rank-${place}`;
+    const slug = String(athletePath || '').match(/^\/athlete\/([^/?#]+)$/)?.[1];
+    return slug ? `${board}#athlete-${slug}` : board;
+};
+
 const GUESS_MY_AGE_STORAGE_KEY = 'gmaAllGuesses';
 let guessStateMemoryStore: Record<string, unknown> = {};
 let guessStateStorageUnavailable = false;
