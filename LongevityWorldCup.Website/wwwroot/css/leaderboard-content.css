@@ -3338,9 +3338,6 @@
  .leaderboard-selection-return-more[hidden] { display: none; }
  .leaderboard-selection-return:hover { background: var(--lwc-surface-accent); }
  .leaderboard-selection-return:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
- /* Where the count had a line of its own above the chips, it keeps it, and
-    the chip takes the chips' line, so the rows below do not jump. */
- .leaderboard-selection-summary.is-returning-below > #leaderboardResultCount { flex-basis: 100%; margin-inline-end: 0; }
  /* Clear filters leaves a lone search. The way back takes a column of its own
     beside it, or on a phone a line of its own, ending where the search chip ends. */
  .leaderboard-controls .leaderboard-selection-summary.is-returning:has([data-chip-key="search"]:only-child) {

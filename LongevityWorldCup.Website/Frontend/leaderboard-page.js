@@ -3978,9 +3978,7 @@ function leaderboardSelectionKey(choices) {
 function keepLeaderboardSelection(pressed) {
     if (!renderedLeaderboardSelection || !currentSelectionChoices.length || selectionBoardEmpty) return null;
     const clear = getRuntimeElementById('clearLeaderboardSelection');
-    const clearRect = clear.hidden ? null : clear.getBoundingClientRect();
-    const count = getRuntimeElementById('leaderboardResultCount')?.getBoundingClientRect();
-    const at = pressed ? clearRect : null;
+    const at = pressed && !clear.hidden ? clear.getBoundingClientRect() : null;
     const labels = new Map(currentSelectionChoices.map(choice => [choice.key, choice.label]));
     return {
         checked: Array.from(runtimeRoot.querySelectorAll(selectionFilterInputs)).filter(input => input.checked).map(input => [input.name, input.value]),
@@ -3993,7 +3991,6 @@ function keepLeaderboardSelection(pressed) {
         chips: Array.from(getRuntimeElementById('leaderboardSelectionChips').children, chip => [chip.dataset.chipKey, labels.get(chip.dataset.chipKey)]).filter(([, label]) => label),
         labels: [],
         y: at?.height ? (at.top + at.bottom) / 2 : null,
-        countAbove: !!clearRect?.height && !!count?.height && count.bottom <= clearRect.top + 1,
         key: null
     };
 }
@@ -4054,19 +4051,20 @@ function syncSelectionReturn(choices) {
     }
     const summary = chip.closest('.leaderboard-selection-summary');
     summary?.classList.add('is-returning');
-    summary?.classList.toggle('is-returning-below', kept.countAbove);
     fitSelectionReturn();
     return true;
 }
 
 // Rows below settle their size in the next frame. Scroll anchoring would
 // follow one of them and carry the controls away, so hold the control
-// itself in place until they have.
+// itself in place until they have. The control and the board glide to their
+// places, so measure where they come to rest, not where they are drawn.
 function keepLeaderboardControlAt(element, y) {
     const root = document.documentElement;
     const keep = () => {
-        const rect = element?.getBoundingClientRect();
-        const shift = rect?.height ? (rect.top + rect.bottom) / 2 - y : 0;
+        let middle = element?.offsetHeight / 2 - window.scrollY;
+        for (let node = element; node; node = node.offsetParent) middle += node.offsetTop + (node === element ? 0 : node.clientTop);
+        const shift = element?.offsetHeight ? middle - y : 0;
         if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
     };
     root.style.overflowAnchor = 'none';
@@ -4082,7 +4080,7 @@ function endSelectionReturn() {
     const chip = getRuntimeElementById('restoreLeaderboardSelection');
     if (!chip || chip.hidden) return;
     chip.hidden = true;
-    chip.closest('.leaderboard-selection-summary')?.classList.remove('is-returning', 'is-returning-below');
+    chip.closest('.leaderboard-selection-summary')?.classList.remove('is-returning');
     const panel = getRuntimeElementById('restoreSidebarSelection');
     if (panel) panel.hidden = true;
 }
@@ -4426,9 +4424,10 @@ function showAllAthletes(pressed = false) {
     window.removeAllHighlights(runtimeRoot);
     clearSidebarFilters(kept);
     // The heading above changes with the league. Where the page can scroll,
-    // keep the chip under the finger that pressed Clear all.
+    // keep the chip under the finger that pressed Clear all. At the top of the
+    // homepage the podium comes back above the board: stay there and show it.
     const chip = getRuntimeElementById('restoreLeaderboardSelection');
-    if (kept?.y != null && selectionReturn === kept && !chip.hidden) {
+    if (kept?.y != null && selectionReturn === kept && !chip.hidden && (scrollY > 0 || !window.setHomepagePodiumVisible)) {
         keepLeaderboardControlAt(chip, kept.y);
         requestAnimationFrame(() => { kept.scrolled = scrollY; });
     }
