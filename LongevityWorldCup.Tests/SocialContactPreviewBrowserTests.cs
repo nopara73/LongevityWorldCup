@@ -37,16 +37,35 @@ public sealed class SocialContactPreviewBrowserTests(
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/internal/custom-event-designer.html");
-        await page.EvaluateAsync("""
-            () => Object.defineProperty(navigator, 'clipboard', { value: {
+        await page.AddInitScriptAsync("""
+            Object.defineProperty(navigator, 'clipboard', { value: {
                 async writeText(text) { window.copiedText = text; }
             }})
             """);
+        await page.GotoAsync("/internal/custom-event-designer.html");
         await page.Locator("#titleInput").FillAsync("Standings");
         await page.Locator("#contentInput").FillAsync("New results");
-        await page.Locator(".preview-block:has(.slack-shell) .preview-copy-btn").ClickAsync();
+        var copy = page.Locator(".preview-block:has(.slack-shell) .preview-copy-btn");
+        await copy.ClickAsync();
         Assert.Equal("Standings\n\nNew results", await page.EvaluateAsync<string?>("window.copiedText"));
+
+        // Back can restore the fields without an input event while the athlete list is still loading.
+        await page.GotoAsync("/about");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
+        });
+        try
+        {
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#titleInput")).ToHaveValueAsync("Standings");
+            await copy.ClickAsync();
+            Assert.Equal("Standings\n\nNew results", await page.EvaluateAsync<string?>("window.copiedText"));
+            await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("New results");
+        }
+        finally { release.TrySetResult(); }
     }
 
     [Theory]

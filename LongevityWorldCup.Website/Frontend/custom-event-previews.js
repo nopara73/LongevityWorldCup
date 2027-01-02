@@ -3,6 +3,12 @@
 const socialCards = new Map();
 const previewMarkup = new WeakMap();
 
+// Back and Forward can restore the fields without firing input or change.
+// Refresh the previews and copy text before the optional athlete list arrives.
+window.addEventListener("pageshow", event => {
+    if (event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward") update();
+});
+
 function setPreviewMarkup(element, html) {
     if (previewMarkup.get(element) === html) return;
     element.innerHTML = html;
