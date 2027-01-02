@@ -51,12 +51,8 @@ public sealed class CrowdAgeTickets(IDataProtectionProvider protection, Database
 
     private static IPAddress? VotingAddress(HttpContext context)
     {
-        // The onion listeners always forward a loopback address. Cloudflare
-        // reports Tor exits visiting the public site with country code T1.
         var ip = ClientIdentifier.Address(context);
-        if (ip is null || IPAddress.IsLoopback(ip) ||
-            context.Request.Host.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase) ||
-            context.Request.Headers["CF-IPCountry"].Any(value => string.Equals(value?.Trim(), "T1", StringComparison.OrdinalIgnoreCase)))
+        if (ip is null || IPAddress.IsLoopback(ip) || ClientIdentifier.IsTorRequest(context))
             return null;
         return ip;
     }

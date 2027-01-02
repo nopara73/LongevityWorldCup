@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Controllers;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -40,7 +41,7 @@ internal static class InternalTools
             var path = context.Request.Path;
             if (path.StartsWithSegments("/api/site-statistics/dashboard") ||
                 path.StartsWithSegments("/api/internal-tools") || path.StartsWithSegments("/api/custom-event-preview") ||
-                path.StartsWithSegments("/internal"))
+                path.StartsWithSegments("/api/custom-events") || path.StartsWithSegments("/internal"))
             {
                 context.Response.OnStarting(() =>
                 {
@@ -48,6 +49,12 @@ internal static class InternalTools
                     context.Response.Headers.Append("Vary", "Cookie");
                     return Task.CompletedTask;
                 });
+                // Publishing accepts a secret directly, independently of the session cookie.
+                if (ClientIdentifier.IsTorRequest(context))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
                 if (path.StartsWithSegments("/internal") &&
                     path.Value!.Contains("custom-event-designer", StringComparison.OrdinalIgnoreCase) &&
                     !context.User.IsInRole(InternalToolsController.Role))

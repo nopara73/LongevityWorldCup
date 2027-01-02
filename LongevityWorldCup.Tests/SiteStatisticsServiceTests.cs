@@ -595,6 +595,28 @@ public sealed class SiteStatisticsServiceTests
         Assert.Contains("secure", cookie);
         Assert.Contains("httponly", cookie);
         Assert.Contains("samesite=strict", cookie);
+
+        // A valid HTTPS session or a direct publishing secret must not unlock the onion site.
+        using var onion = factory.CreateClient(new()
+        {
+            BaseAddress = new Uri("https://example.onion"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        onion.DefaultRequestHeaders.Add("Cookie", login.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+        Assert.Equal(HttpStatusCode.OK, (await onion.GetAsync("/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync("/internal/site-statistics.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync(dashboard)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.PostAsJsonAsync(session, new { secret = "test-operator" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.DeleteAsync(session)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync(dashboard + "/EVENTS/")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync("/internal/custom-event-designer.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync("/api/custom-event-preview/link")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.PostAsJsonAsync("/api/custom-event-preview/image", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await onion.PostAsJsonAsync("/api/custom-events", new { secret = "test-operator" })).StatusCode);
+
+        client.DefaultRequestHeaders.Add("CF-IPCountry", "T1");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(dashboard)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(session, new { secret = "test-operator" })).StatusCode);
+        client.DefaultRequestHeaders.Remove("CF-IPCountry");
         using var full = await client.GetAsync(dashboard);
         Assert.True(full.Headers.CacheControl?.NoStore);
         var details = await full.Content.ReadFromJsonAsync<SiteStatisticsDashboardResponse>();
