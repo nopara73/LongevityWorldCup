@@ -1,0 +1,989 @@
+# Disposable email inboxes. One lowercase, exact domain per line.
+# Preserve private relays, password-protected mailboxes and custom subdomains.
+# Review additions against existing users. No wildcards or live feed imports.
+#
+# Snapshot 2027-01-02. Rotating domains are grouped by observed provider.
+# These came from FakeFilter observations within 90 days and the standard
+# disposable list with mail records. For email-fake.com, emailfake.com,
+# generator.email and mail-temp.com we also required observations within
+# 30 days, a second sighting at least a day apart and both the curated
+# list and Emailfake provider data. Skip ambiguous or shared hosts.
+# Provider headings are comments. Only the listed inbox domains are blocked.
+#
+# https://github.com/7c/fakefilter/blob/main/json/data.json
+# https://github.com/disposable/disposable-email-domains/blob/master/domains_mx.txt
+# https://github.com/disposable-email-domains/disposable-email-domains (CC0)
+# Source notices follow the entries.
+
+# Public and expiring inboxes previously verified by LWC
+0815.ru
+bwmyga.com
+discard.email
+discardmail.com
+fexbox.org
+fexpost.com
+freundin.ru
+grr.la
+guerrillamail.biz
+guerrillamail.com
+guerrillamail.de
+guerrillamail.info
+guerrillamail.net
+guerrillamail.org
+guerrillamailblock.com
+harakirimail.com
+inboxkitten.com
+mailbox.in.ua
+mailcatch.com
+maildrop.cc
+mailforspam.com
+mailinator.com
+mailnesia.com
+mailto.plus
+ooynib.com
+pokemail.net
+replyloop.com
+ripelane.com
+sharklasers.com
+spam4.me
+spambog.com
+spambog.ru
+tanpony.com
+tempr.email
+trashmailr.com
+yopmail.com
+
+# Confirmed campaign domain
+leop-probe.io
+
+# Known disposable services and public inboxes (curated separately)
+10minemail.com
+10minutemail.com
+10minutemail.net
+1secmail.com
+1secmail.net
+1secmail.org
+dispostable.com
+emailondeck.com
+fakemail.net
+mail.gw
+mail.tm
+mailinator.net
+minuteinbox.com
+mohmal.com
+tafmail.com
+temp-mail.org
+tempail.com
+tempmail.plus
+throwawaymail.com
+
+# 10min.email
+10min.email
+
+# 10minemail.com
+18lover.com
+37xiao.com
+5ivedom.com
+aahzz.com
+abowned.com
+acebote.com
+afronewz.com
+agaexpress.com
+aluminico.com
+aminavin.com
+anonmart.com
+artegin.com
+backyr.com
+bankours.com
+bankwen.com
+bcough.com
+betshubs.com
+beykoo.com
+bitproy.com
+blogwoman.com
+boffweb.com
+bonuscable.com
+bwingmedia.com
+calirona.com
+caps7.com
+celebgp.com
+chuwel.com
+comzx.com
+copytosh.com
+costcrown.com
+cwsgear.com
+daastore.com
+datingbomb.com
+dcodesign.com
+digeros.com
+diycharm.com
+drtall.com
+dsmspaces.com
+dvdee.com
+emailkeep.com
+en2ch.com
+ensproxy.com
+epaiy.com
+ertinc.com
+forims.com
+fulldiets.com
+gamelug.com
+getslabel.com
+gogoanim.com
+goldlicai.com
+goldvester.com
+gotypes.com
+herclan.com
+hiringview.com
+hopefunder.com
+hudzer.com
+iconcubic.com
+indoroot.com
+javafs.com
+jcaton.com
+jobkeeping.com
+juicehour.com
+keyoils.com
+knyda.com
+kosave.com
+kranove.com
+kruat.com
+lazago.com
+leafflip.com
+linuzer.com
+macsnipe.com
+meetincome.com
+meinvr.com
+miaak.com
+micropaste.com
+mitsibishi.com
+moblha.com
+moravita.com
+nbasweeps.com
+obcma.com
+ofags.com
+playfine.com
+proguidex.com
+
+# 10minut.xyz
+10minut.xyz
+
+# 10minutemail.com
+crjmf.com
+dfwzm.net
+gonrr.net
+gpgrl.net
+jbsze.com
+jbsze.net
+jfzds.com
+kdfwh.net
+kjkpc.net
+kqtpz.com
+onldm.net
+qfdxp.com
+rqpfk.com
+vtmpj.com
+vtmpj.net
+wgxdq.net
+wnlnc.net
+
+# 10minutemail.net
+laoia.com
+zefvo.com
+
+# 24hour.email
+alwmail.site
+atque.tech
+
+# airmailbox.website
+airmailbox.website
+givememail.club
+mepost.pw
+onemail.host
+
+# anonmails.de
+anonmails.de
+
+# anonymmail.net
+hillcabin.live
+jadenursery.top
+kayilo.com
+laketerrace.sbs
+lonegarden.top
+melorvian.com
+sageoutfitters.top
+seabakery.icu
+seduck.com
+velonarix.com
+
+# besttemporaryemail.com
+aboodbab.com
+mamabood.com
+mohemil.com
+
+# disposablemail.com
+datatransfer.site
+
+# disposeamail.com
+disposeamail.com
+
+# dropmail.me
+10mail.info
+10mail.org
+10mail.xyz
+dropmail.me
+emlhub.com
+emlpro.com
+emltmp.com
+freeml.net
+mail2me.co
+mailpwr.com
+mailtowin.com
+maximail.vip
+mimimail.me
+pickmail.org
+pickmemail.com
+spymail.one
+yomail.info
+
+# email-fake.com
+247chats.com
+365boxmail.com
+816qs.com
+acqq.dev
+ads24h.top
+aecmedya.com
+aenomail.com
+aesel.me
+ahmadfamily.net
+alightmotion.top
+aligolav.shop
+amiyah.cloud
+anhvip9999.com
+ankiclub.space
+antttool.us
+aristocrtic.live
+arthiq.life
+asav.site
+autoxugiare.com
+axgrad.io
+ayumas.store
+bandera.bond
+banhang14.com
+baselogicroute.com
+baserda.net
+bekasi.me
+binancepools.cloud
+boranora.com
+boxmail1.name
+brelixomorvexan.website
+btcmod.com
+bukanimers.com
+c-newstv.ru
+c-pkk.icu
+capct.id
+capcut.digital
+capcvt.es
+care-breath.com
+caregradeguard.com
+casaderta.com
+caychayyy.shop
+cbsbada.com
+ccategoryk.com
+chantellegribbon.com
+chotgo.com
+clickcore99.click
+clonevip.click
+contactpage.online
+cooljump.org
+cosoinan.com
+crogra.org
+cttnoot.us
+cuahangvppn.shop
+cutuvye.org
+dailynutria.com
+developtool.app
+digitecy.live
+dishow.net
+dixz.net
+dmxs8.com
+dpcdn.cn
+easygbd.com
+easyhomefit.com
+edankeunwe.site
+edgepodlab.com
+electrolabx.com
+emailjps.com
+emailkp.com
+emailuae.com
+enowgntg.site
+etics.us
+evilgodshop.uk
+f2pools.info
+fdger88.cc
+feynorasu.dev
+findids.net
+flameoflovedegree.com
+fmuss.com
+g-mail.kr
+gamen.me
+gamerai.space
+gdfgergrer.online
+geminicode.shop
+getmails.top
+gmaail.icu
+gmaillk.com
+gristod.my
+gxmail.top
+hesoyam.shop
+himacreative.id
+hitbtcpool.cloud
+hjdkker-kdet.click
+hkvtop.us
+hnfw-ngd.top
+holodog.tech
+homewiseleaf.com
+hotrokh.com
+hotsmial.click
+hottmat.info
+htmail.store
+hungtpt.site
+husng-kang.top
+ibande.xyz
+ichecker.tech
+iclo1d.kr
+imaanpharmacy.com
+inboxpro247.click
+inly.vn
+integrately.net
+irinakicka.site
+japanesegirls.cc
+javaka.live
+jeremytunnell.net
+jessyx.bond
+jhfnre-kjf.sbs
+jieluv.com
+jksndh-afd2.wiki
+joagold.com
+k4money.com
+kaka0.kr
+kakao-mail.com
+kakao-mail.kr
+kakaomail.kr
+kapten.site
+kaptencpl.com
+kattthu.us
+kenvanharen.com
+ketimunfam.online
+khacdauquoctien.com
+kimbu.net
+kimgmail.online
+kimkim.store
+kindnodenet.com
+kokalo.store
+lellol.tech
+leviacerman.store
+lilsuite.id
+mail12h.com
+mailcuatoi123.space
+mailhotvippro.com
+mailserv.info
+makoli.space
+managedisabled.online
+marhumal.tech
+mbahqin.com
+meevpo.site
+mexicanglamour.com
+mideastview.com
+mikelson.online
+mikelsonmail.site
+minexpool.cloud
+mirasync.tokyo
+mitrabisa.com
+mkda9884.top
+modz.pro
+moelgamal.shop
+multicorse.com
+myamya.tech
+nangspa.vn
+nanopools.info
+napthex4.com
+nautonk.com
+naverapp.com
+navermail.kr
+nbspace.us
+neatdaynote.com
+nestlynotes.com
+newagent.us
+nfengwu.bond
+nguyendanhkietisocial.com
+nguyentinhblog.com
+niceminute.com
+nyxstores.id
+oliespace.id
+onlyu.link
+orimassage.com
+otpku.com
+paratrabajar.xyz
+past-line.com
+penghuan.pro
+pijan.my
+polysolextcoin.cloud
+portaltrendsarena.com
+premierr.site
+prime-gaming.ru
+primejetnet.com
+primered.shop
+promx.cc
+quicksend17.click
+qvttclass.us
+rawr.foo
+razeny.com
+reapsa.com
+reclameaqui.services
+redproxies.com
+refk.site
+rexornge.site
+riazra.bond
+rikihomopremium.com
+riko.my
+riposh.shop
+ryuucn.com
+sds-awe.top
+serbaserbisoftware.site
+shaguaaini.click
+shopaccmmo.com
+shopprimeaccounts.com
+shortweb.live
+sjusngde.info
+skyemails.app
+skyemails.tech
+sozenit.com
+sparkletoc.com
+sparxautomationhub.store
+spotlightdiary.com
+substoretools.store
+sugarloafstudios.net
+sumberakun.com
+supplementsdiary.com
+supplementwiki.org
+supporttc.com
+tastmemail.com
+teamtitan.co
+tempestme.com
+tetestebu.online
+thehjhvj.ink
+theking.id
+thodianamdu.com
+thuha99.com
+tiendadezapasok.com
+tiktokus.us
+tkfb24h.com
+tmailbox.site
+toolourles.tech
+tramynguyen.net
+trumingovn.online
+trustdomainvn.us
+trusticloud.us
+tubebox.us
+twitch.work
+unimain.tech
+usefulbriefing.com
+viavuive.net
+vidxlr.me
+viphihi123.tokyo
+virginsrus.xyz
+vividtipzone.com
+vncgroup.us
+webanx.app
+webinarmoa.com
+were-w.top
+xazymarcie.space
+xolic.me
+xyxy.app
+yangzhong-sfd.cc
+yasuo.sbs
+ydscontingencia.com
+ynagjie-66.cc
+ynnord.top
+yodwg.sbs
+youtube-com-watch-jtpdc8khnpi.cyou
+yshdnhh.click
+ysngdtw55n.top
+ysuhd.art
+yuki.ren
+zevionyx.com
+
+# emailfake.com
+andrivers.com
+available-home.com
+berkahfb.com
+clearhabitpath.com
+fedayroi.online
+gmailedu.us
+khonicksieure.com
+killlove.site
+kimgmail.com
+maihienphucthanh.com
+vpnaku.id
+ycalstore.com
+zens.business
+
+# emailondeck.com
+addcious.com
+adveuble.com
+adviseity.com
+anyance.com
+approich.com
+attgency.com
+butcherity.com
+caokbose.com
+cokling.com
+commaence.com
+consistth.com
+cy2077delta.com
+degetul.com
+ecenomecs.com
+elecling.com
+eucttle.com
+falleweng.com
+forogise.com
+geidbr.com
+giantth.com
+granadm.com
+haveship.com
+heiuse.com
+hoitalsp.com
+hoplise.com
+howovur.com
+hugeance.com
+igrounehb.com
+inglosh.com
+inqdryer.com
+iwundar.com
+kknoc.com
+leaveness.com
+loudment.com
+ngainitr.com
+ombrallu.com
+oxplean.com
+paveice.com
+pencilment.com
+poemment.com
+policiman.com
+prafessur.com
+prasenor.com
+prepge.com
+presloma.com
+prmoble.com
+proeful.com
+proncapel.com
+qaoloty.com
+racycli.com
+rearised.com
+relrd.com
+rescueence.com
+ricoovi.com
+rlivede.com
+rvseice.com
+sailorment.com
+sautcuso.com
+seatence.com
+shockong.com
+shouong.com
+snowrot.com
+speakerion.com
+typeance.com
+unstonco.com
+varting.com
+weerol.com
+worryion.com
+
+# eyepaste.com
+eyepaste.com
+
+# fakemail.net
+fullcont.org
+
+# generator.email
+keyepin.com
+
+# getnada.com
+inboxes.com
+
+# hizli.email
+hizli.email
+hizliemail.com
+hizliemail.net
+
+# inboxes.com
+blondmail.com
+chapsmail.com
+clowmail.com
+dropjar.com
+fivermail.com
+getairmail.com
+getmule.com
+getnada.com
+gimpmail.com
+givmail.com
+guysmail.com
+inboxbear.com
+robot-mail.com
+temptami.com
+tupmail.com
+vomoto.com
+
+# linshiyouxiang.net
+123mails.org
+agogmail.com
+besttempmail.com
+deepmails.org
+deepyinc.com
+embassybase.com
+getfinders.com
+gongjua.com
+inctart.com
+justdefinition.com
+mailsbay.com
+mediaeast.uk
+mediaholy.com
+mowan666.com
+pdf-cutter.com
+rulersonline.com
+swagpapa.com
+
+# mail-temp.com
+chieninsta.shop
+
+# mail.gw
+westcast-systems.com
+
+# mail123.click
+mail123.beer
+mail123.click
+mail123.com.br
+mail123.fr
+mail123.online
+mail123.pro
+mail123.site
+mail123.tech
+mail123.website
+mail123box.tech
+mail1mail.com
+mail456.fr
+mail789.fr
+
+# mailporary.com
+anogz.com
+jgkcr.com
+mfxis.com
+suarj.com
+vbgvd.com
+wzjpj.com
+
+# mintemail.com
+cj.mintemail.com
+
+# minuteinbox.com
+mallmy.store
+
+# moakt.com
+disbox.net
+drmail.in
+moakt.cc
+teml.net
+tmpbox.net
+tmpeml.com
+tmpmail.net
+tmpmail.org
+
+# mohmal.com
+emailnox.live
+
+# muellmail.com
+10minmail.de
+10minutenmail.xyz
+bung.holio.day
+corn.holio.day
+dsgvo.party
+dumbass.nl
+e-postkasten.de
+edv.to
+existiert.net
+fliegender.fish
+fukaru.com
+gebrauchtwarencenter.com
+hihi.lol
+holio.day
+jaga.email
+ji5.de
+ji6.de
+ji7.de
+kein.date
+knickerbockerban.de
+lambsauce.de
+magspam.net
+mdz.email
+muell.icu
+muell.io
+muell.monster
+muell.xyz
+muellemail.com
+muellmail.com
+oida.icu
+papierkorb.me
+ramenmail.de
+schafmail.de
+spam.care
+stacys.mom
+sudern.de
+tonne.to
+ultra.fyi
+wegwerfemail.com
+wegwerfemail.de
+
+# mytemp-mail.com
+mytemp-mail.com
+
+# niepodam.pl
+niepodam.pl
+
+# shitmail.org
+crapmail.org
+shitmail.org
+
+# snapmail.cc
+snapmail.cc
+
+# spoofmail.de
+candymail.de
+doublemail.de
+funnymail.de
+puppetmail.de
+spoofmail.de
+spoofmail.es
+spoofmail.fr
+
+# temp-inbox.me
+finishit.space
+instantbox.live
+
+# temp-mail.io
+gmeenramy.com
+olipii.com
+ruutukf.com
+
+# temp-mail.lol
+disposely.xyz
+epetsoft.com
+sendgrid.ovh
+strayhood.org
+temp-mail.lol
+urgentmail.ovh
+
+# temp-mail.org
+jysnk.com
+konceptuel.com
+nspremium.com
+
+# tempail.com
+necub.com
+
+# tempmail.adguard.com
+instantletter.net
+lettershield.com
+
+# tempmail.ninja
+arkasa.lat
+chaos.lat
+charge.lat
+dallas.lat
+evlox.biz
+godog.lat
+mnbvc.lat
+oplix.lat
+pshow.lat
+qcode.lat
+seikan.lat
+short.lat
+spiab.biz
+tappr.lat
+teoia.lat
+uchan.lat
+vcard.lat
+vmail.lat
+wasted.lat
+welib.lat
+woffi.lat
+
+# tempmail.plus
+any.pink
+chitthi.in
+fextemp.com
+merepost.com
+rover.info
+
+# tempmail.quest
+betcdn.org
+maillii.click
+ss-wiki.com
+
+# tempmail.so
+aminating.com
+draughtier.com
+mailshan.com
+pixoledge.net
+
+# tempmailo.com
+denipl.com
+denipl.net
+forexzig.com
+fxzig.com
+
+# temporarymail.com
+allfreemail.net
+allwebemails.com
+easymailer.live
+horizonspost.com
+inboxorigin.com
+mailmagnet.co
+mycreativeinbox.com
+openmail.pro
+solarnyx.com
+
+# temprmail.com
+ablenow.click
+ablenow.shop
+ableway.shop
+charmnow.guru
+wayable.shop
+
+# tmail.link
+tmail.link
+
+# trash-mail.com
+fake-box.com
+opentrash.com
+trash-mail.com
+you-spam.com
+
+# trashmail.org
+byom.de
+
+# trashmail.ws
+trashmail.ws
+
+# wegwerfemailadresse.com
+armyspy.com
+cuvox.de
+dayrep.com
+einrot.com
+fleckens.hu
+gustr.com
+jourrapide.com
+superrito.com
+teleworm.us
+
+# yopmail.fr
+yopmail.fr
+
+# yopmail.net
+0cd.cn
+1xp.fr
+assurmail.net
+bin-ich.com
+binich.com
+blip.ovh
+cloudsign.in
+cpc.cx
+dripzgaming.com
+flaimenet.ir
+haben-wir.com
+habenwir.com
+hunnur.com
+ist-hier.com
+kakator.com
+kyriog.fr
+lerch.ovh
+machen-wir.com
+mynes.com
+noreply.fr
+ozm.fr
+phmail.site
+porsilapongo.cl
+poubelle-du.net
+quillet.eu
+sehier.fr
+sind-hier.com
+sind-wir.com
+sindhier.com
+sindwir.com
+six25.biz
+smeux.com
+super.lgbt
+tartinemoi.com
+toolbox.ovh
+tshirtsavvy.com
+ves.ink
+vigilantkeep.net
+whatagarbage.com
+wir-sind.com
+yopmail.net
+ywzmb.top
+zx81.ovh
+
+# https://github.com/7c/fakefilter
+# BSD 3-Clause License
+#
+# Copyright (c) 2022, 7c
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# 3. Neither the name of the copyright holder nor the names of its
+#    contributors may be used to endorse or promote products derived from
+#    this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# https://github.com/disposable/disposable-email-domains
+# MIT License
+#
+# Copyright (c) 2017 Andrei Simionescu
+# Copyright (c) 2017 Stefan Meinecke, greenSec GmbH
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.

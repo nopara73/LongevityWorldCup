@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 
@@ -9,26 +10,11 @@ internal static class SubmissionEmail
     private static readonly IdnMapping Idn = new();
 
     // Match exact domains. Private relays, customer domains and random-looking local parts are legitimate.
-    private static readonly HashSet<string> BlockedInboxDomains = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "harakirimail.com", "inboxkitten.com", "mailcatch.com", "maildrop.cc",
-        "mailforspam.com", "mailinator.com", "mailnesia.com", "yopmail.com",
-        // Tempr.email offers both public and password-protected inboxes. Only public ones here.
-        "tempr.email", "trashmailr.com", "discard.email", "discardmail.com",
-        "spambog.com", "spambog.ru", "0815.ru", "freundin.ru",
-        // Public address selector at guerrillamail.com
-        "grr.la", "guerrillamail.biz", "guerrillamail.com", "guerrillamail.de",
-        "guerrillamail.info", "guerrillamail.net", "guerrillamail.org",
-        "guerrillamailblock.com", "pokemail.net", "sharklasers.com", "spam4.me",
-        // Expiring inboxes at fex.plus
-        "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua",
-        // Expiring inboxes at temp-mail.io
-        "bwmyga.com", "ooynib.com", "ripelane.com", "tanpony.com",
-        // Disposable inbox used for Challenge signups
-        "replyloop.com",
-        // Confirmed campaign submissions
-        "leop-probe.io"
-    };
+    private static readonly FrozenSet<string> BlockedInboxDomains =
+        File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Business", "DisposableEmailDomains.txt"))
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !line.StartsWith('#'))
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     internal static string? Normalize(string? input)
     {

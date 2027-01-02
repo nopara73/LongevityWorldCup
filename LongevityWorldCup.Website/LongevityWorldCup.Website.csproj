@@ -31,6 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Business/DisposableEmailDomains.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Scripts\custom_event.sh">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
