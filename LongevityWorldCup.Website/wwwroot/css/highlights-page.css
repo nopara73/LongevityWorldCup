@@ -1452,6 +1452,11 @@ main.event-board-page { position: relative; }
     scrollbar-color: var(--lwc-border-strong, #8a9a9f) transparent;
 }
 .event-pulse-year, .event-pulse-week { display: flex; flex: none; }
+/* Older years are laid out by their size alone until they come into view. */
+.event-pulse-year[data-far]:not([data-dated]) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto calc(var(--pulse-weeks) * var(--pulse-step)) auto calc(7 * var(--pulse-step) + var(--pulse-label-height));
+}
 .event-pulse-week { flex-direction: column; }
 .event-pulse .event-pulse-cell {
     appearance: none;
@@ -1488,19 +1493,38 @@ main.event-board-page { position: relative; }
     box-shadow: inset 0 0 0 1px var(--lwc-border);
 }
 .event-pulse-cell.is-outside::before { visibility: hidden; }
-/* The line steps between months, following the orientation of the weeks. */
+/* The line steps between months, following the orientation of the weeks.
+   New Year is the same line at full strength. */
 .event-pulse-cell.is-month-week::after {
+    --pulse-line: 1px;
     content: '';
     position: absolute;
     inset: 0;
     border: solid var(--event-pulse-month);
-    border-width: 0 0 0 1px;
+    border-width: 0 0 0 var(--pulse-line);
     pointer-events: none;
 }
-.event-pulse-cell.is-month-start:not(:first-child)::after { border-top-width: 1px; }
+.event-pulse-cell.is-year-week::after { --pulse-line: 2px; border-color: var(--lwc-border-strong); }
+.event-pulse-cell.is-month-start:not(:first-child)::after { border-top-width: var(--pulse-line); }
 .event-pulse-cell[aria-current]::before {
     outline: 2px solid var(--secondary-color);
     outline-offset: 1px;
+}
+/* Today, and the day being read, carry their date inside the square. */
+.event-pulse-year:not([data-dated]) .event-pulse-cell:is(.is-today, [aria-current])::before {
+    content: attr(data-date);
+    display: grid;
+    place-items: center;
+    color: var(--lwc-ink);
+    font-size: max(9px, calc(var(--pulse-mark) * .62));
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+}
+.event-pulse-year:not([data-dated]) .event-pulse-cell.is-deeper:is(.is-today, [aria-current])::before { color: var(--lwc-surface); }
+@media (prefers-color-scheme: dark) and (forced-colors: none) {
+    .event-pulse-year:not([data-dated]) .event-pulse-cell.is-deep:is(.is-today, [aria-current])::before { color: var(--lwc-surface); }
 }
 .event-pulse .event-pulse-cell:focus-visible {
     outline: 2px solid var(--lwc-ink);
@@ -1544,6 +1568,10 @@ main.event-board-page { position: relative; }
 @media (hover: hover) {
     .event-pulse .event-pulse-year-button:not([aria-pressed="true"]):hover { border-color: var(--secondary-color, #087685); }
 }
+/* A sixth year still fits the card's one row. */
+@media (max-width: 1279.98px) {
+    .event-pulse .event-pulse-years:has(> :nth-child(6)) .event-pulse-year-button { padding-inline: 7px; }
+}
 @media (max-width: 600px), (pointer: coarse) {
     .event-pulse, .event-pulse-slot[data-waiting]::before {
         --pulse-step: 24px;
@@ -1582,26 +1610,36 @@ main.event-board-page { position: relative; }
     }
     .event-pulse-rail[data-waiting]::before { height: var(--calendar-height); padding: 6px; }
     .event-pulse-grid {
+        flex-direction: column;
         width: 100%;
         min-height: calc(var(--pulse-step) + 4px);
         margin: 0;
         padding: 2px 0;
-        align-items: flex-start;
-        justify-content: center;
+        align-items: center;
         overflow: hidden auto;
         overscroll-behavior: auto;
     }
-    .event-pulse-year { flex-direction: column-reverse; }
+    .event-pulse-year { flex-direction: column-reverse; order: var(--pulse-order); }
+    .event-pulse-year[data-far]:not([data-dated]) {
+        contain-intrinsic-size: auto calc(7 * var(--pulse-step))
+            auto calc(var(--pulse-weeks) * var(--pulse-step) + var(--pulse-labels) * (var(--lwc-type-xs, .75rem) * 1.2 + 10px));
+    }
     .event-pulse-week { flex-direction: row; }
-    .event-pulse-cell.is-month-week::after { border-width: 0 0 1px; }
-    .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
+    .event-pulse-cell.is-month-week::after { border-width: 0 0 var(--pulse-line); }
+    .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 var(--pulse-line) var(--pulse-line); }
+    /* One even group of years: rows as full as each other, the last one centred. */
     .event-pulse-years {
         justify-content: center;
         margin: 3px 3px 0;
         padding-bottom: 3px;
         border-bottom: 1px solid var(--lwc-border);
     }
-    .event-pulse .event-pulse-year-button { padding-inline: 5px; }
+    .event-pulse .event-pulse-year-button {
+        flex: 0 0 calc((100% - (var(--years-per-row, 4) - 1) * 4px) / var(--years-per-row, 4));
+        min-width: 0;
+        max-width: 3.5rem;
+        padding-inline: 0;
+    }
 }
 
 /* Give the day grid a month scale without moving the days themselves. */
@@ -1630,8 +1668,8 @@ main.event-board-page { position: relative; }
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .event-pulse-week[data-month]:last-child::before { inset-inline: auto 2px; }
-    .event-pulse-week[data-month]:nth-last-child(2)::before { inset-inline: auto calc(2px - var(--pulse-step)); }
+    .event-pulse-week[data-month][data-edge="end"]::before { inset-inline: auto 2px; }
+    .event-pulse-week[data-month][data-edge="near"]::before { inset-inline: auto calc(2px - var(--pulse-step)); }
 }
 @media (min-width: 601px) and (max-width: 1279.98px) and (pointer: fine) {
     .event-pulse-year:not([data-dated]) .event-pulse-week[data-compact]::before { content: attr(data-compact); }
@@ -1700,8 +1738,8 @@ main.event-board-page { position: relative; }
         flex-basis: auto;
         padding-block: calc(var(--pulse-label-height) / 2);
     }
-    .event-pulse-week:only-child .event-pulse-cell.is-outside { display: none; }
-    .event-pulse-week:only-child .event-pulse-cell {
+    .event-pulse-year[data-dated] .event-pulse-week:only-child .event-pulse-cell.is-outside { display: none; }
+    .event-pulse-year[data-dated] .event-pulse-week:only-child .event-pulse-cell {
         flex: 1 0 auto;
         max-height: 44px;
         justify-content: start;

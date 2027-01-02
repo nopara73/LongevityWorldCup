@@ -239,33 +239,49 @@ public sealed partial class HighlightsTimelineBrowserTests
         }));
         await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = "[]" }));
         var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
         await page.GotoAsync("/events");
         var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
         await Assertions.Expect(calendar.Locator(".event-pulse-grid button")).ToHaveCountAsync(dates.Count);
 
-        // The current year opens first and ends today; every year with Highlights has its button.
-        var now = DateTime.UtcNow;
-        var years = dates.Select(date => int.Parse(date[..4])).Append(now.Year).Distinct().Order().Select(year => year.ToString()).ToArray();
-        Assert.Equal(years, await calendar.Locator(".event-pulse-year-button").AllInnerTextsAsync());
-        await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = now.Year.ToString(), Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
-        var shape = await calendar.EvaluateAsync<int[]>(
+        // One strip runs from the first Highlight to today. Years without
+        // Highlights are left out; every year on the strip has its button.
+        Assert.Equal(["1990", "2026", "2027"], await calendar.Locator(".event-pulse-year-button").AllInnerTextsAsync());
+        var current = calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true });
+        await Assertions.Expect(current).ToHaveAttributeAsync("aria-pressed", "true");
+        var shape = await calendar.EvaluateAsync<JsonElement>(
             """
             nav => {
-                const year = nav.querySelector('.event-pulse-year:not([hidden])');
-                const days = year.querySelectorAll('.event-pulse-cell:not(.is-outside)').length;
-                const last = [...year.lastElementChild.children].findLastIndex(cell => !cell.classList.contains('is-outside'));
                 const grid = nav.querySelector('.event-pulse-grid');
+                const week = grid.querySelector('.event-pulse-year[data-year="2027"]').lastElementChild;
                 const end = innerWidth >= 1280 ? grid.scrollTop : grid.scrollLeft + grid.clientWidth - grid.scrollWidth;
-                return [days, last, Math.round(end), year.children.length];
+                const today = week.querySelector('.is-today');
+                return {
+                    days: grid.querySelectorAll('.event-pulse-cell:not(.is-outside)').length,
+                    week: [...week.children].map(cell => cell.classList.contains('is-outside') ? 'outside'
+                        : cell.classList.contains('is-today') ? 'today' : cell.classList.contains('is-year-week') ? 'new year' : 'day'),
+                    label: innerWidth >= 1280 ? week.dataset.latest : week.dataset.month,
+                    date: getComputedStyle(today, '::before').content,
+                    end: Math.round(end)
+                };
             }
             """);
-        var dayOfYear = now.DayOfYear;
-        Assert.Equal(dayOfYear, shape[0]);
-        Assert.Equal(((int)now.DayOfWeek + 6) % 7, shape[1]);
-        Assert.InRange(shape[2], -1, 1);
-        Assert.Equal((dayOfYear + ((int)new DateTime(now.Year, 1, 1).DayOfWeek + 6) % 7 + 6) / 7, shape[3]);
+        // 1990 from its first Highlight, all of 2026, and 2027 so far.
+        Assert.Equal(363 + 365 + 2, shape.GetProperty("days").GetInt32());
+        // The last week of December and the first of January share one column, ending today.
+        Assert.Equal(["day", "day", "day", "day", "new year", "today", "outside"],
+            shape.GetProperty("week").EnumerateArray().Select(cell => cell.GetString()));
+        Assert.Equal(width >= 1280 ? "January 2027" : "2027", shape.GetProperty("label").GetString());
+        Assert.Equal("\"2\"", shape.GetProperty("date").GetString());
+        Assert.InRange(shape.GetProperty("end").GetInt32(), -1, 1);
+        await Assertions.Expect(calendar.Locator(".is-today")).ToBeInViewportAsync(new() { Ratio = 1 });
 
+        // An older year opens where it meets the year being read: 2026 at its December.
+        var top = await current.EvaluateAsync<double>("b => b.getBoundingClientRect().top");
         await calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
+        await Assertions.Expect(calendar.Locator("[data-day='2026-11-19']")).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(calendar.Locator(".is-today")).ToBeInViewportAsync();
+        Assert.InRange(Math.Abs(await current.EvaluateAsync<double>("b => b.getBoundingClientRect().top") - top), 0, 1);
         var september = calendar.Locator("[data-day='2026-9-7']");
         await september.FocusAsync();
         await september.EvaluateAsync("b => window.retainedArchiveDay = b");
@@ -292,9 +308,9 @@ public sealed partial class HighlightsTimelineBrowserTests
     }
 
     [Theory]
-    [InlineData(1440, "ArrowRight", "ArrowDown")]
-    [InlineData(390, "ArrowDown", "ArrowLeft")]
-    public async Task KeyboardCanCrossYearsThatShareOneWeek(int width, string nextDay, string previousWeek)
+    [InlineData(1440, "ArrowRight", "ArrowLeft", "ArrowDown")]
+    [InlineData(390, "ArrowDown", "ArrowUp", "ArrowLeft")]
+    public async Task KeyboardCanCrossYearsThatShareOneWeek(int width, string nextDay, string previousDay, string previousWeek)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -316,33 +332,37 @@ public sealed partial class HighlightsTimelineBrowserTests
         var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
         // Switching from one week to a full year keeps the year controls
         // in place and exposes the first day with Highlights.
+        // New Year's Eve and Day share one column. Pressing the older year keeps
+        // the year controls in place and lands on its last day with Highlights.
         var previous = calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true });
         var top = await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top");
+        var friday = calendar.Locator("[data-day='2027-1-1']");
+        var thursday = calendar.Locator("[data-day='2026-12-31']");
+        Assert.True(await friday.EvaluateAsync<bool>("(day, eve) => day.parentElement === eve.parentElement", await thursday.ElementHandleAsync()));
         await previous.ClickAsync();
-        var first = calendar.Locator("[data-day='2026-1-1']");
-        await Assertions.Expect(first).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(thursday).ToBeInViewportAsync(new() { Ratio = 1 });
         Assert.InRange(Math.Abs(await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top") - top), 0, 1);
 
         // The rail puts both years before the grid. The compact card puts them after it.
         if (width >= 1280) await page.Keyboard.PressAsync("Tab");
         await page.Keyboard.PressAsync(width >= 1280 ? "Tab" : "Shift+Tab");
-        await Assertions.Expect(first).ToBeFocusedAsync();
+        await Assertions.Expect(thursday).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(calendar.Locator("[data-day='2026-1-1']")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("End");
-        var thursday = calendar.Locator("[data-day='2026-12-31']");
         await Assertions.Expect(thursday).ToBeFocusedAsync();
         await page.Keyboard.PressAsync(nextDay);
-        var friday = calendar.Locator("[data-day='2027-1-1']");
         await Assertions.Expect(friday).ToBeFocusedAsync();
-        var label = await friday.EvaluateAsync<string>("""
-            day => innerWidth >= 1280
-                ? getComputedStyle(day.parentElement, '::before').content
-                : getComputedStyle(day, '::after').content
-            """);
-        Assert.Contains(width >= 1280 ? "January" : "Fri, Jan 1", label);
+        // The month line names the new year where January starts.
+        var label = await friday.EvaluateAsync<string>("day => getComputedStyle(day.parentElement, '::before').content");
+        Assert.Equal(width >= 1280 ? "\"January 2027\"" : "\"2027\"", label);
         await Assertions.Expect(friday).ToHaveAccessibleNameAsync("Friday, January 1, 2027 · 1 highlight");
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
-        await friday.PressAsync(previousWeek);
+        await friday.PressAsync(previousDay);
         await Assertions.Expect(thursday).ToBeFocusedAsync();
+        await Assertions.Expect(previous).ToHaveAttributeAsync("aria-pressed", "true");
+        await thursday.PressAsync(previousWeek);
+        await Assertions.Expect(calendar.Locator("[data-day='2026-1-1']")).ToBeFocusedAsync();
     }
 
     [Theory]

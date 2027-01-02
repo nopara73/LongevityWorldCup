@@ -77,14 +77,14 @@ public sealed class HighlightsFeedWidthBrowserTests(
         }
         else
         {
+            // Every year is on one strip, so the card scrolls along the weeks only.
             Assert.InRange(fit[1], 0, 1);
             Assert.True(fit[4] >= 0);
-            if (width >= 1024) Assert.InRange(fit[0], 0, 1);
-            else Assert.True(fit[0] > 0);
+            Assert.True(fit[0] > 0);
             if (width == 390)
             {
                 await page.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
-                var day = page.Locator(".event-pulse-year:not([hidden]) button[tabindex='0']");
+                var day = page.Locator(".event-pulse-grid button[tabindex='0']");
                 await day.FocusAsync();
                 await page.SetViewportSizeAsync(320, 760);
                 await page.WaitForFunctionAsync("""
