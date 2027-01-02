@@ -226,7 +226,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
             await page.Keyboard.PressAsync("Enter");
         }
         await Assertions.Expect(chips).ToHaveCountAsync(0);
-        var target = page.Locator(clearAll ? "#athleteSearch" : ".sidebar-toggle");
+        var target = page.Locator(clearAll ? "#restoreLeaderboardSelection" : ".sidebar-toggle");
         await Assertions.Expect(target).ToBeFocusedAsync();
         await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 1 });
         Assert.True(await target.EvaluateAsync<bool>("""

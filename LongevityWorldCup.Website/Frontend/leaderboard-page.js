@@ -3915,6 +3915,222 @@ function selectionGhost(chip, rect, flight) {
     return ghost;
 }
 
+// After a clear, one press brings the selection back as it was: the checked
+// filters, the aging clock, By Flag and the search. One chip waits where Clear
+// all was and names what comes back. The offer ends with the next change of
+// selection.
+const selectionFilterInputs = ['division', 'flag', 'generation', 'exclusiveLeague', 'leagueTrack']
+    .map(name => `input[name="${name}"]`).join(', ');
+let selectionReturn = null;
+let returningSelection = false;
+// A selection that showed nobody is not worth a way back.
+let selectionBoardEmpty = false;
+// Where the chip stood when it was pressed, and the order the chips it gives
+// back stood in before the clear.
+let selectionReturnFrom = null;
+let selectionReturnOrder = null;
+// The clear and its way back trade places under the pointer, so one gesture
+// must do one thing: the rest of a double click, or a second tap before the
+// first one's result has been seen, belongs to the press before.
+let selectionPressAt = -Infinity;
+function selectionPressRepeats(event) {
+    return !!event?.isTrusted && event.detail > 0 && (event.detail > 1 || event.timeStamp < selectionPressAt + 250);
+}
+function markSelectionPress(event) {
+    if (!event?.isTrusted) return;
+    if (event.detail === 0) {
+        // A key press is a gesture of its own.
+        selectionPressAt = -Infinity;
+        return;
+    }
+    const mark = () => { selectionPressAt = performance.now(); };
+    mark();
+    requestAnimationFrame(() => setTimeout(mark));
+}
+// Rows can arrive under the finger that pressed Clear all. A second press on
+// the same spot before the cleared board has been seen for a moment belongs
+// to the clear, not to an athlete or a column's order.
+let selectionClearedAt = null;
+function markSelectionCleared(event) {
+    if (!event.isTrusted || event.detail === 0) {
+        selectionClearedAt = null;
+        return;
+    }
+    const at = selectionClearedAt = { x: event.clientX, y: event.clientY, until: performance.now() + 400 };
+    requestAnimationFrame(() => setTimeout(() => { at.until = Math.max(at.until, performance.now() + 400); }));
+}
+document.addEventListener('click', event => {
+    const at = selectionClearedAt;
+    if (!at || !event.isTrusted || event.detail === 0 || event.timeStamp > at.until
+        || Math.hypot(event.clientX - at.x, event.clientY - at.y) > 24
+        || event.target.closest?.('#restoreLeaderboardSelection, #clearLeaderboardSelection')) return;
+    event.preventDefault();
+    event.stopPropagation();
+}, true);
+
+function leaderboardSelectionKey(choices) {
+    const search = getRuntimeElementById('athleteSearch')?.value.trim() ?? '';
+    return choices.map(choice => choice.key === 'search' ? `search:${search}` : choice.key).join('|');
+}
+
+// Read the selection a clear is about to drop, and, for Clear all itself,
+// where it was pressed.
+function keepLeaderboardSelection(pressed) {
+    if (!renderedLeaderboardSelection || !currentSelectionChoices.length || selectionBoardEmpty) return null;
+    const clear = getRuntimeElementById('clearLeaderboardSelection');
+    const at = pressed && !clear.hidden ? clear.getBoundingClientRect() : null;
+    const labels = new Map(currentSelectionChoices.map(choice => [choice.key, choice.label]));
+    return {
+        checked: Array.from(runtimeRoot.querySelectorAll(selectionFilterInputs)).filter(input => input.checked).map(input => [input.name, input.value]),
+        view: runtimeRoot.querySelector('input[name="leaderboardView"]:checked')?.value ?? 'ultimate',
+        byFlag: !!getRuntimeElementById('group-flags')?.checked,
+        search: getRuntimeElementById('athleteSearch')?.value ?? '',
+        address: location.pathname + location.search,
+        ordering: JSON.stringify(window.LwcLeaderboardOrder.getState()),
+        // In the order the visitor saw them.
+        chips: Array.from(getRuntimeElementById('leaderboardSelectionChips').children, chip => [chip.dataset.chipKey, labels.get(chip.dataset.chipKey)]).filter(([, label]) => label),
+        labels: [],
+        y: at?.height ? (at.top + at.bottom) / 2 : null,
+        key: null
+    };
+}
+
+// As many of the cleared chips' names as fit, then the rest in the board's
+// own "+2" form. The accessible name and the tip always carry all of them.
+function fitSelectionReturn() {
+    const chip = getRuntimeElementById('restoreLeaderboardSelection');
+    const labels = selectionReturn?.labels;
+    if (!chip || chip.hidden || !labels?.length) return;
+    const names = chip.querySelector('.leaderboard-selection-return-names');
+    const more = chip.querySelector('.leaderboard-selection-return-more');
+    for (let shown = labels.length; shown >= 1; shown--) {
+        updateLeaderboardText(names, labels.slice(0, shown).join(' · '));
+        more.hidden = shown === labels.length;
+        updateLeaderboardText(more, `+${labels.length - shown}`);
+        if (shown === 1 || names.scrollWidth <= names.clientWidth + 0.5) break;
+    }
+}
+let selectionReturnFitFrame = 0;
+window.addEventListener('resize', () => {
+    if (!selectionReturn || selectionReturnFitFrame) return;
+    selectionReturnFitFrame = requestAnimationFrame(() => {
+        selectionReturnFitFrame = 0;
+        fitSelectionReturn();
+    });
+});
+
+// Show the way back with the cleared board, and end it once the selection
+// is anything else: a new filter, search, aging clock or By Flag.
+function syncSelectionReturn(choices) {
+    const chip = getRuntimeElementById('restoreLeaderboardSelection');
+    const kept = selectionReturn;
+    if (!chip || !kept) return false;
+    const key = leaderboardSelectionKey(choices);
+    if (kept.key === null) {
+        // Name only what the clear took away: Clear filters leaves the search.
+        const staying = new Set(choices.map(choice => choice.key));
+        kept.labels = kept.chips.filter(([chipKey]) => !staying.has(chipKey)).map(([, label]) => label);
+        kept.key = key;
+    }
+    if (!kept.labels.length) {
+        endSelectionReturn();
+        return false;
+    }
+    if (kept.key !== key) {
+        endSelectionReturn();
+        return false;
+    }
+    if (!chip.hidden) return false;
+    const name = `Bring back ${kept.labels.join(', ')}`;
+    const tip = kept.labels.join(' · ');
+    for (const button of [chip, getRuntimeElementById('restoreSidebarSelection')]) {
+        if (!button) continue;
+        button.setAttribute('aria-label', name);
+        button.title = tip;
+        button.hidden = false;
+    }
+    const summary = chip.closest('.leaderboard-selection-summary');
+    summary?.classList.add('is-returning');
+    fitSelectionReturn();
+    return true;
+}
+
+// Rows below settle their size in the next frame. Scroll anchoring would
+// follow one of them and carry the controls away, so hold the control
+// itself in place until they have. The control and the board glide to their
+// places, so measure where they come to rest, not where they are drawn.
+function keepLeaderboardControlAt(element, y) {
+    const root = document.documentElement;
+    const keep = () => {
+        let middle = element?.offsetHeight / 2 - window.scrollY;
+        for (let node = element; node; node = node.offsetParent) middle += node.offsetTop + (node === element ? 0 : node.clientTop);
+        const shift = element?.offsetHeight ? middle - y : 0;
+        if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
+    };
+    root.style.overflowAnchor = 'none';
+    keep();
+    requestAnimationFrame(() => {
+        keep();
+        root.style.removeProperty('overflow-anchor');
+    });
+}
+
+function endSelectionReturn() {
+    selectionReturn = null;
+    const chip = getRuntimeElementById('restoreLeaderboardSelection');
+    if (!chip || chip.hidden) return;
+    chip.hidden = true;
+    chip.closest('.leaderboard-selection-summary')?.classList.remove('is-returning');
+    const panel = getRuntimeElementById('restoreSidebarSelection');
+    if (panel) panel.hidden = true;
+}
+
+function restoreLeaderboardSelection(event) {
+    const kept = selectionReturn;
+    if (!kept) return;
+    const panel = getRuntimeElementById('restoreSidebarSelection');
+    const fromPanel = document.activeElement === panel || event?.currentTarget === panel;
+    const chip = getRuntimeElementById('restoreLeaderboardSelection');
+    const fromChip = fromPanel || document.activeElement === chip || event?.currentTarget === chip;
+    // Only a press on the chip itself has a finger or pointer to stay under.
+    const place = !fromPanel && fromChip && chip?.getBoundingClientRect();
+    const stayed = Math.abs(scrollY - (kept.scrolled ?? scrollY)) < 1;
+    selectionReturnFrom = place?.width ? place : null;
+    selectionReturnOrder = kept.chips.map(([key]) => key);
+    endSelectionReturn();
+    const wanted = new Set(kept.checked.map(([name, value]) => `${name}\n${value}`));
+    for (const input of runtimeRoot.querySelectorAll(selectionFilterInputs)) input.checked = wanted.has(`${input.name}\n${input.value}`);
+    getRuntimeElementById('group-flags').checked = kept.byFlag;
+    const view = getRuntimeElementById(`view-${kept.view}`);
+    if (view) view.checked = true;
+    const search = getRuntimeElementById('athleteSearch');
+    search.value = kept.search;
+    runtimeRoot.querySelector('.clear-icon')?.classList.toggle('visible', !!kept.search.trim());
+    returningSelection = true;
+    try {
+        performFilter({ animateLeague: true });
+    } finally {
+        returningSelection = false;
+        selectionReturnFrom = null;
+        selectionReturnOrder = null;
+    }
+    // The board writes its own form of the address. Land on the one the
+    // clear left, unless the visitor has ordered the board differently since.
+    if (JSON.stringify(window.LwcLeaderboardOrder.getState()) === kept.ordering && location.pathname + location.search !== kept.address) {
+        history.replaceState(history.state || {}, '', kept.address + location.hash);
+        updateFullLeaderboardLink();
+    }
+    // Played backwards, the page returns to where the clear found it. After
+    // the visitor has scrolled, Clear all comes back where the chip was.
+    const y = stayed && kept.y !== null ? kept.y : place?.height ? (place.top + place.bottom) / 2 : null;
+    if (y !== null) keepLeaderboardControlAt(getRuntimeElementById('clearLeaderboardSelection'), y);
+    // Focus stays in the same place: the clear is back where the chip was.
+    if (!fromChip) return;
+    const focusVisible = !event || event.detail === 0;
+    if (fromPanel) focusSidebarControl(getRuntimeElementById('clearSidebarFiltersBtn'), focusVisible);
+    else getRuntimeElementById('clearLeaderboardSelection')?.focus({ preventScroll: true, focusVisible });
+}
+
 function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGliding, archiveCount, waitingOnly) {
     const summary = getRuntimeElementById('leaderboardSelectionSummary');
     if (!summary || !Number.isFinite(count)) return;
@@ -3925,6 +4141,7 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     const resultCount = getRuntimeElementById('leaderboardResultCount');
     const showResults = getRuntimeElementById('showLeaderboardResults');
     const chips = getRuntimeElementById('leaderboardSelectionChips');
+    selectionBoardEmpty = !waitingOnly && !count && !archiveCount;
     const choices = [];
     const viewLabels = { bortz: 'Bortz age', pheno: 'Pheno age', improvement: 'Pheno improvement', 'bortz-improvement': 'Bortz improvement', crowd: 'Crowd age' };
     if (state.byFlag) choices.push({ key: 'by-flag', source: runtimeRoot.querySelector('label[for="group-flags"]'), label: 'By Flag', remove: () => { getRuntimeElementById('group-flags').checked = false; } });
@@ -4009,9 +4226,32 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         if (!button.parentNode) chips.insertBefore(button, chips.children[index] ?? null);
         choice.button = button;
     }
+    // The chips come back in the order they stood in before the clear.
+    if (returningSelection && selectionReturnOrder) {
+        const buttons = new Map(choices.map(choice => [choice.key, choice.button]));
+        for (const key of selectionReturnOrder) {
+            const button = buttons.get(key);
+            if (button && !previous.has(key)) chips.append(button);
+        }
+    }
     const clear = getRuntimeElementById('clearLeaderboardSelection');
     if (clear.disabled) clear.disabled = false;
     if (clear.hidden !== !choices.length) clear.hidden = !choices.length;
+    const offered = syncSelectionReturn(choices);
+    if (returningSelection && motion && !sheetOpen && choices.length) {
+        // The chips come back out of the chip that held them, Clear all last.
+        const from = selectionReturnFrom;
+        const arriving = [...choices.map(choice => choice.button).filter(chip => !previous.has(chip.dataset.chipKey)), clear];
+        const rects = arriving.map(element => element.getBoundingClientRect());
+        arriving.forEach((element, index) => {
+            const rect = rects[index];
+            const start = from && rect.width
+                ? `translate(${from.left + from.width / 2 - rect.left - rect.width / 2}px, ${from.top + from.height / 2 - rect.top - rect.height / 2}px) scale(.85)`
+                : 'translateY(-6px) scale(.85)';
+            animateSelection(element, [{ opacity: 0, transform: start }, { opacity: 1, transform: 'none' }],
+                { duration: 220, delay: Math.min(index, 5) * 25, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' });
+        });
+    }
 
     if (motion && sheetOpen && showResults && choices.some(choice => !previous.has(choice.key))) {
         animateSelection(showResults, [{ transform: 'scale(1)' }, { transform: 'scale(1.035)', boxShadow: '0 0 0 3px var(--lwc-accent-soft)' }, { transform: 'scale(1)' }], { duration: 320 });
@@ -4034,7 +4274,7 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
             const dx = old.left - rect.left, dy = old.top - rect.top;
             if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)
                 animateSelection(chip, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: 'ease-out' });
-        } else if (visible(source)) {
+        } else if (!returningSelection && visible(source)) {
             const dx = source.left + source.width / 2 - rect.left - rect.width / 2;
             const dy = source.top + source.height / 2 - rect.top - rect.height / 2;
             const ghost = selectionGhost(chip, rect, true);
@@ -4044,12 +4284,20 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         }
     }
     let leaving = 0;
+    const gather = offered ? getRuntimeElementById('restoreLeaderboardSelection').getBoundingClientRect() : null;
     for (const chip of missing) {
         const rect = before.get(chip);
         if (!visible(rect)) continue;
         const ghost = selectionGhost(chip, rect, false);
-        animateSelection(ghost, [{ opacity: 1 }, { transform: 'translateY(-6px) scale(.7)', opacity: 0 }],
+        const end = gather?.width
+            ? `translate(${gather.left + gather.width / 2 - rect.left - rect.width / 2}px, ${gather.top + gather.height / 2 - rect.top - rect.height / 2}px) scale(.6)`
+            : 'translateY(-6px) scale(.7)';
+        animateSelection(ghost, [{ opacity: 1 }, { transform: end, opacity: 0 }],
             { duration: 200, delay: Math.min(leaving++, 4) * 30, easing: 'ease-in', fill: 'forwards' }, () => ghost.remove());
+    }
+    if (gather?.width) {
+        animateSelection(getRuntimeElementById('restoreLeaderboardSelection'), [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }],
+            { duration: 180, delay: 120, easing: 'ease-out', fill: 'backwards' });
     }
 }
 
@@ -4147,7 +4395,9 @@ filterSearch?.addEventListener('keydown', event => {
     }
 });
 
-function clearSidebarFilters() {
+function clearSidebarFilters(kept = keepLeaderboardSelection(false)) {
+    endSelectionReturn();
+    selectionReturn = kept;
     resetFilterSearch();
     runtimeRoot.querySelectorAll('input[name="division"], input[name="flag"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"]').forEach(input => {
         input.checked = false;
@@ -4160,9 +4410,11 @@ function clearSidebarFilters() {
     }
 
     performFilter({ clearFilters: true });
+    if (kept) kept.scrolled = scrollY;
 }
 
-function showAllAthletes() {
+function showAllAthletes(pressed = false) {
+    const kept = keepLeaderboardSelection(pressed);
     const searchInput = getRuntimeElementById('athleteSearch');
     if (searchInput) {
         searchInput.value = '';
@@ -4170,7 +4422,15 @@ function showAllAthletes() {
 
     runtimeRoot.querySelector('.clear-icon')?.classList.remove('visible');
     window.removeAllHighlights(runtimeRoot);
-    clearSidebarFilters();
+    clearSidebarFilters(kept);
+    // The heading above changes with the league. Where the page can scroll,
+    // keep the chip under the finger that pressed Clear all. At the top of the
+    // homepage the podium comes back above the board: stay there and show it.
+    const chip = getRuntimeElementById('restoreLeaderboardSelection');
+    if (kept?.y != null && selectionReturn === kept && !chip.hidden && (scrollY > 0 || !window.setHomepagePodiumVisible)) {
+        keepLeaderboardControlAt(chip, kept.y);
+        requestAnimationFrame(() => { kept.scrolled = scrollY; });
+    }
 }
 
 function getSelectedLeaderboardState() {
@@ -6093,17 +6353,62 @@ getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', ev
     (neighbor?.isConnected ? neighbor : fallback)?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
-    showAllAthletes();
-    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
+    if (selectionPressRepeats(event)) return;
+    showAllAthletes(true);
+    markSelectionPress(event);
+    markSelectionCleared(event);
+    const back = getRuntimeElementById('restoreLeaderboardSelection');
+    if (selectionReturn && back && !back.hidden) back.focus({ preventScroll: true, focusVisible: event.detail === 0 });
+    else getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
+});
+getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('click', event => {
+    if (selectionPressRepeats(event)) return;
+    restoreLeaderboardSelection(event);
+    markSelectionPress(event);
+});
+// A held key repeats on whichever of the pair has focus by then.
+for (const id of ['clearLeaderboardSelection', 'restoreLeaderboardSelection', 'clearSidebarFiltersBtn', 'restoreSidebarSelection']) {
+    getRuntimeElementById(id)?.addEventListener('keydown', event => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    });
+}
+// Typing on the chip starts a new search, as it did in the field before.
+getRuntimeElementById('restoreLeaderboardSelection')?.addEventListener('keydown', event => {
+    if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: true });
+});
+getRuntimeElementById('restoreSidebarSelection')?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (selectionPressRepeats(event)) return;
+    restoreLeaderboardSelection(event);
+    markSelectionPress(event);
+});
+window.addEventListener('pagehide', endSelectionReturn);
+// Ctrl+Z or Cmd+Z brings the selection back too, except where a text field
+// has its own undo, or over an athlete's profile.
+document.addEventListener('keydown', event => {
+    if (!selectionReturn || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
+        || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || modal.style.display === 'block') return;
+    const target = event.target;
+    if (target.isContentEditable || target.matches?.('textarea, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="number"], [type="password"])')) return;
+    event.preventDefault();
+    restoreLeaderboardSelection(null);
 });
 const sidebarResults = getRuntimeElementById('showLeaderboardResults');
 sidebarResults?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
 clearSidebarFiltersButton?.addEventListener('click', function (event) {
     event.preventDefault();
     event.stopPropagation();
+    if (selectionPressRepeats(event)) return;
     clearSidebarFilters();
+    markSelectionPress(event);
+    const back = getRuntimeElementById('restoreSidebarSelection');
     if (!isMobileDrawerViewport()) {
         closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 });
+    } else if (selectionReturn && back && !back.hidden) {
+        // The way back takes the place of Clear filters in the sheet.
+        focusSidebarControl(back, event.detail === 0);
     } else {
         focusAfterClearingSidebarFilters(event.detail === 0);
     }
