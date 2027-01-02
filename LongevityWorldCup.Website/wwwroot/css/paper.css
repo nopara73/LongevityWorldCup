@@ -796,6 +796,7 @@
         #leaderboardSelectionChips [aria-hidden="true"],
         .leaderboard-selection-chip--ghost,
         #clearLeaderboardSelection,
+        #restoreLeaderboardSelection,
         #leaderboardSearchReason,
         .search-reason,
         .show-all-athletes-btn,

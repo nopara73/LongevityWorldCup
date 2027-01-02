@@ -96,7 +96,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await page.Keyboard.PressAsync("Enter");
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
         await page.Locator("#clearSidebarFiltersBtn").ClickAsync();
-        var afterClear = page.Locator(width > 768 ? ".sidebar-toggle" : ".sidebar-close");
+        var afterClear = page.Locator(width > 768 ? ".sidebar-toggle" : "#restoreSidebarSelection");
         await Assertions.Expect(afterClear).ToBeFocusedAsync();
         Assert.False(await afterClear.EvaluateAsync<bool>("e => e.matches(':focus-visible') || e.classList.contains('is-keyboard-focus')"));
     }

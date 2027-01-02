@@ -3316,10 +3316,58 @@
  .leaderboard-selection-chip:focus-visible,
  .leaderboard-clear-all:focus-visible,
  .sidebar-show-results:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
+ /* After a clear, one chip brings the selection back from where Clear all was.
+    The arrow leads and the cleared chips' own names follow, in Clear all's
+    colour on the chips' own shape, so it reads as a way back, not a filter. */
+ .leaderboard-selection-return {
+     display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--lwc-space-2);
+     min-width: 0; max-width: min(100%, 26rem); min-height: 44px; margin-inline-start: auto; box-sizing: border-box;
+     padding: var(--lwc-space-2) var(--lwc-space-3); border: 1px solid transparent; border-radius: var(--lwc-radius-md);
+     background: var(--lwc-accent-soft); color: var(--lwc-accent);
+     font: inherit; font-size: var(--lwc-type-sm); font-weight: 700; cursor: pointer; box-shadow: none;
+ }
+ .leaderboard-selection-return[hidden] { display: none; }
+ .leaderboard-selection-return > i { flex: none; }
+ .leaderboard-selection-return-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ /* The rest, in the rows' own overflow tile. */
+ .leaderboard-selection-return-more {
+     flex: none; padding: 1px 5px; border: 1px solid var(--lwc-border-strong); border-radius: 9px;
+     background: var(--lwc-surface-muted); color: var(--lwc-muted);
+     font-size: .78rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .01em; line-height: 1.25;
+ }
+ .leaderboard-selection-return-more[hidden] { display: none; }
+ .leaderboard-selection-return:hover { background: var(--lwc-surface-accent); }
+ .leaderboard-selection-return:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
+ /* Where the count had a line of its own above the chips, it keeps it, and
+    the chip takes the chips' line, so the rows below do not jump. */
+ .leaderboard-selection-summary.is-returning-below > #leaderboardResultCount { flex-basis: 100%; margin-inline-end: 0; }
+ /* Clear filters leaves a lone search. The way back takes a column of its own
+    beside it, or on a phone a line of its own, ending where the search chip ends. */
+ .leaderboard-controls .leaderboard-selection-summary.is-returning:has([data-chip-key="search"]:only-child) {
+     grid-template-columns: fit-content(50%) minmax(0, max-content) minmax(0, max-content);
+ }
+ @media (max-width: 768px) {
+     .leaderboard-controls .leaderboard-selection-summary.is-returning:has([data-chip-key="search"]:only-child) {
+         grid-template-columns: fit-content(62%) minmax(0, max-content);
+     }
+     .leaderboard-selection-summary > .leaderboard-selection-return { grid-column: 1 / -1; justify-self: end; }
+ }
+ /* In the filter panel the way back takes the place of Clear filters, in its look. */
+ .sidebar-selection-return {
+     display: none; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0;
+     box-sizing: border-box; border: 1px solid var(--lwc-border); border-radius: var(--radius-md, 8px);
+     background: var(--lwc-accent-soft); color: var(--secondary-color); box-shadow: none; cursor: pointer; font: inherit; appearance: none;
+     transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+ }
+ .sidebar:hover:not(.button-collapsed):not([aria-hidden="true"]) .sidebar-selection-return:not([hidden]),
+ .sidebar.expanded .sidebar-selection-return:not([hidden]) { display: inline-flex; }
+ .sidebar-selection-return:hover { color: var(--primary-color); border-color: rgba(0, 188, 212, .24); }
+ .sidebar-selection-return:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
  @media (max-width: 768px) {
      /* A query beside a selected league can take two lines. Reserve them
         from the first letter so the results stay still while typing. */
-     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-controls-status:has(.leaderboard-selection-chip:not([data-chip-key="search"])) { padding-inline: 8px; }
+     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-controls-status:is(:has(.leaderboard-selection-chip:not([data-chip-key="search"])), :has(> .is-returning)) { padding-inline: 8px; }
+     .leaderboard-selection-return { padding-inline: 8px; }
      .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount { margin-inline-end: 0; }
      .leaderboard-selection-chip { padding-inline: 8px; }
      .leaderboard-clear-all { padding-inline: min(6px, var(--lwc-space-2)); }
