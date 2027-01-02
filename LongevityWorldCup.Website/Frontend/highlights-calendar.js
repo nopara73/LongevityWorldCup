@@ -12,12 +12,25 @@
     const dayNumberLabel = new Intl.NumberFormat();
     const monthLabel = dateFormat({ month: 'short' });
     const railLabel = dateFormat({ month: 'long' });
+    const railYearLabel = dateFormat({ month: 'long', year: 'numeric' });
+    const yearNumber = new Intl.NumberFormat(undefined, { useGrouping: false });
     const years = document.createElement('div');
     years.className = 'event-pulse-years';
     calendar.appendChild(years);
 
     let entries = new Map();
     const blocks = new Map();
+    // One strip of weeks runs through every year with Highlights, as the feed does.
+    const weekAt = new Map();
+    let order = [];
+    let stripFirst = null;
+    let stripLast = null;
+    let stripYears = '';
+    let todayCell = null;
+    let litFrame = 0;
+    // A strip left at its newest end, today, stays there as it resizes.
+    let atNewest = true;
+    // The lit year: the one the strip is showing.
     let shown = null;
     let currentCell = null;
     let readingInFeed = false;
@@ -64,9 +77,10 @@
         } else cell.setAttribute('aria-hidden', 'true');
         if (day === null) cell.classList.add('is-outside');
         else {
-            const date = new Date(day * dayMs).getUTCDate();
-            cell.classList.toggle('is-month-start', date === 1);
-            cell.classList.toggle('is-month-week', date <= 7);
+            const date = new Date(day * dayMs);
+            cell.classList.toggle('is-month-start', date.getUTCDate() === 1);
+            cell.classList.toggle('is-month-week', date.getUTCDate() <= 7);
+            cell.classList.toggle('is-year-week', date.getUTCDate() <= 7 && date.getUTCMonth() === 0);
         }
         return cell;
     }
@@ -76,12 +90,13 @@
         const element = document.createElement('div');
         element.className = 'event-pulse-year';
         element.dataset.year = year;
-        element.hidden = true;
+        // The rail reads down from the newest year.
+        element.style.setProperty('--pulse-order', -year);
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'event-pulse-year-button';
         button.dataset.year = year;
-        button.textContent = String(year);
+        button.textContent = yearNumber.format(year);
         button.setAttribute('aria-pressed', 'false');
         button.addEventListener('click', () => {
             button.focus({ preventScroll: true });
@@ -95,12 +110,13 @@
         return block;
     }
 
-    // The first few weeks have room for dates beside the squares.
-    // Keep all seven cells per week for focus, navigation and the rail.
+    // While the whole strip is a few weeks of one year, there is room for
+    // dates beside the squares. Keep all seven cells per week for focus,
+    // navigation and the rail.
     function labelShortYear(block) {
         const weeks = block.weeks.size;
         const month = day => new Date(day * dayMs).getUTCMonth();
-        if (weeks > 5 || (weeks > 1 && month(block.from) !== month(block.to))) {
+        if (blocks.size > 1 || weeks > 5 || (weeks > 1 && month(block.from) !== month(block.to))) {
             delete block.element.dataset.dated;
             return;
         }
@@ -118,14 +134,16 @@
 
     // The card reads across, the rail down from the most recent week.
     // Label a month at the leading edge of its run in each orientation.
-    function labelMonths(block, from, to) {
+    // A year begins where its January does, so January carries the year.
+    function labelMonths() {
         const months = [];
-        for (let start = monday(from); start <= to; start += 7) {
-            const week = block.weeks.get(start);
-            const end = new Date(Math.min(start + 6, to) * dayMs);
+        for (const start of order) {
+            const week = weekAt.get(start);
+            const end = new Date(Math.min(start + 6, stripLast) * dayMs);
             let run = months.at(-1);
-            if (!run || run.date.getUTCMonth() !== end.getUTCMonth()) {
-                run = { date: end, name: monthLabel.format(end), first: week, count: 0 };
+            if (!run || run.date.getUTCMonth() !== end.getUTCMonth() || run.date.getUTCFullYear() !== end.getUTCFullYear()) {
+                const january = end.getUTCMonth() === 0;
+                run = { date: end, name: january ? yearNumber.format(end.getUTCFullYear()) : monthLabel.format(end), january, first: week, count: 0 };
                 months.push(run);
             }
             run.last = week;
@@ -133,53 +151,88 @@
             delete week.dataset.month;
             delete week.dataset.latest;
             delete week.dataset.compact;
+            delete week.dataset.edge;
         }
-        for (const { date, last } of months) last.dataset.latest = railLabel.format(date);
+        if (!months.length) return;
+        for (const { date, january, last } of months) last.dataset.latest = (january ? railYearLabel : railLabel).format(date);
+        weekAt.get(order.at(-1)).dataset.edge = 'end';
+        if (order.length > 1) weekAt.get(order.at(-2)).dataset.edge = 'near';
 
         // Omit a short opening fragment. The newest month can borrow
         // space from its neighbour by aligning to the right.
-        if (months.length > 1 && (months[0].count < 3 || block.weeks.size < 5)) months.shift();
+        if (months.length > 1 && (months[0].count < 3 || order.length < 5)) months.shift();
         const latest = months.at(-1);
         const previous = months.at(-2);
         if (latest.count < 3) {
             if (previous) latest.count = previous.count = (previous.count + latest.count) / 2;
-            else latest.count = block.weeks.size;
+            else latest.count = order.length;
         }
         // Narrow weeks can fit month numbers even in locales with long abbreviations.
         // Use the same scale along the whole row.
         const compact = months.some(({ name, count }) => count < 3.5 && name.length > 4);
-        for (const { date, name, first, count } of months) {
+        for (const { date, name, january, first, count } of months) {
             first.dataset.month = name;
-            if (compact) first.dataset.compact = dayNumberLabel.format(date.getUTCMonth() + 1);
+            if (compact) first.dataset.compact = january ? name : dayNumberLabel.format(date.getUTCMonth() + 1);
             first.style.setProperty('--pulse-month-weeks', count);
         }
     }
 
-    // Midnight and backfills change the ends of a year. Keep the other weeks,
-    // and any focused day in them, attached.
-    function fillYear(block, first, last) {
-        const from = Math.max(block.start, first);
-        const to = Math.min(yearStart(block.year + 1) - 1, last);
-        if (from === block.from && to === block.to) return;
-        for (const [start, week] of block.weeks) {
-            if (start >= monday(from) && start <= to) continue;
-            week.remove();
-            block.weeks.delete(start);
+    // A day is on the strip from the first Highlight to today, in a year with
+    // Highlights. A week belongs to the year of its latest day on the strip,
+    // so 31 December and 1 January share one column.
+    const onStrip = day => day >= stripFirst && day <= stripLast && blocks.has(yearOf(day));
+    function ownerOf(start) {
+        for (let day = Math.min(start + 6, stripLast); day >= start; day--) if (onStrip(day)) return yearOf(day);
+        return null;
+    }
+
+    // Midnight and backfills change the ends of the strip. Keep the other
+    // weeks, and any focused day in them, attached.
+    function layoutStrip(first, last) {
+        const years = [...blocks.keys()].sort((a, b) => a - b).join();
+        if (first === stripFirst && last === stripLast && years === stripYears) return;
+        stripFirst = first;
+        stripLast = last;
+        stripYears = years;
+        const owners = new Map();
+        for (const block of blocks.values()) {
+            block.from = Math.max(block.start, first);
+            block.to = Math.min(yearStart(block.year + 1) - 1, last);
+            for (let start = monday(block.from); start <= block.to; start += 7) {
+                const owner = ownerOf(start);
+                if (owner !== null) owners.set(start, owner);
+            }
         }
-        let previous = null;
-        for (let start = monday(from); start <= to; start += 7) {
+        for (const block of blocks.values()) {
+            for (const [start, week] of block.weeks) {
+                if (owners.get(start) === block.year) continue;
+                block.weeks.delete(start);
+                // At New Year the shared week moves to the new year with its days.
+                if (owners.has(start)) continue;
+                week.remove();
+                if (weekAt.get(start) === week) weekAt.delete(start);
+            }
+        }
+        order = [...owners.keys()].sort((a, b) => a - b);
+        const previous = new Map();
+        for (const start of order) {
+            const block = blocks.get(owners.get(start));
             let week = block.weeks.get(start);
             if (!week) {
-                week = document.createElement('div');
-                week.className = 'event-pulse-week';
+                week = weekAt.get(start);
+                if (!week) {
+                    week = document.createElement('div');
+                    week.className = 'event-pulse-week';
+                    weekAt.set(start, week);
+                }
                 block.weeks.set(start, week);
-                block.element.insertBefore(week, previous ? previous.nextElementSibling : block.element.firstElementChild);
+                const before = previous.get(block);
+                block.element.insertBefore(week, before ? before.nextElementSibling : block.element.firstElementChild);
             }
-            previous = week;
-            if (start >= block.from && start + 6 <= block.to && start >= from && start + 6 <= to) continue;
+            previous.set(block, week);
             for (let i = 0; i < 7; i++) {
                 const day = start + i;
-                const outside = day < from || day > to;
+                const outside = !onStrip(day);
                 const cell = week.children[i];
                 if (cell && cell.classList.contains('is-outside') === outside) continue;
                 const replacement = makeCell(outside ? null : day);
@@ -187,10 +240,18 @@
                 else week.appendChild(replacement);
             }
         }
-        labelMonths(block, from, to);
-        block.from = from;
-        block.to = to;
+        labelMonths();
+        // Years before the newest two render only when they come into view.
+        // Their size is exact, so the strip never shifts as they appear.
+        const near = [...blocks.keys()].sort((a, b) => b - a)[1];
+        for (const block of blocks.values()) {
+            block.element.toggleAttribute('data-far', block.year < near);
+            block.element.style.setProperty('--pulse-weeks', block.weeks.size);
+            block.element.style.setProperty('--pulse-labels', [...block.weeks.values()].filter(week => week.dataset.latest).length);
+        }
     }
+
+    const cellOf = day => weekAt.get(monday(day))?.children[day - monday(day)] || null;
 
     function setTabStop(cell) {
         if (tabStop === cell) return;
@@ -199,15 +260,23 @@
         if (cell) cell.tabIndex = 0;
     }
 
+    // A far year contains its layout, so its weeks measure from the year.
+    // Add the steps up to the grid.
+    function offsetIn(element, vertical) {
+        let offset = 0;
+        for (let step = element; step && step !== grid; step = step.offsetParent) offset += vertical ? step.offsetTop : step.offsetLeft;
+        return offset;
+    }
+
     // Scroll the week inside its grid without moving the reader's page.
     function bringIntoView(cell) {
         const week = cell?.parentElement;
-        if (!week || week.parentElement !== shown?.element) return;
+        if (!week?.classList.contains('event-pulse-week') || !grid.contains(week)) return;
         const vertical = wide.matches;
         const view = vertical ? grid.clientHeight : grid.clientWidth;
         // In a short rail the month label and the day may not fit together.
         const dayOnly = vertical && week.offsetHeight + 6 > view;
-        const start = vertical ? week.offsetTop + (dayOnly ? cell.offsetTop : 0) : week.offsetLeft;
+        const start = offsetIn(week, vertical) + (vertical && dayOnly ? cell.offsetTop : 0);
         const size = vertical ? (dayOnly ? cell.offsetHeight : week.offsetHeight) : week.offsetWidth;
         const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
         const end = start + size + 3;
@@ -216,6 +285,12 @@
             if (vertical) grid.scrollTop = next;
             else grid.scrollLeft = next;
         }
+    }
+
+    function keepPlace() {
+        if (!atNewest || calendar.contains(document.activeElement)) bringIntoView(tabStop);
+        else if (wide.matches) grid.scrollTop = 0;
+        else grid.scrollLeft = grid.scrollWidth;
     }
 
     function placeCalendar() {
@@ -235,7 +310,7 @@
         parent.appendChild(calendar);
         fitRail();
         focus?.focus({ preventScroll: true });
-        if (parent !== drop) bringIntoView(tabStop);
+        if (parent !== drop) keepPlace();
     }
     placeCalendar();
     wide.addEventListener('change', () => {
@@ -245,7 +320,7 @@
         placeCalendar();
     });
     if (typeof ResizeObserver === 'function') {
-        new ResizeObserver(() => bringIntoView(tabStop)).observe(grid);
+        new ResizeObserver(keepPlace).observe(grid);
     }
 
     // A focus-induced page scroll is part of choosing a day. Resume following
@@ -260,31 +335,89 @@
     page.addEventListener('wheel', resumeReading, { passive: true });
     page.addEventListener('pointerdown', resumeReading, { passive: true });
 
+    // Every year stays on the strip. The lit button says which one is in view.
     function show(block) {
         if (shown === block) return false;
-        if (shown) {
-            shown.element.hidden = true;
-            shown.button.setAttribute('aria-pressed', 'false');
-        }
+        shown?.button.setAttribute('aria-pressed', 'false');
         shown = block;
-        block.element.hidden = false;
         block.button.setAttribute('aria-pressed', 'true');
         return true;
     }
 
+    // Positions along the strip grow from the oldest year to the newest:
+    // rightwards across the card, upwards on the rail.
+    function spanOf(element) {
+        return wide.matches ? [-(element.offsetTop + element.offsetHeight), -element.offsetTop]
+            : [element.offsetLeft, element.offsetLeft + element.offsetWidth];
+    }
+    function viewOfStrip() {
+        const vertical = wide.matches;
+        const size = vertical ? grid.clientHeight : grid.clientWidth;
+        const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
+        return vertical ? [-(scroll + size), -scroll] : [scroll, scroll + size];
+    }
+
+    // Swiping or scrolling the strip carries the lit year along. It stays on
+    // the chosen year while any of that year is in view, so New Year never flickers.
+    function followView() {
+        litFrame = 0;
+        if (!order.length || calendar.hidden || calendar.contains(document.activeElement) && document.activeElement !== grid) return;
+        // Whole years are measured, never their weeks, so years out of view stay unrendered.
+        const [from, to] = viewOfStrip();
+        const middle = (from + to) / 2;
+        let nearest = null, distance = Infinity;
+        for (const block of blocks.values()) {
+            if (!block.weeks.size) continue;
+            const [start, end] = spanOf(block.element);
+            if (block === shown && end > from + 1 && start < to - 1) return;
+            const away = middle < start ? start - middle : middle > end ? middle - end : 0;
+            if (away < distance) {
+                nearest = block;
+                distance = away;
+            }
+        }
+        if (nearest) show(nearest);
+    }
+    grid.addEventListener('scroll', () => {
+        atNewest = wide.matches ? grid.scrollTop <= 2 : grid.scrollWidth - grid.clientWidth - grid.scrollLeft <= 2;
+        litFrame ||= requestAnimationFrame(followView);
+    }, { passive: true });
+
+    // A year button goes to where that year meets the view: an older year
+    // by its December, a newer one by its January. The strip jumps there
+    // at once; only the chosen year's edge is revealed.
     function openYear(block, animate = false) {
+        const before = shown;
         if (!show(block)) return;
-        const latest = block.year === yearOf(today());
-        const entry = latest ? block.latest : block.earliest;
+        const current = block.year === yearOf(today());
+        const older = before ? block.year < before.year : !current;
+        const entry = (current && !before ? block.latest : older ? block.latest : block.earliest)
+            || (current ? [...entries.values()].at(0) : null);
         setTabStop(entry?.cell || null);
-        if (wide.matches) grid.scrollTop = latest ? 0 : grid.scrollHeight;
-        else grid.scrollLeft = latest ? grid.scrollWidth : 0;
+        const vertical = wide.matches;
+        const edge = cellOf(older ? block.to : block.from)?.parentElement;
+        const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
+        if (!before) {
+            if (vertical) grid.scrollTop = 0;
+            else grid.scrollLeft = grid.scrollWidth;
+        } else if (edge) {
+            // The newer end of the card is on the right, of the rail at the top.
+            const start = offsetIn(edge, vertical);
+            const size = vertical ? edge.offsetHeight : edge.offsetWidth;
+            const view = vertical ? grid.clientHeight : grid.clientWidth;
+            // Across the card, keep one more week of the newer year so its label fits.
+            const next = vertical ? (older ? start - 3 : start + size + 3 - view) : (older ? start + 2 * size + 3 - view : start - 3);
+            if (vertical) grid.scrollTop = next;
+            else grid.scrollLeft = next;
+        }
         // A single Highlight in a quiet year should be within reach when chosen.
         if (animate && entry) bringIntoView(entry.cell);
-        if (animate && block.element.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            const start = wide.matches ? 'inset(100% 0 0 0)' : 'inset(0 100% 0 0)';
-            block.element.animate([{ clipPath: start }, { clipPath: 'inset(0)' }],
-                { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        const moved = Math.abs((vertical ? grid.scrollTop : grid.scrollLeft) - scroll);
+        if (animate && moved > (vertical ? grid.clientHeight : grid.clientWidth) && grid.animate &&
+            !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            // Reveal from the side where the chosen year meets what was in view.
+            const from = vertical ? (older ? 'inset(0 0 100% 0)' : 'inset(100% 0 0 0)') : (older ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)');
+            grid.animate([{ clipPath: from }, { clipPath: 'inset(0)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
     }
 
@@ -502,9 +635,9 @@
         }
         for (const year of spanned) {
             const block = yearBlock(year);
-            fillYear(block, first, last);
             block.earliest = block.latest = null;
         }
+        layoutStrip(first, last);
         for (const [key, old] of entries) {
             if (!next.has(key) && old.cell.isConnected) old.cell.replaceWith(makeCell(old.day));
         }
@@ -515,8 +648,8 @@
             if (!cell?.isConnected) {
                 cell = makeCell(entry.day, true);
                 cell.dataset.day = key;
-                const start = monday(entry.day);
-                block.weeks.get(start).children[entry.day - start].replaceWith(cell);
+                cell.dataset.date = dayNumberLabel.format(new Date(entry.day * dayMs).getUTCDate());
+                cellOf(entry.day).replaceWith(cell);
             }
             entry.cell = cell;
             if (old?.count !== entry.count || old?.cell !== cell) {
@@ -525,13 +658,32 @@
                 cell.setAttribute('aria-label', cell.title);
             }
             const level = Math.round(18 + 82 * Math.log1p(entry.count) / Math.log1p(busiest)) + '%';
-            if (old?.level !== level || old?.cell !== cell) cell.style.setProperty('--pulse-level', level);
+            if (old?.level !== level || old?.cell !== cell) {
+                cell.style.setProperty('--pulse-level', level);
+                // A date on a square takes whichever of ink and surface stands
+                // out more. Dark squares turn to surface sooner in dark mode.
+                cell.classList.toggle('is-deep', parseFloat(level) >= 51);
+                cell.classList.toggle('is-deeper', parseFloat(level) >= 84);
+            }
             entry.level = level;
             if (!block.earliest || entry.day < block.earliest.day) block.earliest = entry;
             if (!block.latest || entry.day > block.latest.day) block.latest = entry;
         }
         entries = next;
         for (const block of blocks.values()) labelShortYear(block);
+        // Today is the last square on the strip and carries its date.
+        const now = next.size ? cellOf(last) : null;
+        if (todayCell !== now || (now && !now.classList.contains('is-today'))) {
+            todayCell?.classList.remove('is-today');
+            todayCell = now;
+            if (now) {
+                now.classList.add('is-today');
+                now.dataset.date = dayNumberLabel.format(new Date(last * dayMs).getUTCDate());
+            }
+        }
+        // The rail sets its years in even rows of up to four: five as three
+        // and two, six as three and three.
+        years.style.setProperty('--years-per-row', Math.ceil(blocks.size / Math.ceil(blocks.size / 4)));
         if (dropBand && (!dropBand.isConnected || !next.size)) closeDrop();
         calendar.toggleAttribute('hidden', !next.size);
         slot.toggleAttribute('hidden', !next.size);
@@ -539,15 +691,15 @@
         rail.removeAttribute('data-waiting');
         fitRail();
         if (!shown && next.size) openYear(blocks.get(yearOf(last)));
-        if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || null);
-        if (focus && !focus.isConnected) (tabStop || shown?.button)?.focus({ preventScroll: true });
+        if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || [...next.values()].at(0)?.cell || null);
+        if (focus && document.activeElement !== focus) (focus.isConnected ? focus : tabStop || shown?.button)?.focus({ preventScroll: true });
     }
 
     function adjacentEntry(entry, direction, byWeek) {
         const start = monday(entry.day);
-        // December and January can share an ISO week but occupy distinct rows
-        // in their respective years. Both arrow axes can reach that boundary.
-        const segment = item => Math.max(monday(item.day), blocks.get(item.year).start);
+        // December and January share a week's column, so the days of New Year
+        // are one step apart and the weeks on either side one column.
+        const segment = item => monday(item.day);
         const origin = byWeek ? segment(entry) : entry.day;
         let target, best = Infinity, nearestWeekday = Infinity;
         for (const item of entries.values()) {
@@ -568,8 +720,8 @@
         const entry = entries.get(e.target.dataset.day);
         if (!entry) return;
         let target;
-        if (e.key === 'Home') target = shown.earliest;
-        else if (e.key === 'End') target = shown.latest;
+        if (e.key === 'Home') target = blocks.get(entry.year).earliest;
+        else if (e.key === 'End') target = blocks.get(entry.year).latest;
         else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
             const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
             const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
@@ -585,6 +737,7 @@
     grid.addEventListener('click', async e => {
         const entry = entries.get(e.target.closest('button')?.dataset.day);
         if (!entry) return;
+        show(blocks.get(entry.year));
         if (e.isTrusted && document.activeElement !== entry.cell) entry.cell.focus({ preventScroll: true });
         const fromBand = !!dropBand;
         closeDrop();
