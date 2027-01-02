@@ -342,7 +342,8 @@
     // Looking something up from deep in the board is a detour. Coming back to a
     // selection brings back the athlete who was being read there, at the same
     // height. From the top there is nothing to come back to, and a reader who
-    // settles more than a screen away from where a detour landed has a new place.
+    // settles more than a screen away from where a detour landed, or goes back up
+    // to the controls at the top of the page, has a new place.
     type Place = { name: string; top: number; slot: number; width: number; height: number };
     const places = new Map<string, Place>();
     let reading: { selection: string; place: Place } | null = null;
@@ -360,7 +361,10 @@
         noteTimer = 0;
         if (covered() || paper.matches) return;
         const y = window.scrollY;
-        if (Number.isFinite(landed) && Math.abs(y - landed) > window.innerHeight) {
+        // A few results make the page too short to stay where the detour landed.
+        const wentUp = landed > dockAt && y <= dockAt && landed - y > 24
+            && root.scrollHeight - window.innerHeight >= landed;
+        if (Number.isFinite(landed) && (wentUp || Math.abs(y - landed) > window.innerHeight)) {
             places.clear();
             landed = NaN;
         }
@@ -419,9 +423,20 @@
         const top = window.innerWidth === place.width ? place.top
             : Math.min(Math.max(sticky + dockHeight, place.top * window.innerHeight / place.height),
                 window.innerHeight - row.offsetHeight);
+        let y = NaN;
+        let spot = NaN;
         const align = () => {
             const shift = layoutTop(row) - top;
+            const now = layoutTop(row) + window.scrollY;
+            // The page moved and the row did not: the scrollbar or find in page,
+            // which send no input the hold could hear.
+            if (Math.abs(now - spot) < 1 && Math.abs(window.scrollY - y) > 1) {
+                letGo?.();
+                return;
+            }
             if (Math.abs(shift) > 0.5) window.scrollTo({ top: window.scrollY + shift, behavior: "instant" });
+            spot = now;
+            y = window.scrollY;
         };
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(align) : null;
         const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
@@ -429,8 +444,8 @@
         const timer = window.setTimeout(stop, 3000);
         let frame = 0;
         const hold = () => {
-            align();
             frame = requestAnimationFrame(hold);
+            align();
         };
         letGo = () => {
             observer?.disconnect();
