@@ -886,7 +886,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
         Assert.False(await page.Locator("#continueButton").IsVisibleAsync());
         await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
         await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
-        Assert.Equal(0, await page.Locator(".bioage-live-instrument, .bioage-live-readout, .bioage-age-lane, [data-bioage-range], [data-bioage-wake]").CountAsync());
+        Assert.Equal(0, await page.Locator(".bioage-live-instrument, .bioage-live-readout, .bioage-age-lane:not([hidden]), [data-bioage-range], [data-bioage-wake]").CountAsync());
     }
 
     [Theory]

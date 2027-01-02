@@ -3212,14 +3212,17 @@ interface Window {
             value.classList.remove('age-excellent', 'age-good', 'age-average');
             value.classList.add('age-' + tone);
         }
-        const lane = resultElement.querySelector<HTMLElement>('.bioage-age-lane');
+        // An update's review has no scale on the screen, but paper draws one.
+        const lane = ensureAgeLane(resultElement, !isLiveInstrumentBound());
         if (lane && Number.isFinite(chronological)) {
             const decades = Math.max(1, Math.ceil((Math.max(age, chronological) + 1) / 10));
             lane.style.setProperty('--lane-decades', String(decades));
             lane.style.setProperty('--lane-chronological', String(chronological));
             lane.style.setProperty('--lane-age', text);
             setAttributeIfChanged(lane, 'data-bioage-gap-tone', tone);
+            syncLaneDecades(lane, decades);
         }
+        syncPaperFacts(resultElement, chronological);
 
         liveResultValues.set(resultElement, age);
         syncLiveReadout();
@@ -3571,11 +3574,13 @@ interface Window {
     // Both ages on one scale from birth, as on an athlete's profile: the knob is the
     // biological age, the upright tick the age at the blood draw, and the bar between
     // them the years the result is younger or older. A tick stands every ten years.
-    function ensureAgeLane(resultElement: HTMLElement): HTMLElement | null {
+    function ensureAgeLane(resultElement: HTMLElement, paperOnly = false): HTMLElement | null {
         const difference = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]');
         if (!difference) return null;
         let lane = resultElement.querySelector<HTMLElement>('.bioage-age-lane');
-        if (!lane) {
+        if (lane) {
+            if (!paperOnly) lane.hidden = false;
+        } else {
             lane = document.createElement('div');
             lane.className = 'bioage-age-lane';
             lane.setAttribute('aria-hidden', 'true');
@@ -3584,9 +3589,58 @@ interface Window {
                 piece.className = `bioage-age-lane__${part}`;
                 lane?.appendChild(piece);
             });
+            lane.hidden = paperOnly;
             difference.insertAdjacentElement('afterend', lane);
         }
         return lane;
+    }
+
+    // The screen's decade ticks are a fill, which paper leaves out, so each
+    // decade also has an empty mark of its own that only print draws.
+    function syncLaneDecades(lane: HTMLElement, decades: number): void {
+        // A figure far past any lifetime has no decades worth drawing.
+        const last = decades <= 20 ? decades : -1;
+        const marks = Array.from(lane.querySelectorAll<HTMLElement>('.bioage-age-lane__decade'));
+        for (let decade = marks.length; decade <= last; decade++) {
+            const mark = document.createElement('span');
+            mark.className = 'bioage-age-lane__decade';
+            mark.style.setProperty('--decade', String(decade));
+            mark.dataset.years = String(decade * 10);
+            lane.append(mark);
+        }
+        marks.slice(last + 1).forEach(mark => mark.remove());
+    }
+
+    // Paper can't go back to the first step, so a printed result carries the
+    // age at the draw and its date, from the same calculation as the figure.
+    // The screen shows both on the first step; only print shows this copy.
+    function syncPaperFacts(resultElement: HTMLElement, chronological: number): void {
+        const holder = resultElement.querySelector<HTMLElement>('#validAgeInput');
+        if (!holder) return;
+        let facts = holder.querySelector<HTMLElement>('.bioage-paper-facts');
+        const draw = document.querySelector<HTMLInputElement>('#blood-draw-date')?.value || '';
+        const drawn = /^\d{4}-\d{2}-\d{2}$/.test(draw) ? new Date(`${draw}T00:00:00Z`) : null;
+        if (!Number.isFinite(chronological) || !drawn || Number.isNaN(drawn.getTime())) {
+            facts?.remove();
+            return;
+        }
+        if (!facts) {
+            facts = document.createElement('dl');
+            facts.className = 'bioage-paper-facts';
+            facts.hidden = true;
+            for (const label of ['Chronological age', 'Blood draw date']) {
+                const fact = document.createElement('div');
+                const term = document.createElement('dt');
+                term.textContent = label;
+                fact.append(term, document.createElement('dd'));
+                facts.append(fact);
+            }
+            holder.append(facts);
+        }
+        const [age, date] = Array.from(facts.querySelectorAll('dd'));
+        setTextIfChanged(age!, chronological.toFixed(1));
+        setTextIfChanged(date!, drawn.toLocaleDateString('en-GB',
+            { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
     }
 
     function ensureLiveReadout(): HTMLButtonElement {
@@ -3929,6 +3983,16 @@ interface Window {
         controller.form.addEventListener('focusout', event => {
             if (liveTimer && event.target instanceof HTMLInputElement) scheduleLiveInstrument(true);
         });
+        // Printing right after a keystroke settles the pending figure first,
+        // so the sheet shows the result of the values printed beside it.
+        // Some share sheets print without beforeprint; the media still changes.
+        const settleForPaper = () => {
+            if (liveTimer) flushLiveInstrument();
+        };
+        window.addEventListener('beforeprint', settleForPaper);
+        window.matchMedia('print').addEventListener?.('change', event => {
+            if (event.matches) settleForPaper();
+        });
         const otherKey = getBioageDraftKey(otherClock(controller.clock));
         let draftOnHide: string | null | undefined;
         let otherOnHide: string | null | undefined;
@@ -4059,6 +4123,43 @@ interface Window {
         updateBiomarkerExamplePlaceholder,
         updateCalculateButton
     };
+
+    // Paper puts away what only the screen shows, and the screen gets it back
+    // as it was: an entrance that had played doesn't play again after printing.
+    function keepEntrancesThroughPrint(): void {
+        let played: WeakMap<Element, string[]> | null = null;
+        const note = () => {
+            if (played) return;
+            played = new WeakMap();
+            for (const element of document.querySelectorAll('body *')) {
+                const names = getComputedStyle(element).animationName;
+                if (names !== 'none') played.set(element, names.split(/,\s*/));
+            }
+        };
+        const settle = () => {
+            const seen = played;
+            played = null;
+            if (!seen) return;
+            const finish = () => {
+                for (const animation of document.getAnimations()) {
+                    if (!(animation instanceof CSSAnimation)) continue;
+                    const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+                    if (!target || !seen.get(target)?.includes(animation.animationName)) continue;
+                    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+                }
+            };
+            finish();
+            requestAnimationFrame(finish);
+        };
+        window.addEventListener('beforeprint', note);
+        window.addEventListener('afterprint', settle);
+        window.matchMedia('print').addEventListener?.('change', event => {
+            if (event.matches) note();
+            else settle();
+        });
+    }
+
+    keepEntrancesThroughPrint();
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', bindBioageResultActions, { once: true });
