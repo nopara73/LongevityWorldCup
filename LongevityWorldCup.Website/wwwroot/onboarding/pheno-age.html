@@ -1287,23 +1287,8 @@
         }
 
         function getValidatedBloodDrawDate(silent) {
-            if (!bloodDrawDateInput) return null;
-
-            const rawValue = bloodDrawDateInput.value;
-            if (!rawValue) {
-                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Please enter the date when your blood was drawn.');
-                return null;
-            }
-
-            const selectedDate = new Date(`${rawValue}T00:00:00`);
-            const maxDate = bloodDrawDateInput.max ? new Date(`${bloodDrawDateInput.max}T00:00:00`) : null;
-
-            if (maxDate && selectedDate > maxDate) {
-                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Blood draw date cannot be in the future.');
-                return null;
-            }
-
-            return rawValue;
+            if (!bloodDrawDateInput || !bioageFlow.readBloodDrawDate(bloodDrawDateInput, !silent)) return null;
+            return bloodDrawDateInput.value;
         }
 
         function updateCalculateButton() {
