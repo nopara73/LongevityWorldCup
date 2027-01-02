@@ -364,11 +364,103 @@ function pickClickUrl(b: ServerBadge, athlete?: BadgeAthlete | null): string | n
             return slug ? `/league/${slug}` : null;
         }
     }
+    const record = recordBoardUrl(label, athlete);
+    if (record) return record;
     // Historical podcast Events still link to the archived conversation.
     if (label === 'Podcast' && athlete?.ProUpgradeStoryUrl?.startsWith('https://')) {
         return athlete.ProUpgradeStoryUrl;
     }
     return null;
+}
+
+/* =========================
+   Record badges lead to their board
+   =========================
+   Each record was won on a board the leaderboard can already show: one of its
+   orders, or one of its views. The badge opens that board at its holder's row.
+   Every pairing here puts the holders in their badge places on the live data. */
+const RECORD_BOARDS: Readonly<Record<string, string>> = {
+    'Chronological age – oldest': '/leaderboard?sort=age&dir=desc',
+    'Chronological age – youngest': '/leaderboard?sort=age',
+    'Pheno Age – lowest': '/leaderboard?sort=pheno',
+    'Bortz Age – lowest': '/leaderboard?sort=bortz',
+    'Pheno pace of aging': '/leaderboard?sort=phenoPace',
+    'Bortz pace of aging': '/leaderboard?sort=pace',
+    'Pheno Age best improvement': '/league/improvement',
+    'Bortz Age best improvement': '/league/bortz-improvement',
+    'Crowd – most guessed': '/leaderboard?sort=crowdCount',
+    'Crowd – age gap (chrono−crowd)': '/leaderboard?sort=crowdReduction',
+    'Crowd Age – lowest': '/leaderboard?sort=crowd',
+};
+
+function recordBoardUrl(label: string, athlete?: BadgeAthlete | null): string | null {
+    const board = RECORD_BOARDS[label];
+    if (!board) return null;
+    // The row is found by athlete, so a tie or a view's own numbering cannot miss it.
+    const slug = getAthleteProfileSlug(athlete);
+    return slug ? `${board}#athlete-${encodeURIComponent(slug)}` : board;
+}
+
+// Back from the board lands on the badge or highlight that was pressed. A page
+// restored whole keeps that focus. One rebuilt on Back is told which link it
+// was by its own history entry, and focuses it once it has been drawn again.
+const RECORD_RETURN = 'lwcRecordReturn';
+const isRecordBoardHref = (href: string | null): href is string =>
+    !!href && Object.values(RECORD_BOARDS).includes(href.replace(/#athlete-[^#]+$/, ''));
+
+function recordReturnHistory(): History | null {
+    try { return window.top?.history ?? null; } catch { return null; }
+}
+
+if (!window.__lwcRecordReturnBound) {
+    window.__lwcRecordReturnBound = true;
+    document.addEventListener('click', event => {
+        const link = event.target instanceof Element ? event.target.closest('a.badge-clickable[href]') : null;
+        const history = link ? recordReturnHistory() : null;
+        if (!link || !history) return;
+        const href = link.getAttribute('href');
+        const state = history.state as Record<string, unknown> | null;
+        if (isRecordBoardHref(href) ? state?.[RECORD_RETURN] === href : !state?.[RECORD_RETURN]) return;
+        history.replaceState({ ...state, [RECORD_RETURN]: isRecordBoardHref(href) ? href : null }, '');
+    }, true);
+
+    const returning = (() => {
+        try {
+            const top = window.top!;
+            const entry = top.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+            const href = (top.history.state as Record<string, unknown> | null)?.[RECORD_RETURN];
+            return entry?.type === 'back_forward' && typeof href === 'string' && isRecordBoardHref(href) ? href : null;
+        } catch { return null; }
+    })();
+    if (returning) {
+        const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert], [aria-hidden="true"]');
+        const find = () => Array.from(document.querySelectorAll<HTMLAnchorElement>('a.badge-clickable[href]'))
+            .find(a => a.getAttribute('href') === returning && shown(a));
+        const stop = () => { watcher.disconnect(); window.clearTimeout(giveUp); };
+        const land = (link: HTMLAnchorElement) => {
+            stop();
+            // Let the reopened profile or list take its own first focus, then return to the badge.
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (!link.isConnected || !shown(link)) return;
+                link.focus({ preventScroll: true });
+                link.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+                const history = recordReturnHistory();
+                if (history) history.replaceState({ ...(history.state as object | null), [RECORD_RETURN]: null }, '');
+            }));
+        };
+        const watcher = new MutationObserver(() => { const link = find(); if (link) land(link); });
+        const giveUp = window.setTimeout(() => watcher.disconnect(), 10000);
+        const ready = () => {
+            const link = find();
+            if (link) land(link);
+            else watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'inert', 'style', 'class'] });
+        };
+        if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
+        // Interacting first means the reader has moved on.
+        for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+            window.addEventListener(type, stop, { once: true, passive: true });
+        }
+    }
 }
 
 // Legacy tooltip builders (exact old copy)

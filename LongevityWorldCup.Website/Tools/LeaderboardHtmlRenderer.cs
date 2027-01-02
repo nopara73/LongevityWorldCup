@@ -161,18 +161,38 @@ public static class LeaderboardHtmlRenderer
         var previousTier = "";
         // The homepage omits the podium and stops at ten. Keep the same scale as the complete standings.
         double? leading = scoreField is null ? null : scoreField.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0;
+        // An order has its own podium: the first three values of the figure it
+        // is ordered by, with equal values sharing a place.
+        var lead = ordering.IsCustom ? ordering.Columns.FirstOrDefault(field => field.Key == ordering.Sort) : null;
+        var position = 0;
+        var place = 0;
+        string? previousValue = null;
         foreach (var row in snapshot.Rows)
         {
+            int? leadPlace = null;
+            if (lead is not null)
+            {
+                var value = LeaderboardOrdering.Value(row, lead.Key);
+                leadPlace = 0;
+                if (!value.IsMissing)
+                {
+                    position++;
+                    var text = LeaderboardOrdering.Format(value, lead);
+                    if (text != previousValue) (place, previousValue) = (position, text);
+                    leadPlace = place;
+                }
+            }
             if (separateTracks && !ordering.IsCustom && previousTier == "pro" && row.Tier == "amateur")
                 sb.Append("<tr class=\"tier-separator\" aria-label=\"Start of Amateur track (Pheno Age) section\"><td colspan=\"5\" class=\"tier-separator-cell\"><span class=\"tier-separator-label\">Amateur track |<a href=\"https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf\" target=\"_blank\" rel=\"noopener\" class=\"tier-separator-link\">Pheno Age</a></span></td></tr>");
-            AppendRow(sb, row, metricLabel, ordering, leading);
+            AppendRow(sb, row, metricLabel, ordering, leading, leadPlace);
             previousTier = row.Tier;
         }
 
         return sb.ToString();
     }
 
-    private static void AppendRow(StringBuilder sb, LeaderboardSnapshotRow row, string metricLabel, LeaderboardOrderState ordering, double? leading)
+    private static void AppendRow(StringBuilder sb, LeaderboardSnapshotRow row, string metricLabel, LeaderboardOrderState ordering, double? leading,
+        int? leadPlace)
     {
         var tier = string.Equals(row.Tier, "pro", StringComparison.OrdinalIgnoreCase) ? "pro" : "amateur";
         var rank = row.Rank.ToString(CultureInfo.InvariantCulture);
@@ -229,7 +249,8 @@ public static class LeaderboardHtmlRenderer
         sb.Append("<td data-label=\"").Append(EncodeAttribute(metricLabel)).Append("\" class=\"age-reduction-td\"><span class=\"age-reduction\">")
             .Append(ageReduction)
             .Append("</span></td>");
-        foreach (var field in ordering.Columns) sb.Append(LeaderboardOrderingHtmlRenderer.Cell(row, field));
+        foreach (var field in ordering.Columns)
+            sb.Append(LeaderboardOrderingHtmlRenderer.Cell(row, field, field.Key == ordering.Sort ? leadPlace : null));
         sb.Append("<td class=\"media-contact-td\">")
             .Append(RenderMediaContact(row))
             .Append("</td>");

@@ -151,12 +151,13 @@ public sealed partial class HighlightsTimelineBrowserTests
         await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/events?badges=first");
-        var badge = page.Locator("tr.main-row.is-linked .badge-class").First;
+        // The record badge beside it leads to its board; this one explains itself.
+        var badge = page.Locator("tr.main-row.is-linked .badge-explained").First;
         await Assertions.Expect(badge).ToBeVisibleAsync();
         await badge.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await badge.PressAsync("Enter");
         var tip = page.Locator(".badge-tip.is-card");
-        await Assertions.Expect(tip).ToContainTextAsync("Yoda");
+        await Assertions.Expect(tip).ToContainTextAsync("Kidney Overlord");
         Assert.True(await tip.EvaluateAsync<bool>("""
             el => {
                 const text = el.querySelector('.badge-tip-content'), box = el.getBoundingClientRect();

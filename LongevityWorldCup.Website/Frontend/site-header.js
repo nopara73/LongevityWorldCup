@@ -85,7 +85,7 @@ window.lwcReadingState = {
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
 const seasonReturn = window.lwcReadingState.restored?.lwcSeasonLink;
-if (seasonReturn || /^#(?:(?:season-\d{4}-)?rank-[1-9]\d*$|flag-team-)/.test(location.hash)
+if (seasonReturn || /^#(?:(?:season-\d{4}-)?rank-[1-9]\d*$|athlete-|flag-team-)/.test(location.hash)
     || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
