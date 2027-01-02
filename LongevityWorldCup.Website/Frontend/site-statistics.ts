@@ -188,6 +188,7 @@
 
     interface DashboardPayload {
         canViewEvents?: boolean;
+        canSignIn?: boolean;
         aiReferrals?: AiReport | null;
         generatedAtUtc?: string | null;
         filters?: DashboardFilters | null;
@@ -516,7 +517,6 @@
 
     function init(): void {
         wireControls();
-        wireOperatorAccess();
         readUrlState();
         wireFeel();
         renderTabs();
@@ -525,6 +525,9 @@
     }
 
     function wireOperatorAccess(): void {
+        const access = el("statsAccess");
+        if (!access.hidden) return;
+        access.hidden = false;
         const dialog = el("statsLogin") as HTMLDialogElement;
         const form = el("statsLoginForm") as HTMLFormElement;
         const secret = el("statsSecret") as HTMLInputElement;
@@ -546,7 +549,7 @@
         });
         el("statsCancel").addEventListener("click", () => dialog.close());
         dialog.addEventListener("cancel", event => { if (submit.disabled && Date.now() >= retryAt) event.preventDefault(); });
-        el("statsAccess").addEventListener("click", async () => {
+        access.addEventListener("click", async () => {
             if (!canViewEvents) return showLogin();
             try {
                 const response = await fetch(endpoint, { method: "DELETE", redirect: "error" });
@@ -739,6 +742,7 @@
             if (load.signal.aborted) return;
 
             const allowed = payload.canViewEvents ?? Array.isArray(payload.events);
+            if (allowed || payload.canSignIn !== false) wireOperatorAccess();
             const filters = payload.filters || null;
             const initialEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
             const initialPreviousEvents = Array.isArray(payload.previousEvents) ? payload.previousEvents.map(normalizeEvent) : [];

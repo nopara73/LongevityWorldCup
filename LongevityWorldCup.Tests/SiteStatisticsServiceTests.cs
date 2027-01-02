@@ -603,8 +603,12 @@ public sealed class SiteStatisticsServiceTests
         });
         onion.DefaultRequestHeaders.Add("Cookie", login.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
         Assert.Equal(HttpStatusCode.OK, (await onion.GetAsync("/health")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync("/internal/site-statistics.html")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync(dashboard)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await onion.GetAsync("/internal/site-statistics.html")).StatusCode);
+        var onionSummary = await onion.GetFromJsonAsync<JsonElement>(dashboard + "?includeEvents=true");
+        Assert.True(onionSummary.TryGetProperty("trafficSummary", out _));
+        Assert.False(onionSummary.GetProperty("canSignIn").GetBoolean());
+        Assert.False(onionSummary.GetProperty("canViewEvents").GetBoolean());
+        Assert.False(onionSummary.TryGetProperty("events", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await onion.PostAsJsonAsync(session, new { secret = "test-operator" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await onion.DeleteAsync(session)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await onion.GetAsync(dashboard + "/EVENTS/")).StatusCode);
@@ -614,7 +618,9 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal(HttpStatusCode.Forbidden, (await onion.PostAsJsonAsync("/api/custom-events", new { secret = "test-operator" })).StatusCode);
 
         client.DefaultRequestHeaders.Add("CF-IPCountry", "T1");
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(dashboard)).StatusCode);
+        var torSummary = await client.GetFromJsonAsync<JsonElement>(dashboard);
+        Assert.False(torSummary.GetProperty("canSignIn").GetBoolean());
+        Assert.False(torSummary.TryGetProperty("events", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(session, new { secret = "test-operator" })).StatusCode);
         client.DefaultRequestHeaders.Remove("CF-IPCountry");
         using var full = await client.GetAsync(dashboard);

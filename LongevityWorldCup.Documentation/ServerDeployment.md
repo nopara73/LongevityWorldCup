@@ -123,7 +123,7 @@ Keep the backups until the application submission path has been verified after d
 
 In every proxy location on both loopback listeners in `/etc/nginx/sites-available/tor`, keep `proxy_set_header Host $server_name;`. This passes the configured onion identity to the application regardless of the incoming Host header. Leave the public proxy on `$host` with Cloudflare IP geolocation enabled. The application also recognizes Tor exits on public HTTPS through [Cloudflare's T1 country code](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-ipcountry).
 
-After a proxy change, check both loopback listeners as above. Expect 200 for the homepage and health checks and 403 for `/internal/site-statistics.html`, `/internal/custom-event-designer.html` and the operator APIs. On ordinary public HTTPS the statistics page should load, and anonymous requests for individual events should still return 401.
+After a proxy change, check both loopback listeners as above. Expect 200 for the homepage, health checks, `/internal/site-statistics.html` and its aggregate dashboard. The sign-in API, designer, preview, publishing and individual events should return 403. On ordinary public HTTPS the statistics page should offer operator sign-in, and anonymous requests for individual events should still return 401.
 
 ### Reverse proxy error responses
 
