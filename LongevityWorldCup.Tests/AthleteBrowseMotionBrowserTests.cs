@@ -233,10 +233,14 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await page.EvaluateAsync("() => document.getElementById('athlete-stats').scrollIntoView()");
         var stickyNext = page.Locator("#modalStickyHeader [data-step=next]");
         await Assertions.Expect(stickyNext).ToBeVisibleAsync();
+        var stats = page.Locator("#athlete-stats");
+        var reading = await stats.EvaluateAsync<double>("e => e.getBoundingClientRect().top");
         await stickyNext.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[2]);
         await WaitForProfileAsync(page);
-        await Assertions.Expect(page.Locator(".modal-content > .athlete-steps [data-step=next]")).ToBeFocusedAsync();
+        // The next athlete opens at the same numbers, and the docked step keeps the focus.
+        Assert.InRange(await stats.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), reading - 2, reading + 2);
+        await Assertions.Expect(stickyNext).ToBeFocusedAsync();
         for (var index = 3; index <= 16; index++)
         {
             await page.Keyboard.PressAsync("ArrowRight");
