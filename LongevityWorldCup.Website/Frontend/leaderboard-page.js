@@ -3925,8 +3925,10 @@ let selectionReturn = null;
 let returningSelection = false;
 // A selection that showed nobody is not worth a way back.
 let selectionBoardEmpty = false;
-// Where the chip stood when it was pressed, for the chips it gives back.
+// Where the chip stood when it was pressed, and the order the chips it gives
+// back stood in before the clear.
 let selectionReturnFrom = null;
+let selectionReturnOrder = null;
 // The clear and its way back trade places under the pointer, so one gesture
 // must do one thing: the rest of a double click, or a second tap before the
 // first one's result has been seen, belongs to the press before.
@@ -4096,6 +4098,7 @@ function restoreLeaderboardSelection(event) {
     const place = !fromPanel && fromChip && chip?.getBoundingClientRect();
     const stayed = Math.abs(scrollY - (kept.scrolled ?? scrollY)) < 1;
     selectionReturnFrom = place?.width ? place : null;
+    selectionReturnOrder = kept.chips.map(([key]) => key);
     endSelectionReturn();
     const wanted = new Set(kept.checked.map(([name, value]) => `${name}\n${value}`));
     for (const input of runtimeRoot.querySelectorAll(selectionFilterInputs)) input.checked = wanted.has(`${input.name}\n${input.value}`);
@@ -4111,6 +4114,7 @@ function restoreLeaderboardSelection(event) {
     } finally {
         returningSelection = false;
         selectionReturnFrom = null;
+        selectionReturnOrder = null;
     }
     // The board writes its own form of the address. Land on the one the
     // clear left, unless the visitor has ordered the board differently since.
@@ -4223,6 +4227,14 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         }
         if (!button.parentNode) chips.insertBefore(button, chips.children[index] ?? null);
         choice.button = button;
+    }
+    // The chips come back in the order they stood in before the clear.
+    if (returningSelection && selectionReturnOrder) {
+        const buttons = new Map(choices.map(choice => [choice.key, choice.button]));
+        for (const key of selectionReturnOrder) {
+            const button = buttons.get(key);
+            if (button && !previous.has(key)) chips.append(button);
+        }
     }
     const clear = getRuntimeElementById('clearLeaderboardSelection');
     if (clear.disabled) clear.disabled = false;
