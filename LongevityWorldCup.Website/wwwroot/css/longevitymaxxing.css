@@ -57,7 +57,6 @@
 .lmx-question-preview-item[data-key="sleep"],
 .lmx-dashboard-category.sleep,
 .lmx-question[data-key="sleep"],
-.lmx-quote-dialog[data-quote-bucket="sleep"],
 .lmx-habit-key [data-key="sleep"] {
     --lmx-category-accent: var(--lmx-sleep-accent);
     --lmx-category-deep: var(--lmx-sleep-deep);
@@ -68,7 +67,6 @@
 .lmx-question-preview-item[data-key="exercise"],
 .lmx-dashboard-category.exercise,
 .lmx-question[data-key="exercise"],
-.lmx-quote-dialog[data-quote-bucket="exercise"],
 .lmx-habit-key [data-key="exercise"] {
     --lmx-category-accent: var(--lmx-exercise-accent);
     --lmx-category-deep: var(--lmx-exercise-deep);
@@ -79,7 +77,6 @@
 .lmx-question-preview-item[data-key="nutrition"],
 .lmx-dashboard-category.nutrition,
 .lmx-question[data-key="nutrition"],
-.lmx-quote-dialog[data-quote-bucket="nutrition"],
 .lmx-habit-key [data-key="nutrition"] {
     --lmx-category-accent: var(--lmx-nutrition-accent);
     --lmx-category-deep: var(--lmx-nutrition-deep);
@@ -90,7 +87,6 @@
 .lmx-question-preview-item[data-key="vices"],
 .lmx-dashboard-category.vices,
 .lmx-question[data-key="vices"],
-.lmx-quote-dialog[data-quote-bucket="vices"],
 .lmx-habit-key [data-key="vices"] {
     --lmx-category-accent: var(--lmx-vices-accent);
     --lmx-category-deep: var(--lmx-vices-deep);
@@ -2326,7 +2322,6 @@ body.lmx-checkin-dialog-open{
 }
 
 .lmx-quote-dialog {
-    --lmx-quote-tone: var(--lmx-category-deep, #3730a3);
     --lmx-quote-padding: clamp(1rem, 3vw, 1.75rem);
     container-type: inline-size;
     width: min(43rem, 100% - 24px);
@@ -2343,12 +2338,6 @@ body.lmx-checkin-dialog-open{
 .lmx-quote-dialog::backdrop {
     background: var(--lwc-elevation-scrim-solid);
     backdrop-filter: blur(3px);
-}
-
-@media (prefers-color-scheme: dark) {
-    .lmx-quote-dialog {
-        --lmx-quote-tone: color-mix(in srgb, var(--lmx-category-accent, #6366f1) 40%, var(--lmx-ink));
-    }
 }
 
 .lmx-quote-dialog-card {
@@ -2370,26 +2359,6 @@ body.lmx-checkin-dialog-open{
     padding: var(--lmx-quote-padding);
     overflow-y: auto;
     overscroll-behavior: contain;
-}
-
-.lmx-quote-context {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    font-size: var(--lwc-type-sm);
-    font-weight: 700;
-    line-height: 1.35;
-    color: var(--lmx-quote-tone);
-}
-
-.lmx-quote-context i {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 1.9rem;
-    height: 1.9rem;
-    border-radius: 50%;
-    background: rgba(var(--lmx-category-soft, 99, 102, 241), 0.12);
 }
 
 .lmx-quote-dialog blockquote {

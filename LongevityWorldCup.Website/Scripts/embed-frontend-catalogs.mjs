@@ -13,15 +13,14 @@ function embed(catalogName, scriptName, marker, prepare = data => data) {
     writeFileSync(output, source.replace(marker, () => JSON.stringify(data)));
 }
 
-// Resolve credits once so a check-in can show the quote and its source even
-// when the live athlete directory (portraits and rankings) is unavailable.
+// Resolve quote credits and source links once at build time.
 function prepareQuotes(catalog) {
     const stories = readJson("../wwwroot/assets/athlete-media.json");
     const texts = new Set();
     const quotes = {};
     for (const bucket of ["sleep", "exercise", "nutrition", "vices", "mindset"]) {
         if (!catalog[bucket]?.length) throw new Error(`Missing quotes for ${bucket}.`);
-        quotes[bucket] = catalog[bucket].map(({ athlete, story, startSeconds, context, text }) => {
+        quotes[bucket] = catalog[bucket].map(({ athlete, story, startSeconds, text }) => {
             const media = stories.find(item => item.id === story || item.formerIds?.includes(story));
             if (!media || !Object.hasOwn(media.credits, athlete)) {
                 throw new Error(`Invalid quote source for ${athlete} in ${story}.`);
@@ -37,12 +36,12 @@ function prepareQuotes(catalog) {
             }
             const profile = readJson(`../wwwroot/athletes/${athlete}/athlete.json`);
             const athleteName = profile.DisplayName || profile.Name;
-            if (!athleteName || !context?.trim() || !text?.trim() || texts.has(text)) {
+            if (!athleteName || !text?.trim() || texts.has(text)) {
                 throw new Error(`Incomplete or duplicate quote in ${story}: ${text}`);
             }
             texts.add(text);
             return {
-                context, text, athleteName, athleteSlug: athlete,
+                text, athleteName, athleteSlug: athlete,
                 sourceUrl: source.href, sourceName: media.source, kind: media.kind, format: media.format
             };
         });

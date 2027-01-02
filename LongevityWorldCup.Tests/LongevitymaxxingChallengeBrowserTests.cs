@@ -432,88 +432,46 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
     }
 
     [Fact]
-    public async Task QuoteDialogSourceLinksAndActions_MeetContrastForEveryThemeAndCategory()
+    public async Task QuoteDialogSourceLinksAndActions_MeetContrastForEveryTheme()
     {
-        var app = App;
-        var browser = Browser;
-
         foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
         {
-            await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+            await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
             {
-                BaseURL = app.BaseAddress.ToString(),
-                ColorScheme = scheme,
-                Locale = "en-US",
-                ViewportSize = new ViewportSize { Width = 390, Height = 844 }
+                ColorScheme = scheme, ReducedMotion = ReducedMotion.Reduce,
+                ViewportSize = new() { Width = 390, Height = 844 }
             });
-            await RouteChallengeResourcesAsync(context);
-            var page = await context.NewPageAsync();
-            await page.RouteAsync(
-                "**/api/longevitymaxxing/state",
-                route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-            await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-            await page.Locator(".lmx-page").WaitForAsync();
+            var page = await OpenNutritionQuoteAsync(context);
+            var link = page.Locator("#lmxQuoteDialog .lmx-quote-athlete a");
+            var action = page.Locator("#lmxQuoteDialog .lmx-button");
+            await link.WaitForAsync();
 
-            foreach (var bucket in new[] { "sleep", "exercise", "nutrition", "vices", "mindset" })
-            {
-                await page.EvaluateAsync(
-                    """
-                    bucket => {
-                        document.getElementById('contrastQuoteDialog')?.remove();
-                        const dialog = document.createElement('dialog');
-                        dialog.id = 'contrastQuoteDialog';
-                        dialog.className = 'lmx-quote-dialog';
-                        dialog.dataset.quoteBucket = bucket;
-                        dialog.innerHTML = `
-                            <div class="lmx-quote-dialog-card">
-                                <div class="lmx-quote-dialog-main">
-                                    <div class="lmx-quote-context">Starting strength training at 72</div>
-                                    <div class="lmx-quote-source">
-                                        <span class="lmx-quote-athlete"><a href="#athlete">Quoted athlete</a></span>
-                                    </div>
-                                </div>
-                                <div class="lmx-quote-dialog-actions">
-                                    <a class="lmx-quote-link" href="#source">Read article</a>
-                                    <button class="lmx-button" type="button">OK</button>
-                                </div>
-                            </div>`;
-                        document.body.append(dialog);
-                        dialog.showModal();
-                    }
-                    """,
-                    bucket);
+            var linkDefault = await BrowserContrast.MeasureVisibleTextAsync(
+                page,
+                "#lmxQuoteDialog .lmx-quote-athlete a");
+            var actionDefault = await BrowserContrast.MeasureVisibleTextAsync(
+                page,
+                "#lmxQuoteDialog .lmx-button");
+            Assert.Single(linkDefault);
+            Assert.Single(actionDefault);
+            BrowserContrast.AssertMinimum($"{scheme} quote link", linkDefault);
+            BrowserContrast.AssertMinimum($"{scheme} quote action", actionDefault);
+            BrowserContrast.AssertMinimum($"{scheme} quote rank",
+                await BrowserContrast.MeasureVisibleTextAsync(page, "#lmxQuoteDialog .lmx-quote-rank"));
+            BrowserContrast.AssertMinimum($"{scheme} quote source",
+                await BrowserContrast.MeasureVisibleTextAsync(page, "#lmxQuoteDialog .lmx-quote-link"));
 
-                var link = page.Locator("#contrastQuoteDialog .lmx-quote-athlete a");
-                var action = page.Locator("#contrastQuoteDialog .lmx-button");
-                await link.WaitForAsync();
+            await link.HoverAsync();
+            var linkHover = await BrowserContrast.MeasureVisibleTextAsync(
+                page,
+                "#lmxQuoteDialog .lmx-quote-athlete a");
+            BrowserContrast.AssertMinimum($"{scheme} quote link hover", linkHover);
 
-                var linkDefault = await BrowserContrast.MeasureVisibleTextAsync(
-                    page,
-                    "#contrastQuoteDialog .lmx-quote-athlete a");
-                var actionDefault = await BrowserContrast.MeasureVisibleTextAsync(
-                    page,
-                    "#contrastQuoteDialog .lmx-button");
-                Assert.Single(linkDefault);
-                Assert.Single(actionDefault);
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote link", linkDefault);
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote action", actionDefault);
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote context",
-                    await BrowserContrast.MeasureVisibleTextAsync(page, "#contrastQuoteDialog .lmx-quote-context"));
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote source",
-                    await BrowserContrast.MeasureVisibleTextAsync(page, "#contrastQuoteDialog .lmx-quote-link"));
-
-                await link.HoverAsync();
-                var linkHover = await BrowserContrast.MeasureVisibleTextAsync(
-                    page,
-                    "#contrastQuoteDialog .lmx-quote-athlete a");
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote link hover", linkHover);
-
-                await action.HoverAsync();
-                var actionHover = await BrowserContrast.MeasureVisibleTextAsync(
-                    page,
-                    "#contrastQuoteDialog .lmx-button");
-                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote action hover", actionHover);
-            }
+            await action.HoverAsync();
+            var actionHover = await BrowserContrast.MeasureVisibleTextAsync(
+                page,
+                "#lmxQuoteDialog .lmx-button");
+            BrowserContrast.AssertMinimum($"{scheme} quote action hover", actionHover);
         }
     }
 

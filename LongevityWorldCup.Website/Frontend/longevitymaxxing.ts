@@ -1,5 +1,4 @@
 interface ChallengeQuote {
-    context: string;
     text: string;
     athleteName: string;
     athleteSlug: string;
@@ -505,6 +504,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         legalName: string;
         slug: string;
         profilePic: string;
+        fullProfilePic: string;
     }
 
     interface AthleteSelectorController {
@@ -516,66 +516,6 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         setValue: (value: string) => void;
     }
 
-    interface DateOfBirthParts {
-        Year: number;
-        Month: number;
-        Day: number;
-    }
-
-    interface BiomarkerEntry {
-        Date: string;
-        Wbc1000cellsuL: number | null;
-        LymPc: number | null;
-        NeutrophilPc: number | null;
-        MonocytePc: number | null;
-        Rbc10e12L: number | null;
-        McvFL: number | null;
-        MchPg: number | null;
-        RdwPc: number | null;
-        AlbGL: number | null;
-        AltUL: number | null;
-        AlpUL: number | null;
-        GgtUL: number | null;
-        UreaMmolL: number | null;
-        CreatUmolL: number | null;
-        CystatinCMgL: number | null;
-        GluMmolL: number | null;
-        Hba1cMmolMol: number | null;
-        CholesterolMmolL: number | null;
-        ApoA1GL: number | null;
-        CrpMgL: number | null;
-        ShbgNmolL: number | null;
-        VitaminDNmolL: number | null;
-    }
-
-    interface CompletePhenoBiomarkerEntry extends BiomarkerEntry {
-        Wbc1000cellsuL: number;
-        LymPc: number;
-        McvFL: number;
-        RdwPc: number;
-        AlbGL: number;
-        AlpUL: number;
-        CreatUmolL: number;
-        GluMmolL: number;
-        CrpMgL: number;
-    }
-
-    interface CompleteBortzBiomarkerEntry extends CompletePhenoBiomarkerEntry {
-        NeutrophilPc: number;
-        MonocytePc: number;
-        Rbc10e12L: number;
-        MchPg: number;
-        AltUL: number;
-        GgtUL: number;
-        UreaMmolL: number;
-        CystatinCMgL: number;
-        Hba1cMmolMol: number;
-        CholesterolMmolL: number;
-        ApoA1GL: number;
-        ShbgNmolL: number;
-        VitaminDNmolL: number;
-    }
-
     interface AthleteRecord {
         Name?: string;
         DisplayName?: string;
@@ -583,99 +523,11 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         ProfilePic?: string;
         ProfilePicLeaderboardThumb?: string;
         ProfilePicThumb?: string;
-        DateOfBirth?: DateOfBirthParts;
-        Biomarkers?: BiomarkerEntry[];
-        Division?: string;
-        ExclusiveLeague?: string | null;
-        CrowdAge?: number | null;
-        CrowdCount?: number | null;
-        PhenoAgeImprovementFromWorst?: number | null;
-        BortzAgeImprovementFromWorst?: number | null;
     }
 
-    interface QuoteAthlete {
-        name: string;
-        legalName: string;
-        slug: string;
-        profilePic: string;
-        dateOfBirth: Date;
-        chronologicalAge: number;
-        crowdAge: number | null;
-        generation: string;
-        division: string;
-        exclusiveLeague: string;
-        rank?: number | null;
-        ageReduction: number | null;
-        ageReductionPercent: number | null;
-        lowestPhenoAge: number;
-        chronoAtLowestPhenoAge: number;
-        bortzAgeReduction: number | null;
-        lowestBortzAge: number | null;
-        chronoAtLowestBortzAge: number | null;
-        phenoAgeImprovement: number | null;
-        bortzAgeImprovement: number | null;
-        crowdAgeReduction: number | null;
-        crowdCount: number;
-        bestRankCandidates: QuoteRankCandidate[];
-    }
-
-    interface QuoteRankCandidate {
-        key: string;
-        rank: number;
-        leagueName: string;
-        leagueLabel: string;
-        leagueLabelHtml: string | null;
-        leagueType: string;
-        href: string | null;
-        targetBlank: boolean;
-        tiePriority: number;
-    }
-
-    interface QuoteRankCandidateInput {
-        rank?: number | null;
-        leagueName?: string | null;
-        leagueLabel?: string | null;
-        leagueLabelHtml?: string | null;
-        leagueType?: string | null;
-        href?: string | null;
-        targetBlank?: boolean;
-        tiePriority?: number;
-    }
-
-    interface QuoteSubmissionAge {
-        submittedAt: Date;
-        index: number;
-    }
-
-    interface QuotePhenoStats {
-        lowestPhenoAge: number;
-        chronoAtLowestPhenoAge: number;
-        ageReduction: number | null;
-        ageReductionPercent: number | null;
-        phenoAgeImprovement: number | null;
-    }
-
-    interface QuoteBortzStats {
-        lowestBortzAge: number | null;
-        chronoAtLowestBortzAge: number | null;
-        bortzAgeReduction: number | null;
-        bortzAgeImprovement: number | null;
-    }
-
-    interface PhenoAgeApi {
-        calculatePhenoAge(values: number[]): number;
-    }
-
-    interface BortzAgeApi {
-        calculateBortzAge(age: number, values: number[]): number;
-    }
-
-    interface SharedWindowApi {
-        PhenoAge?: PhenoAgeApi;
-        BortzAge?: BortzAgeApi;
-        calculateAgeAtDate?: (birthDate: Date, atDate: Date) => number;
-        getGeneration?: (birthYear: number) => string;
-        slugifyName?: (name: string, encode?: boolean) => string;
+    interface RankedQuote {
+        quote: ChallengeQuote;
+        standing: BestLeagueRank;
     }
 
     interface RefreshPublicOptions {
@@ -714,7 +566,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         { key: "vices", icon: "fa-shield-halved", title: "Vices", text: "Were your vices under control yesterday?" }
     ];
     const LMX_QUOTES: Readonly<Record<QuoteBucket, readonly ChallengeQuote[]>> = EMBEDDED_CHALLENGE_QUOTES;
-    const CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT = 100;
+    const MAX_QUOTE_RANK = 10;
     const ATHLETE_PLACEHOLDER_IMAGE = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content
         || "/assets/content-images/play-athlete-placeholder.webp";
     const FALLBACK_TIME_ZONES = [
@@ -812,7 +664,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let athleteDirectory: AthleteOption[] = [];
     let athleteDirectoryPromise: Promise<AthleteOption[]> | null = null;
     let athleteDirectoryState: "loading" | "ready" | "error" = "loading";
-    let quoteAthleteResults: QuoteAthlete[] = [];
+    let quoteRanks: ReadonlyMap<string, BestLeagueRank> = new Map();
     let boardScrollObserver: ResizeObserver | null = null;
     let boardScrollObservedElement: Element | null = null;
     let mobileLeaderboardMedia: MediaQueryList | null = null;
@@ -860,41 +712,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let timeZoneOffsetMinute = -1;
     const quoteHistory = new Map<QuoteBucket, Set<number>>();
     let lastQuoteAthlete = safeStorageGet("lmxLastQuoteAthlete");
-    let activeQuote: ChallengeQuote | null = null;
     let adviceStoryDraft: { id: string; body: string } | null = null;
     let adviceCheckInEditing: { participantId: string; adviceId: string; challengeDay: number } | null = null;
     let adviceStorySaving = false;
 
-
-    function readSharedWindowApi(): SharedWindowApi {
-        const api: SharedWindowApi = {};
-        if ("PhenoAge" in window && isPhenoAgeApi(window.PhenoAge)) api.PhenoAge = window.PhenoAge;
-        if ("BortzAge" in window && isBortzAgeApi(window.BortzAge)) api.BortzAge = window.BortzAge;
-        if ("calculateAgeAtDate" in window && isAgeAtDateFunction(window.calculateAgeAtDate)) api.calculateAgeAtDate = window.calculateAgeAtDate;
-        if ("getGeneration" in window && isGenerationFunction(window.getGeneration)) api.getGeneration = window.getGeneration;
-        if ("slugifyName" in window && isSlugifyFunction(window.slugifyName)) api.slugifyName = window.slugifyName;
-        return api;
-    }
-
-    function isPhenoAgeApi(value: unknown): value is PhenoAgeApi {
-        return hasProperties(value, "calculatePhenoAge") && typeof value.calculatePhenoAge === "function";
-    }
-
-    function isBortzAgeApi(value: unknown): value is BortzAgeApi {
-        return hasProperties(value, "calculateBortzAge") && typeof value.calculateBortzAge === "function";
-    }
-
-    function isAgeAtDateFunction(value: unknown): value is (birthDate: Date, atDate: Date) => number {
-        return typeof value === "function";
-    }
-
-    function isGenerationFunction(value: unknown): value is (birthYear: number) => string {
-        return typeof value === "function";
-    }
-
-    function isSlugifyFunction(value: unknown): value is (name: string, encode?: boolean) => string {
-        return typeof value === "function";
-    }
 
     function requiredElement<T extends HTMLElement>(id: string, expected: abstract new (...args: never[]) => T): T {
         const element = document.getElementById(id);
@@ -3247,7 +3068,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function syncCheckInDialog(): void {
-        if (activeQuote) return;
+        if (optionalElement("lmxQuoteDialog", HTMLDialogElement)?.open) return;
         const correctingAdviceScore = getAdviceCheckInBeingCorrected() !== null;
         if (participantState?.pendingAdvicePrompt && !correctingAdviceScore) { closeCheckInDialog(false, false); return; }
         const currentParticipantState = participantState;
@@ -6755,27 +6576,33 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return worst.length === 1 && soleWorst ? soleWorst.key : "mindset";
     }
 
-    function pickQuote(bucket: QuoteBucket): ChallengeQuote {
-        const quotes = LMX_QUOTES[bucket];
+    function pickQuote(bucket: QuoteBucket): RankedQuote | null {
+        // Keep the original catalog positions stable across changes in league standings.
+        const eligible = LMX_QUOTES[bucket].flatMap((quote, index) => {
+            const standing = quoteRanks.get(quote.athleteSlug);
+            return standing?.leagueLabel && Number.isInteger(standing.rank) && standing.rank >= 1 && standing.rank <= MAX_QUOTE_RANK
+                ? [{ quote, standing, index }] : [];
+        });
+        if (!eligible.length) return null;
+
         const key = "lmxQuotes." + bucket;
         // Remember only positions in this topic's rotation, never answers or dates.
         // Keep the same behavior within this page if storage is unavailable.
         const seen = quoteHistory.get(bucket) ?? new Set(safeStorageGet(key)?.split(",").map(Number));
-        let options = quotes.map((_, index) => index).filter(index => !seen.has(index));
+        let options = eligible.filter(item => !seen.has(item.index));
         if (!options.length) {
             seen.clear();
-            options = quotes.map((_, index) => index);
+            options = eligible;
         }
-        const otherAthletes = options.filter(index => quotes[index]?.athleteSlug !== lastQuoteAthlete);
+        const otherAthletes = options.filter(item => item.quote.athleteSlug !== lastQuoteAthlete);
         const choices = otherAthletes.length ? otherAthletes : options;
-        const index = choices[Math.floor(Math.random() * choices.length)]!;
-        const quote = quotes[index]!;
-        seen.add(index);
+        const selected = choices[Math.floor(Math.random() * choices.length)]!;
+        seen.add(selected.index);
         quoteHistory.set(bucket, seen);
         safeStorageSet(key, [...seen].join(","));
-        lastQuoteAthlete = quote.athleteSlug;
+        lastQuoteAthlete = selected.quote.athleteSlug;
         safeStorageSet("lmxLastQuoteAthlete", lastQuoteAthlete);
-        return quote;
+        return selected;
     }
 
     function quoteSourceLabel(quote: ChallengeQuote): string {
@@ -6788,18 +6615,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return quote.format === "interview" ? "Read interview" : "Read article";
     }
 
-    async function showRandomCheckInQuote(bucket: QuoteBucket): Promise<void> {
+    function showRandomCheckInQuote(bucket: QuoteBucket): void {
+        // Never interrupt a later check-in with a quote when a slow directory arrives.
+        const selected = pickQuote(bucket);
+        if (!selected) return;
+        const { quote, standing } = selected;
         closeCheckInDialog(false, false);
-        const quote = pickQuote(bucket);
         const dialog = ensureCheckInQuoteDialog();
         const text = requiredElement("lmxQuoteDialogText", HTMLQuoteElement);
         const athlete = requiredElement("lmxQuoteDialogAthlete", HTMLAnchorElement);
         const link = requiredElement("lmxQuoteDialogLink", HTMLAnchorElement);
-        activeQuote = quote;
         dialog.dataset.quoteBucket = bucket;
-        const icon = QUESTIONS.find(question => question.key === bucket)?.icon ?? "fa-brain";
-        requiredElement("lmxQuoteDialogContext", HTMLElement).innerHTML =
-            `<i class="fas ${icon}" aria-hidden="true"></i><span>${esc(quote.context)}</span>`;
         text.textContent = quote.text;
         text.cite = quote.sourceUrl;
         athlete.href = "/athlete/" + quote.athleteSlug;
@@ -6809,26 +6635,21 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         requiredElement("lmxQuoteDialogLinkLabel", HTMLElement).textContent = label;
         link.setAttribute("aria-label", `${label} on ${quote.sourceName}`);
         link.title = quote.sourceName;
-        updateQuoteAthlete(quote);
+        requiredElement("lmxQuoteDialogRank", HTMLElement).textContent =
+            `#${standing.rank} ${standing.leagueType === "flag" ? "for" : "in"} ${standing.leagueLabel}`;
+        updateQuotePortrait(quote);
         document.body.classList.add("lmx-quote-open");
         dialog.hidden = false;
         dialog.showModal();
         requiredElement("lmxQuoteDialogMain", HTMLElement).scrollTop = 0;
-
-        if (athleteDirectoryState !== "ready") {
-            await loadAthleteDirectory();
-            if (activeQuote === quote) updateQuoteAthlete(quote);
-        }
     }
 
-    function updateQuoteAthlete(quote: ChallengeQuote): void {
-        const athlete = quoteAthleteResults.find(row => row.slug === quote.athleteSlug);
-        const rank = computeQuoteAthleteBestRank(athlete ?? null);
-        requiredElement("lmxQuoteDialogRank", HTMLElement).textContent = formatQuoteRankText(rank);
+    function updateQuotePortrait(quote: ChallengeQuote): void {
         const portrait = requiredElement("lmxQuoteDialogPortrait", HTMLElement);
-        const thumbnail = athleteDirectory.find(row => row.slug === quote.athleteSlug)?.profilePic;
+        const athlete = athleteDirectory.find(row => row.slug === quote.athleteSlug);
+        const thumbnail = athlete?.profilePic;
         const compact = window.matchMedia("(max-width: 44rem), (max-height: 28rem)").matches;
-        const image = compact && thumbnail ? thumbnail : athlete?.profilePic || thumbnail;
+        const image = compact && thumbnail ? thumbnail : athlete?.fullProfilePic || thumbnail;
         const hasImage = image && !isPlaceholderProfileImage(image);
         portrait.dataset.lwcImageRole = hasImage ? "athlete" : "illustration";
         portrait.dataset.athleteName = quote.athleteName;
@@ -6840,12 +6661,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (existing) return existing;
 
         document.body.insertAdjacentHTML("beforeend", `
-            <dialog id="lmxQuoteDialog" class="lmx-quote-dialog" aria-labelledby="lmxQuoteDialogContext" aria-describedby="lmxQuoteDialogText lmxQuoteDialogSource">
+            <dialog id="lmxQuoteDialog" class="lmx-quote-dialog" aria-labelledby="lmxQuoteDialogAthlete" aria-describedby="lmxQuoteDialogText lmxQuoteDialogRank">
                 <div class="lmx-quote-dialog-card">
                     <div id="lmxQuoteDialogMain" class="lmx-quote-dialog-main">
-                        <div id="lmxQuoteDialogContext" class="lmx-quote-context"></div>
                         <blockquote id="lmxQuoteDialogText"></blockquote>
-                        <div id="lmxQuoteDialogSource" class="lmx-quote-source">
+                        <div class="lmx-quote-source">
                             <div id="lmxQuoteDialogPortrait" class="lmx-quote-portrait" aria-hidden="true"></div>
                             <div class="lmx-quote-athlete">
                                 <a id="lmxQuoteDialogAthlete" target="_blank" rel="noopener noreferrer"></a>
@@ -6867,7 +6687,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             </dialog>`);
         const dialog = requiredElement("lmxQuoteDialog", HTMLDialogElement);
         function closeQuote(): void {
-            activeQuote = null;
             dialog.close();
             dialog.hidden = true;
             document.body.classList.remove("lmx-quote-open");
@@ -6902,14 +6721,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (focusable.length && document.activeElement !== (event.shiftKey ? first : last)) return;
         event.preventDefault();
         (event.shiftKey ? last : first)?.focus();
-    }
-
-    function formatQuoteRankText(bestRank: QuoteRankCandidateInput | null): string {
-        if (!bestRank) return "";
-        const rank = toFiniteNumber(bestRank.rank);
-        if (rank === null) return "";
-        const label = String(bestRank.leagueLabel || bestRank.leagueName || "Ultimate League").trim();
-        return `#${Math.trunc(rank)} in ${label || "Ultimate League"}`;
     }
 
     async function submitCheckIn(form: HTMLFormElement): Promise<void> {
@@ -7039,7 +6850,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (stillOnSubmittedDay) selectedCheckInDay = !submittedDay.existing && !result.pendingAdvicePrompt && nextMissing
                 ? nextMissing.challengeDay : payload.challengeDay;
             renderAll();
-            if (quoteBucket && stillViewingSubmittedDay && !result.pendingAdvicePrompt) void showRandomCheckInQuote(quoteBucket);
+            if (quoteBucket && stillViewingSubmittedDay && !result.pendingAdvicePrompt) showRandomCheckInQuote(quoteBucket);
         } catch (err) {
             if (accessToken === currentAccessToken) {
                 const attempt = checkInSubmissions.get(key);
@@ -9704,12 +9515,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             })
             .then(data => {
                 const athletes = Array.isArray(data) ? data.filter(isAthleteRecord) : [];
-                quoteAthleteResults = buildQuoteAthleteResults(athletes);
+                void prepareQuoteRanks(athletes);
                 athleteDirectory = athletes
                     .map(a => ({
                         name: String(a.DisplayName || a.Name || "").trim(),
                         legalName: String(a.Name || "").trim(),
                         slug: String(a.AthleteSlug || "").trim(),
+                        fullProfilePic: String(a.ProfilePic || "").trim(),
                         profilePic: String(a.ProfilePicLeaderboardThumb || a.ProfilePicThumb || a.ProfilePic || "").trim()
                     }))
                     .filter(a => a.name && a.slug)
@@ -9729,705 +9541,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return athleteDirectoryPromise;
     }
 
-    function buildQuoteAthleteResults(athletes: AthleteRecord[]): QuoteAthlete[] {
-        const rows = (Array.isArray(athletes) ? athletes : [])
-            .map(buildQuoteAthleteRankRow)
-            .filter((athlete): athlete is QuoteAthlete => athlete !== null)
-            .sort(compareQuoteAthleteRank);
-
-        rows.forEach((athlete, index) => {
-            athlete.rank = index + 1;
-        });
-        assignQuoteBestRankCandidates(rows);
-        return rows;
-    }
-
-    function buildQuoteAthleteRankRow(athlete: AthleteRecord): QuoteAthlete | null {
-        const slug = String(athlete?.AthleteSlug || "").trim();
-        const name = String(athlete?.DisplayName || athlete?.Name || "").trim();
-        const legalName = String(athlete?.Name || "").trim();
-        const dob = parseQuoteDateOfBirth(athlete?.DateOfBirth);
-        if (!slug || !name || !dob) return null;
-
-        const now = new Date();
-        const chronologicalAge = calculateQuoteAgeAtDate(dob, now);
-        const phenoStats = calculateQuotePhenoStats(athlete, dob, chronologicalAge);
-        const bortzStats = calculateQuoteBortzStats(athlete, dob);
-        const crowdAge = toFiniteNumber(athlete.CrowdAge);
-        const crowdCount = Math.max(0, Math.trunc(toFiniteNumber(athlete.CrowdCount) || 0));
-        const crowdAgeReduction = crowdAge !== null && Number.isFinite(chronologicalAge)
-            ? crowdAge - chronologicalAge
-            : null;
-        const generationApi = readSharedWindowApi();
-        const generation = typeof generationApi.getGeneration === "function"
-            ? generationApi.getGeneration.call(window, dob.getFullYear())
-            : resolveQuoteGeneration(dob.getFullYear());
-
-        return {
-            name,
-            legalName,
-            slug,
-            profilePic: String(athlete.ProfilePic || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || "").trim(),
-            dateOfBirth: dob,
-            chronologicalAge,
-            crowdAge,
-            crowdCount,
-            crowdAgeReduction,
-            lowestBortzAge: bortzStats.lowestBortzAge,
-            chronoAtLowestBortzAge: bortzStats.chronoAtLowestBortzAge,
-            bortzAgeReduction: bortzStats.bortzAgeReduction,
-            bortzAgeImprovement: Number.isFinite(athlete.BortzAgeImprovementFromWorst)
-                ? Number(athlete.BortzAgeImprovementFromWorst)
-                : bortzStats.bortzAgeImprovement,
-            lowestPhenoAge: phenoStats.lowestPhenoAge,
-            chronoAtLowestPhenoAge: phenoStats.chronoAtLowestPhenoAge,
-            ageReduction: phenoStats.ageReduction,
-            ageReductionPercent: phenoStats.ageReductionPercent,
-            phenoAgeImprovement: Number.isFinite(athlete.PhenoAgeImprovementFromWorst)
-                ? Number(athlete.PhenoAgeImprovementFromWorst)
-                : phenoStats.phenoAgeImprovement,
-            division: String(athlete.Division || "").trim(),
-            generation,
-            exclusiveLeague: String(athlete.ExclusiveLeague || "").trim(),
-            bestRankCandidates: []
-        };
-    }
-
-    function calculateQuotePhenoStats(athlete: AthleteRecord, dob: Date, chronologicalAge: number): QuotePhenoStats {
-        let lowestPhenoAge = Infinity;
-        let bestAgeReduction = Infinity;
-        let chronoAtLowestPhenoAge = chronologicalAge;
-        const phenoAgeApi = readSharedWindowApi().PhenoAge;
-        const phenoSubmissionAges = quoteBiomarkers(athlete)
-            .filter(isQuoteCompleteBiomarkerSet)
-            .map((entry, index) => {
-                const submittedAt = parseQuoteDate(entry.Date) || new Date();
-                const ageAtEntry = calculateQuoteAgeAtDate(dob, submittedAt);
-                const values = [
-                    ageAtEntry,
-                    entry.AlbGL,
-                    entry.CreatUmolL,
-                    entry.GluMmolL,
-                    Math.log(entry.CrpMgL / 10),
-                    entry.Wbc1000cellsuL,
-                    entry.LymPc,
-                    entry.McvFL,
-                    entry.RdwPc,
-                    entry.AlpUL
-                ];
-                const phenoAge = phenoAgeApi && typeof phenoAgeApi.calculatePhenoAge === "function"
-                    ? phenoAgeApi.calculatePhenoAge(values)
-                    : NaN;
-                if (Number.isFinite(phenoAge)) bestAgeReduction = Math.min(bestAgeReduction, phenoAge - ageAtEntry);
-                if (Number.isFinite(phenoAge) && phenoAge < lowestPhenoAge) {
-                    lowestPhenoAge = phenoAge;
-                    chronoAtLowestPhenoAge = ageAtEntry;
-                }
-                return { submittedAt, index, phenoAge };
-            })
-            .filter(result => Number.isFinite(result.phenoAge));
-
-        if (!Number.isFinite(lowestPhenoAge)) {
-            lowestPhenoAge = chronologicalAge;
-            chronoAtLowestPhenoAge = chronologicalAge;
-        }
-
-        const ageReduction = Number.isFinite(bestAgeReduction) ? bestAgeReduction
-            : Number.isFinite(chronologicalAge) ? 0 : null;
-        const ageReductionPercent = Number.isFinite(lowestPhenoAge) && Number.isFinite(chronoAtLowestPhenoAge) && chronoAtLowestPhenoAge > 0
-            ? (1 - lowestPhenoAge / chronoAtLowestPhenoAge) * 100
-            : null;
-        let phenoAgeImprovement = null;
-        if (phenoSubmissionAges.length >= 2) {
-            const latest = phenoSubmissionAges.slice().sort(compareQuoteSubmissionDate).at(-1);
-            const worst = Math.max(...phenoSubmissionAges.map(result => result.phenoAge));
-            if (latest) phenoAgeImprovement = latest.phenoAge - worst;
-        }
-
-        return {
-            lowestPhenoAge,
-            chronoAtLowestPhenoAge,
-            ageReduction,
-            ageReductionPercent,
-            phenoAgeImprovement
-        };
-    }
-
-    function calculateQuoteBortzStats(athlete: AthleteRecord, dob: Date): QuoteBortzStats {
-        let lowestBortzAge = null;
-        let chronoAtLowestBortzAge = null;
-        let bortzAgeReduction = null;
-        let bortzAgeImprovement = null;
-        let bortzMin = Infinity;
-        let bestAgeReduction = Infinity;
-        const bortzAgeApi = readSharedWindowApi().BortzAge;
-
-        const bortzSubmissionAges = quoteBiomarkers(athlete)
-            .filter(isQuoteCompleteBortzBiomarkerSet)
-            .map((entry, index) => {
-                const submittedAt = parseQuoteDate(entry.Date) || new Date();
-                const ageAtEntry = calculateQuoteAgeAtDate(dob, submittedAt);
-                const values = buildQuoteBortzValues(entry, ageAtEntry);
-                const bortzAge = bortzAgeApi && typeof bortzAgeApi.calculateBortzAge === "function"
-                    ? bortzAgeApi.calculateBortzAge(ageAtEntry, values)
-                    : NaN;
-                if (Number.isFinite(bortzAge)) bestAgeReduction = Math.min(bestAgeReduction, bortzAge - ageAtEntry);
-                if (Number.isFinite(bortzAge) && bortzAge < bortzMin) {
-                    bortzMin = bortzAge;
-                    chronoAtLowestBortzAge = ageAtEntry;
-                }
-                return { submittedAt, index, bortzAge };
-            })
-            .filter(result => Number.isFinite(result.bortzAge));
-
-        if (Number.isFinite(bortzMin) && chronoAtLowestBortzAge !== null) {
-            lowestBortzAge = bortzMin;
-            bortzAgeReduction = bestAgeReduction;
-        }
-
-        if (bortzSubmissionAges.length >= 2) {
-            const latest = bortzSubmissionAges.slice().sort(compareQuoteSubmissionDate).at(-1);
-            const worst = Math.max(...bortzSubmissionAges.map(result => result.bortzAge));
-            if (latest) bortzAgeImprovement = latest.bortzAge - worst;
-        }
-
-        return {
-            lowestBortzAge,
-            chronoAtLowestBortzAge,
-            bortzAgeReduction,
-            bortzAgeImprovement
-        };
-    }
-
-    function quoteBiomarkers(athlete: AthleteRecord): BiomarkerEntry[] {
-        return Array.isArray(athlete?.Biomarkers) ? athlete.Biomarkers : [];
-    }
-
-    function isQuoteCompleteBiomarkerSet(entry: BiomarkerEntry): entry is CompletePhenoBiomarkerEntry {
-        const values = [
-            entry?.Wbc1000cellsuL,
-            entry?.LymPc,
-            entry?.McvFL,
-            entry?.RdwPc,
-            entry?.AlbGL,
-            entry?.AlpUL,
-            entry?.CreatUmolL,
-            entry?.GluMmolL,
-            entry?.CrpMgL
-        ];
-        return values.every(Number.isFinite) && Number(entry.CrpMgL) > 0;
-    }
-
-    function isQuoteCompleteBortzBiomarkerSet(entry: BiomarkerEntry): entry is CompleteBortzBiomarkerEntry {
-        if (!entry || !entry.Date) return false;
-        const values = [
-            entry.AlbGL,
-            entry.AlpUL,
-            entry.UreaMmolL,
-            entry.CholesterolMmolL,
-            entry.CreatUmolL,
-            entry.CystatinCMgL,
-            entry.Hba1cMmolMol,
-            entry.CrpMgL,
-            entry.GgtUL,
-            entry.Rbc10e12L,
-            entry.McvFL,
-            entry.RdwPc,
-            entry.Wbc1000cellsuL,
-            entry.MonocytePc,
-            entry.NeutrophilPc,
-            entry.LymPc,
-            entry.AltUL,
-            entry.ShbgNmolL,
-            entry.VitaminDNmolL,
-            entry.GluMmolL,
-            entry.MchPg,
-            entry.ApoA1GL
-        ];
-        return values.every(Number.isFinite) &&
-            Number(entry.CrpMgL) > 0 &&
-            Number(entry.GgtUL) > 0 &&
-            Number(entry.AltUL) > 0 &&
-            Number(entry.ShbgNmolL) > 0 &&
-            Number(entry.VitaminDNmolL) > 0;
-    }
-
-    function buildQuoteBortzValues(entry: CompleteBortzBiomarkerEntry, ageAtEntry: number): number[] {
-        const wbc = Number(entry.Wbc1000cellsuL);
-        const monocyteCount = wbc * Number(entry.MonocytePc) / 100;
-        const neutrophilCount = wbc * Number(entry.NeutrophilPc) / 100;
-        return [
-            ageAtEntry,
-            entry.AlbGL,
-            entry.AlpUL,
-            entry.UreaMmolL,
-            entry.CholesterolMmolL,
-            entry.CreatUmolL,
-            entry.CystatinCMgL,
-            entry.Hba1cMmolMol,
-            entry.CrpMgL,
-            entry.GgtUL,
-            entry.Rbc10e12L,
-            entry.McvFL,
-            entry.RdwPc,
-            monocyteCount,
-            neutrophilCount,
-            entry.LymPc,
-            entry.AltUL,
-            entry.ShbgNmolL,
-            entry.VitaminDNmolL,
-            entry.GluMmolL,
-            entry.MchPg,
-            entry.ApoA1GL
-        ];
-    }
-
-    function buildQuoteViewHref(view: string): string {
-        return `/league/${encodeURIComponent(String(view || "").trim())}`;
-    }
-
-    function buildQuoteFiltersHref(filters: string | string[]): string {
-        const values = (Array.isArray(filters) ? filters : [filters])
-            .map(value => String(value || "").trim())
-            .filter(Boolean)
-            .map(value => quoteSlugifyName(value, true));
-        return values.length ? `/league/${values.join("/")}` : "/leaderboard";
-    }
-
-    function quoteSlugifyName(name: string, encode: boolean): string {
-        const slugifyName = readSharedWindowApi().slugifyName;
-        if (typeof slugifyName === "function") {
-            return slugifyName.call(window, name, encode);
-        }
-
-        const normalized = String(name || "")
-            .trim()
-            .toLowerCase()
-            .normalize("NFKD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/\s+/g, "-")
-            .replace(/[^a-z0-9-]/g, "")
-            .replace(/-+/g, "-")
-            .replace(/^-|-$/g, "");
-        return encode ? encodeURIComponent(normalized) : decodeURIComponent(normalized);
-    }
-
-    function assignQuoteBestRankCandidates(athletes: QuoteAthlete[]): void {
-        const rows = Array.isArray(athletes) ? athletes : [];
-        rows.forEach(athlete => {
-            athlete.bestRankCandidates = [];
-            if (isFiniteNumber(athlete.rank)) {
-                addQuoteBestRankCandidate(athlete, {
-                    rank: athlete.rank,
-                    leagueName: "Ultimate League",
-                    leagueLabel: "Ultimate League",
-                    leagueType: "ultimate",
-                    href: "/leaderboard",
-                    targetBlank: true,
-                    tiePriority: 0
-                });
+    async function prepareQuoteRanks(athletes: AthleteRecord[]): Promise<void> {
+        // Ranking depends on the same clocks and league rules as the athlete dialog.
+        // Directory search and check-ins remain usable even if those modules fail.
+        try {
+            await Promise.all([window.modulesReady, window.athleteDialogModulesReady]);
+            if (window.LwcLeaderboardBestRank) {
+                quoteRanks = window.LwcLeaderboardBestRank.bestRanksBySlug(athletes);
             }
-        });
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(rows, hasQuoteBortzRankData, compareQuoteAthleteRank),
-            () => ({
-                leagueName: "Bortz Age",
-                leagueLabel: "Bortz Age leaderboard",
-                leagueType: "bortz",
-                href: buildQuoteViewHref("bortz"),
-                tiePriority: 10
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(rows, athlete => Number.isFinite(athlete.ageReduction), compareQuoteAthleteRankPhenoOnly),
-            () => ({
-                leagueName: "Pheno Age",
-                leagueLabel: "Pheno Age leaderboard",
-                leagueType: "pheno",
-                href: buildQuoteViewHref("pheno"),
-                tiePriority: 11
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(rows, athlete => !hasQuoteBortzRankData(athlete), compareQuoteAthleteRankPhenoOnly),
-            () => ({
-                leagueName: "Amateur League",
-                leagueLabel: "Amateur League",
-                leagueType: "amateur",
-                href: buildQuoteFiltersHref("Amateur"),
-                targetBlank: true,
-                tiePriority: -1
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(rows, athlete => Number.isFinite(athlete.phenoAgeImprovement), compareQuoteAthleteRankPhenoImprovement),
-            () => ({
-                leagueName: "Pheno Improvement",
-                leagueLabel: "Pheno Improvement leaderboard",
-                leagueType: "pheno-improvement",
-                href: buildQuoteViewHref("improvement"),
-                tiePriority: 12
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(rows, athlete => Number.isFinite(athlete.bortzAgeImprovement), compareQuoteAthleteRankBortzImprovement),
-            () => ({
-                leagueName: "Bortz Improvement",
-                leagueLabel: "Bortz Improvement leaderboard",
-                leagueType: "bortz-improvement",
-                href: buildQuoteViewHref("bortz-improvement"),
-                tiePriority: 12
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            sortedQuoteRankableAthletes(
-                rows,
-                athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT && Number.isFinite(athlete.crowdAgeReduction),
-                compareQuoteAthleteRankCrowdAge),
-            () => ({
-                leagueName: "Crowd Age",
-                leagueLabel: "Crowd Age leaderboard",
-                leagueType: "crowd",
-                href: buildQuoteViewHref("crowd"),
-                tiePriority: 13
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            orderByQuoteNumberDesc(
-                rows.filter(athlete => Number.isFinite(athlete.ageReductionPercent)),
-                athlete => athlete.ageReductionPercent),
-            () => ({
-                leagueName: "Pheno pace of aging",
-                leagueLabel: "Pheno pace of aging ranking",
-                leagueType: "pheno-pace",
-                tiePriority: 14
-            })
-        );
-
-        assignQuoteRankedBestCandidates(
-            orderByQuoteNumberAsc(
-                rows.filter(athlete => quoteBortzPace(athlete) !== null),
-                quoteBortzPace),
-            () => ({
-                leagueName: "Bortz pace of aging",
-                leagueLabel: "Bortz pace of aging ranking",
-                leagueType: "bortz-pace",
-                tiePriority: 14
-            })
-        );
-
-        const addGroupedRanks = <T extends string>(
-            values: T[],
-            predicate: (athlete: QuoteAthlete, value: T) => boolean,
-            comparator: (a: QuoteAthlete, b: QuoteAthlete) => number,
-            candidateFactory: (athlete: QuoteAthlete, value: T) => QuoteRankCandidateInput
-        ): void => {
-            values.filter(Boolean).forEach(value => {
-                assignQuoteRankedBestCandidates(
-                    sortedQuoteRankableAthletes(rows, athlete => predicate(athlete, value), comparator),
-                    athlete => candidateFactory(athlete, value)
-                );
-            });
-        };
-
-        const divisions = [...new Set(rows.map(athlete => athlete.division).filter(Boolean))];
-        addGroupedRanks(
-            divisions,
-            (athlete, division) => athlete.division === division,
-            compareQuoteAthleteRank,
-            (_athlete, division) => ({
-                leagueName: division,
-                leagueLabel: `${division} League`,
-                leagueType: "division",
-                href: `/league/${quoteSlugifyName(division, true)}`,
-                tiePriority: 20
-            })
-        );
-
-        const generations = [...new Set(rows.map(athlete => athlete.generation).filter(Boolean))];
-        addGroupedRanks(
-            generations,
-            (athlete, generation) => athlete.generation === generation,
-            compareQuoteAthleteRank,
-            (_athlete, generation) => ({
-                leagueName: generation,
-                leagueLabel: `${generation} League`,
-                leagueType: "generation",
-                href: `/league/${quoteSlugifyName(generation, true)}`,
-                tiePriority: 21
-            })
-        );
-
-        divisions.forEach(division => {
-            generations.forEach(generation => {
-                assignQuoteRankedBestCandidates(
-                    sortedQuoteRankableAthletes(
-                        rows,
-                        athlete => athlete.division === division && athlete.generation === generation,
-                        compareQuoteAthleteRank),
-                    () => ({
-                        leagueName: `${generation}_${division}`,
-                        leagueLabel: `${generation} ${division} League`,
-                        leagueType: "combination",
-                        href: buildQuoteFiltersHref([generation, division]),
-                        tiePriority: 22
-                    })
-                );
-            });
-        });
-
-        const exclusiveLeagues = [...new Set(rows.map(athlete => athlete.exclusiveLeague).filter(Boolean))];
-        addGroupedRanks(
-            exclusiveLeagues,
-            (athlete, exclusiveLeague) => athlete.exclusiveLeague === exclusiveLeague,
-            compareQuoteAthleteRank,
-            (_athlete, exclusiveLeague) => ({
-                leagueName: exclusiveLeague,
-                leagueLabel: `${exclusiveLeague} League`,
-                leagueType: "exclusive",
-                href: exclusiveLeague === "Prosperan"
-                    ? "/league/prosperan"
-                    : buildQuoteFiltersHref(exclusiveLeague),
-                tiePriority: 23
-            })
-        );
-    }
-
-    function addQuoteBestRankCandidate(athlete: QuoteAthlete, candidate: QuoteRankCandidateInput): void {
-        if (!athlete || !candidate) return;
-
-        const rank = Number(candidate.rank);
-        if (!Number.isFinite(rank) || rank < 1) return;
-
-        const normalized: Omit<QuoteRankCandidate, "key"> = {
-            rank,
-            leagueName: String(candidate.leagueName || candidate.leagueLabel || "").trim(),
-            leagueLabel: String(candidate.leagueLabel || candidate.leagueName || "").trim(),
-            leagueLabelHtml: candidate.leagueLabelHtml || null,
-            leagueType: String(candidate.leagueType || "other").trim(),
-            href: candidate.href || null,
-            targetBlank: !!candidate.targetBlank,
-            tiePriority: isFiniteNumber(candidate.tiePriority) ? candidate.tiePriority : 100
-        };
-        if (!normalized.leagueName && !normalized.leagueLabel) return;
-
-        if (!Array.isArray(athlete.bestRankCandidates)) {
-            athlete.bestRankCandidates = [];
+        } catch {
+            quoteRanks = new Map();
         }
-
-        const key = `${normalized.leagueType}|${normalized.leagueName || normalized.leagueLabel}`;
-        const existingIndex = athlete.bestRankCandidates.findIndex(item => item.key === key);
-        if (existingIndex >= 0) {
-            const existing = athlete.bestRankCandidates[existingIndex];
-            if (existing && compareQuoteBestRankCandidates(normalized, existing) < 0) {
-                athlete.bestRankCandidates[existingIndex] = { ...normalized, key };
-            }
-            return;
-        }
-
-        athlete.bestRankCandidates.push({ ...normalized, key });
-    }
-
-    function compareQuoteBestRankCandidates(a: Omit<QuoteRankCandidate, "key"> | QuoteRankCandidate, b: Omit<QuoteRankCandidate, "key"> | QuoteRankCandidate): number {
-        if (!a) return 1;
-        if (!b) return -1;
-
-        if (a.rank !== b.rank) return a.rank - b.rank;
-        if (a.tiePriority !== b.tiePriority) return a.tiePriority - b.tiePriority;
-        return String(a.leagueLabel || a.leagueName || "").localeCompare(String(b.leagueLabel || b.leagueName || ""));
-    }
-
-    function computeQuoteAthleteBestRank(athlete: QuoteAthlete | AthleteOption | null): QuoteRankCandidateInput | null {
-        if (!athlete || !("bestRankCandidates" in athlete)) return null;
-        const candidates = Array.isArray(athlete.bestRankCandidates) ? athlete.bestRankCandidates : [];
-        if (!candidates.length && isFiniteNumber(athlete.rank)) {
-            return {
-                rank: athlete.rank,
-                leagueName: "Ultimate League",
-                leagueLabel: "Ultimate League",
-                leagueType: "ultimate",
-                href: "/leaderboard",
-                targetBlank: true,
-                tiePriority: 0
-            };
-        }
-        return candidates.slice().sort(compareQuoteBestRankCandidates)[0] || null;
-    }
-
-    function assignQuoteRankedBestCandidates(
-        items: QuoteAthlete[],
-        candidateFactory: (athlete: QuoteAthlete, index: number) => QuoteRankCandidateInput
-    ): void {
-        (Array.isArray(items) ? items : []).forEach((athlete, index) => {
-            addQuoteBestRankCandidate(athlete, {
-                ...candidateFactory(athlete, index),
-                rank: index + 1
-            });
-        });
-    }
-
-    function sortedQuoteRankableAthletes(
-        athletes: QuoteAthlete[],
-        predicate: (athlete: QuoteAthlete) => boolean,
-        comparator: (a: QuoteAthlete, b: QuoteAthlete) => number
-    ): QuoteAthlete[] {
-        return (Array.isArray(athletes) ? athletes : [])
-            .filter(predicate || (() => true))
-            .slice()
-            .sort(comparator);
-    }
-
-    function hasQuoteBortzRankData(athlete: QuoteAthlete): boolean {
-        return athlete && athlete.bortzAgeReduction != null && Number.isFinite(athlete.bortzAgeReduction);
-    }
-
-    function quoteBortzPace(athlete: QuoteAthlete): number | null {
-        const lowestAge = athlete.lowestBortzAge;
-        const chronologicalAge = athlete.chronoAtLowestBortzAge;
-        if (lowestAge === null || chronologicalAge === null) return null;
-        const pace = lowestAge / chronologicalAge;
-        return Number.isFinite(pace) ? pace : null;
-    }
-
-    function compareQuoteAthleteRank(a: QuoteAthlete, b: QuoteAthlete): number {
-        const aHasBortz = hasQuoteBortzRankData(a);
-        const bHasBortz = hasQuoteBortzRankData(b);
-        if (aHasBortz && !bHasBortz) return -1;
-        if (!aHasBortz && bHasBortz) return 1;
-
-        const aRed = (aHasBortz ? a.bortzAgeReduction : a.ageReduction) ?? 0;
-        const bRed = (bHasBortz ? b.bortzAgeReduction : b.ageReduction) ?? 0;
-        if (aRed < bRed) return -1;
-        if (aRed > bRed) return 1;
-
-        return compareQuoteDobAndName(a, b);
-    }
-
-    function compareQuoteAthleteRankPhenoOnly(a: QuoteAthlete, b: QuoteAthlete): number {
-        const aRed = isFiniteNumber(a.ageReduction) ? a.ageReduction : 0;
-        const bRed = isFiniteNumber(b.ageReduction) ? b.ageReduction : 0;
-        if (aRed < bRed) return -1;
-        if (aRed > bRed) return 1;
-        return compareQuoteDobAndName(a, b);
-    }
-
-    function compareQuoteAthleteRankPhenoImprovement(a: QuoteAthlete, b: QuoteAthlete): number {
-        const aImprovement = isFiniteNumber(a.phenoAgeImprovement) ? a.phenoAgeImprovement : Infinity;
-        const bImprovement = isFiniteNumber(b.phenoAgeImprovement) ? b.phenoAgeImprovement : Infinity;
-        if (aImprovement < bImprovement) return -1;
-        if (aImprovement > bImprovement) return 1;
-        return compareQuoteAthleteRankPhenoOnly(a, b);
-    }
-
-    function compareQuoteAthleteRankBortzImprovement(a: QuoteAthlete, b: QuoteAthlete): number {
-        const aImprovement = isFiniteNumber(a.bortzAgeImprovement) ? a.bortzAgeImprovement : Infinity;
-        const bImprovement = isFiniteNumber(b.bortzAgeImprovement) ? b.bortzAgeImprovement : Infinity;
-        if (aImprovement < bImprovement) return -1;
-        if (aImprovement > bImprovement) return 1;
-        return compareQuoteAthleteRank(a, b);
-    }
-
-    function compareQuoteAthleteRankCrowdAge(a: QuoteAthlete, b: QuoteAthlete): number {
-        const aReduction = isFiniteNumber(a.crowdAgeReduction) ? a.crowdAgeReduction : -Infinity;
-        const bReduction = isFiniteNumber(b.crowdAgeReduction) ? b.crowdAgeReduction : -Infinity;
-        if (aReduction < bReduction) return -1;
-        if (aReduction > bReduction) return 1;
-
-        const aCount = Number.isFinite(a.crowdCount) ? a.crowdCount : 0;
-        const bCount = Number.isFinite(b.crowdCount) ? b.crowdCount : 0;
-        if (aCount > bCount) return -1;
-        if (aCount < bCount) return 1;
-
-        return compareQuoteDobAndName(a, b);
-    }
-
-    function compareQuoteDobAndName(a: QuoteAthlete, b: QuoteAthlete): number {
-        if (a.dateOfBirth < b.dateOfBirth) return -1;
-        if (a.dateOfBirth > b.dateOfBirth) return 1;
-        if (a.name < b.name) return -1;
-        if (a.name > b.name) return 1;
-        return 0;
-    }
-
-    function compareQuoteSubmissionDate(a: QuoteSubmissionAge, b: QuoteSubmissionAge): number {
-        const timeDiff = a.submittedAt.getTime() - b.submittedAt.getTime();
-        return timeDiff !== 0 ? timeDiff : a.index - b.index;
-    }
-
-    function orderByQuoteNumberDesc<T>(items: T[], selector: (item: T) => number | null | undefined): T[] {
-        return [...items].sort((a, b) => {
-            const aValue = selector(a);
-            const bValue = selector(b);
-            const aRank = isFiniteNumber(aValue) ? aValue : Number.NEGATIVE_INFINITY;
-            const bRank = isFiniteNumber(bValue) ? bValue : Number.NEGATIVE_INFINITY;
-            return bRank - aRank;
-        });
-    }
-
-    function orderByQuoteNumberAsc<T>(items: T[], selector: (item: T) => number | null | undefined): T[] {
-        return [...items].sort((a, b) => {
-            const aValue = selector(a);
-            const bValue = selector(b);
-            const aRank = isFiniteNumber(aValue) ? aValue : Number.POSITIVE_INFINITY;
-            const bRank = isFiniteNumber(bValue) ? bValue : Number.POSITIVE_INFINITY;
-            return aRank - bRank;
-        });
-    }
-
-    function parseQuoteDateOfBirth(dateOfBirth: DateOfBirthParts | undefined): Date | null {
-        const year = Number(dateOfBirth?.Year);
-        const month = Number(dateOfBirth?.Month);
-        const day = Number(dateOfBirth?.Day);
-        if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
-        const date = new Date(year, month - 1, day);
-        return Number.isNaN(date.getTime()) ? null : date;
-    }
-
-    function parseQuoteDate(value: string): Date | null {
-        const date = new Date(value);
-        return Number.isNaN(date.getTime()) ? null : date;
-    }
-
-    function calculateQuoteAgeAtDate(dob: Date, date: Date): number {
-        const calculateAgeAtDate = readSharedWindowApi().calculateAgeAtDate;
-        if (typeof calculateAgeAtDate === "function") {
-            try {
-                return calculateAgeAtDate.call(window, dob, date);
-            } catch (_) {
-            }
-        }
-
-        const msPerDay = 1000 * 60 * 60 * 24;
-        const start = Date.UTC(dob.getFullYear(), dob.getMonth(), dob.getDate());
-        const end = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-        return Math.round(((end - start) / msPerDay / 365.2425) * 100) / 100;
-    }
-
-    function resolveQuoteGeneration(birthYear: number): string {
-        if (birthYear >= 1501 && birthYear <= 1600) return "16th Century";
-        if (birthYear >= 1928 && birthYear <= 1945) return "Silent Generation";
-        if (birthYear >= 1946 && birthYear <= 1964) return "Baby Boomers";
-        if (birthYear >= 1965 && birthYear <= 1980) return "Gen X";
-        if (birthYear >= 1981 && birthYear <= 1996) return "Millennials";
-        if (birthYear >= 1997 && birthYear <= 2012) return "Gen Z";
-        if (birthYear >= 2013) return "Gen Alpha";
-        return "";
-    }
-
-    function toFiniteNumber(value: unknown): number | null {
-        const number = Number(value);
-        return Number.isFinite(number) ? number : null;
-    }
-
-    function isFiniteNumber(value: unknown): value is number {
-        return typeof value === "number" && Number.isFinite(value);
     }
 
     function initAthleteSelectors() {
