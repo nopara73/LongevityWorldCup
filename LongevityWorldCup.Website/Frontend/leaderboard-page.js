@@ -3149,10 +3149,13 @@ function stepAthleteDialog(direction) {
     if (browseAthletes(() => stepAthleteDialog(direction))) return true;
     const target = getAthleteDialogNeighbours()[direction];
     if (!target) return false;
-    // Paging returns to the top, where the main buttons take over from the sticky header.
+    // The next athlete opens at what was being read, at the same height. From
+    // the top, paging stays at the top, where the main buttons take over from
+    // the docked ones; further down, the docked buttons keep the focus.
+    const place = getAthleteReadingPlace(modalContent);
     const neighbours = getAthleteDialogNeighbours(normalizeAthleteSlugForLookup(target.athleteSlug || target.name));
-    focusAvailableAthleteStep(neighbours, modalContent.querySelector(':scope > .athlete-steps'));
-    goToAthlete(target, { direction, paged: true });
+    focusAvailableAthleteStep(neighbours, place ? null : modalContent.querySelector(':scope > .athlete-steps'));
+    goToAthlete(target, { direction, place, paged: true });
     return true;
 }
 
@@ -3252,52 +3255,132 @@ function addAthleteReturnButtons() {
     }
 }
 
-// What is being read right under the header, so the other athlete's same
-// section can take its place.
+// What is being read: a focused result row, or the one at the middle of what
+// is in view below the docked header, opened or not, or else the section
+// there. It is kept by name, so the other athlete's same row can take its
+// place at the same height, or the nearest one above it that they have.
+let athleteReadingWanted = null;
+const athleteReadingSections = '#athlete-profile > *, :scope > [id]:not(#athlete-profile)';
 function getAthleteReadingPlace(modalContent) {
     if (modalContent.scrollTop <= 0) return null;
-    const line = getRuntimeElementById('modalStickyHeader').getBoundingClientRect().bottom;
-    const element = [...modalContent.querySelectorAll('#athlete-profile > *, :scope > [id]:not(#athlete-profile)')]
-        .find(section => !section.matches('button') && section.getClientRects().length && section.getBoundingClientRect().bottom > line + 24);
-    return element ? { element, offset: getLayoutTop(element) - modalContent.scrollTop } : null;
+    // Until the reader moves, stepping on looks for what they were after,
+    // even where the athlete in between did not have it.
+    const wanted = athleteReadingWanted;
+    if (wanted && wanted.scroller === modalContent && Math.abs(modalContent.scrollTop - wanted.landed) <= 1) return wanted;
+    const view = modalContent.getBoundingClientRect();
+    const header = getRuntimeElementById('modalStickyHeader').getBoundingClientRect().bottom;
+    const focused = document.activeElement?.closest?.('#athlete-biomarkers tr');
+    const focusedTop = focused?.getBoundingClientRect().top;
+    const line = focused && focusedTop >= header && focusedTop < view.bottom ? focusedTop + 1 : (Math.max(header, view.top) + view.bottom) / 2;
+    const sections = [...modalContent.querySelectorAll(athleteReadingSections)]
+        .filter(section => !section.matches('button, link, script') && section.getClientRects().length);
+    const section = sections.find(candidate => candidate.getBoundingClientRect().bottom > line);
+    if (!section) return null;
+    const place = {
+        scroller: modalContent,
+        section: section.id || null,
+        sections: sections.map(candidate => candidate.id).filter(Boolean),
+        element: section,
+        measure: null,
+        open: false,
+        order: [],
+        // Reading one clock's radar compares the same clock.
+        clock: section.id === 'ageVisualization'
+            ? getRuntimeElementById('ageTabPheno')?.getAttribute('aria-selected') === 'true' ? 'pheno' : 'bortz' : null,
+        landed: null
+    };
+    const rows = section.id === 'athlete-biomarkers' ? [...section.querySelectorAll('tr.result-summary[data-measure], tr.result-detail-row:not([hidden])')] : [];
+    const row = rows.find(candidate => candidate.getBoundingClientRect().bottom > line);
+    if (row) {
+        // Reading an opened history holds its row, and the history opens again.
+        const summary = row.matches('.result-detail-row') ? row.previousElementSibling : row;
+        place.element = summary;
+        place.measure = summary.dataset.measure;
+        place.open = summary.classList.contains('is-expanded');
+        place.order = rows.filter(candidate => candidate.matches('.result-summary')).map(candidate => candidate.dataset.measure);
+    }
+    // Measured on screen, as the highlights keep the proofs below them: a
+    // step's slide only moves the profile sideways.
+    place.offset = place.element.getBoundingClientRect().top - view.top;
+    return place;
 }
 
-// Sections above can still settle while the new profile slides in, and the
-// dialog does not anchor its scrolling. Keep the section in place until they
-// have, unless the reader moves first.
+// The same row on the profile now shown, or the nearest one above it in the
+// same card. A section the athlete lacks gives way to the end of the one
+// above it, never to an empty area or the far end of the page.
+function findAthleteReadingPlace(modalContent, place) {
+    const section = place.section ? modalContent.querySelector(`#${CSS.escape(place.section)}`) : place.element;
+    if (place.measure && section?.getClientRects().length) {
+        const rows = new Map([...section.querySelectorAll('tr.result-summary[data-measure]')].map(row => [row.dataset.measure, row]));
+        const index = place.order.indexOf(place.measure);
+        for (let i = index; i >= 0; i--) {
+            const row = rows.get(place.order[i]);
+            if (row) return { element: row, open: place.open && i === index, edge: 'top' };
+        }
+        return { element: section, open: false, edge: 'top' };
+    }
+    if (section?.isConnected && section.getClientRects().length && section.getBoundingClientRect().height) return { element: section, open: false, edge: 'top' };
+    const index = place.sections.indexOf(place.section);
+    for (let i = index - 1; i >= 0; i--) {
+        const above = modalContent.querySelector(`#${CSS.escape(place.sections[i])}`);
+        if (above?.getClientRects().length && above.getBoundingClientRect().height) return { element: above, open: false, edge: 'bottom' };
+    }
+    return null;
+}
+
+// Sections above can still settle while the new profile slides in. Keep the
+// row in place while the radar, portraits and pictures load, until the reader
+// moves or the window changes width, where the page's own keeper takes over.
+// The browser's anchoring would follow a picture below the row instead.
 function holdAthleteReadingPlace(modalContent, place) {
+    const found = findAthleteReadingPlace(modalContent, place);
+    if (!found) return;
     const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    const width = window.innerWidth;
     let timer = 0;
     function align() {
-        const top = getLayoutTop(place.element) - place.offset;
-        if (Math.abs(top - modalContent.scrollTop) > 1) modalContent.scrollTo({ top, behavior: 'instant' });
+        if (window.innerWidth !== width) return release();
+        const box = found.element.getBoundingClientRect();
+        const shift = (found.edge === 'bottom' ? box.bottom : box.top) - modalContent.getBoundingClientRect().top - place.offset;
+        if (Math.abs(shift) > 1) modalContent.scrollTo({ top: Math.max(0, modalContent.scrollTop + shift), behavior: 'instant' });
+        place.landed = modalContent.scrollTop;
     }
     const observer = new ResizeObserver(align);
+    modalContent.style.overflowAnchor = 'none';
     function release() {
+        modalContent.style.removeProperty('overflow-anchor');
         observer.disconnect();
         clearTimeout(timer);
         inputs.forEach(type => modalContent.removeEventListener(type, release));
         modal.removeEventListener('athlete-dialog-loading', release);
         modal.removeEventListener('athlete-dialog-closing', release);
+        window.removeEventListener('resize', align);
     }
     align();
+    // The history opens below its row once the row is in place.
+    const opener = found.open && found.element.querySelector('button[aria-expanded]');
+    if (opener && !opener.disabled && opener.getAttribute('aria-expanded') !== 'true') {
+        opener.click();
+        align();
+    }
+    athleteReadingWanted = place;
     // Only preceding siblings can move the reading line.
-    for (let node = place.element; node && node !== modalContent; node = node.parentElement) {
+    for (let node = found.element; node && node !== modalContent; node = node.parentElement) {
         for (let prior = node.previousElementSibling; prior; prior = prior.previousElementSibling) observer.observe(prior);
     }
+    if (found.edge === 'bottom') observer.observe(found.element);
     modal.addEventListener('athlete-dialog-loading', release);
     modal.addEventListener('athlete-dialog-closing', release);
+    window.addEventListener('resize', align);
     inputs.forEach(type => modalContent.addEventListener(type, release, { passive: true }));
-    timer = setTimeout(release, 1500);
+    timer = setTimeout(release, 4000);
 }
 
-// Where an element sits in the page's layout. The step's slide moves the new
-// profile with a transform, which a measured box would include.
-function getLayoutTop(element) {
-    let top = 0;
-    for (let node = element; node; node = node.offsetParent) top += node.offsetTop;
-    return top;
-}
+// Opening or closing something on the profile is a new thing to be after.
+// Scrolling is noticed by the place itself; stepping and swiping are not news.
+modal.addEventListener('click', event => {
+    if (!event.target.closest?.('.athlete-step, .athlete-return')) athleteReadingWanted = null;
+}, true);
 
 function placeAthleteFinder() {
     const card = modal.querySelector('.modal-content').getBoundingClientRect();
@@ -7542,7 +7625,7 @@ function fetchFullAthleteData(athleteData, options) {
             // Commit result text and controls with this identity. Only the
             // canvas dependency and construction wait until after its first paint.
             generateAgeVisualization(bioAge, chronoAge, athleteData, athleteData.playComparison?.peers.map(radarSample) ?? athleteResults, biomarkerHistory.clockResults,
-                () => window.ensureChartJs(), clock);
+                () => window.ensureChartJs(), options?.place?.clock ?? clock);
             if (!modalContent) {
                 console.error('Modal content element not found');
                 return;
@@ -7562,12 +7645,13 @@ function fetchFullAthleteData(athleteData, options) {
                 if (Math.abs(shift) > 1) modalContent.scrollBy({ top: shift, behavior: 'instant' });
             }
 
+            // The place comes first, so the docked header and its focused
+            // button stay pinned from the first frame.
+            if (options?.place) holdAthleteReadingPlace(modalContent, options.place);
+            else athleteReadingWanted = null;
             trackAthleteHeader(modalContent);
             rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
-            if (options?.place?.element.getClientRects().length) {
-                holdAthleteReadingPlace(modalContent, options.place);
-            }
 
             window.LwcAthleteHighlights?.show(athleteSlug);
 

@@ -253,11 +253,23 @@ public sealed partial class AthleteDialogFrameBrowserTests
         var section = page.Locator("#athlete-biomarkers");
         // Late highlights below the results must not scroll them under the header.
         Assert.InRange(await section.EvaluateAsync<double>("e => e.offsetTop - e.closest('.modal-content').scrollTop"), 68, 72);
-        var top = await section.EvaluateAsync<double>("e => { const top = e.getBoundingClientRect().top; document.querySelector('#modalStickyHeader .athlete-return').click(); return top; }");
+        // The result in the middle of the view comes back at the same height.
+        var measure = await section.EvaluateAsync<string>(
+            """
+            section => {
+                const view = section.closest('.modal-content').getBoundingClientRect();
+                const header = document.getElementById('modalStickyHeader').getBoundingClientRect().bottom;
+                const middle = (Math.max(header, view.top) + view.bottom) / 2;
+                return [...section.querySelectorAll('tr.result-summary[data-measure]')].find(row => row.getBoundingClientRect().bottom > middle).dataset.measure;
+            }
+            """);
+        const string resultTop = "(section, measure) => [...section.querySelectorAll('tr.result-summary[data-measure]')].find(row => row.dataset.measure === measure).getBoundingClientRect().top";
+        var top = await section.EvaluateAsync<double>(resultTop, measure);
+        await flip.ClickAsync();
         await page.WaitForURLAsync("**/athlete/siim-land");
         await Assertions.Expect(flip).ToHaveAccessibleNameAsync("Michael Lustgarten, PhD");
         await WaitForFiniteAnimationsAsync(page);
-        Assert.InRange(await section.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), top - 2, top + 2);
+        Assert.InRange(await section.EvaluateAsync<double>(resultTop, measure), top - 2, top + 2);
 
         await page.Locator("#stickyAthleteName").ClickAsync();
         await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
