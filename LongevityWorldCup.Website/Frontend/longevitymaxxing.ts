@@ -817,6 +817,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             scrollBoardToLatestDay();
             await navigateDiscussion(window.location.hash, undefined, true);
         } catch (err) {
+            // A failed confirmation can leave a saved session pending when the public board renders.
+            accessLoading = false;
             const statusId = accessTab === "signin" ? "lmxResendStatus" : "lmxSignupStatus";
             setStatus(statusId, messageOf(err), true);
             if (!publicState) {

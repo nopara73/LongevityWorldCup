@@ -82,30 +82,38 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(401, true, true)]
-    [InlineData(503, true, true)]
-    [InlineData(503, false, true)]
-    [InlineData(503, false, false)]
-    public async Task InitialAccessFailure_ExposesRecoveryInsteadOfLeavingThePageLoading(int status, bool publicAvailable, bool privateAccess)
+    [InlineData(401, true, "token")]
+    [InlineData(503, true, "token")]
+    [InlineData(503, false, "token")]
+    [InlineData(503, false, "public")]
+    [InlineData(503, true, "confirm")]
+    public async Task InitialAccessFailure_ExposesRecoveryInsteadOfLeavingThePageLoading(int status, bool publicAvailable, string access)
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
         await RouteChallengeResourcesAsync(context);
         await context.RouteAsync("**/api/longevitymaxxing/state", r => publicAvailable
             ? FulfillJsonAsync(r, JsonSerializer.Serialize(BuildPublicState()))
             : r.AbortAsync());
-        await context.RouteAsync("**/api/longevitymaxxing/participant", r => r.FulfillAsync(new()
+        if (access == "confirm")
+            await context.AddInitScriptAsync("localStorage.setItem('lmxAccessToken', 'saved-token')");
+        await context.RouteAsync(access == "confirm" ? "**/api/longevitymaxxing/confirm" : "**/api/longevitymaxxing/participant", r => r.FulfillAsync(new()
         {
             Status = status,
             ContentType = "application/json",
             Body = "{\"message\":\"Could not load participant.\"}"
         }));
         var page = await context.NewPageAsync();
-        await page.GotoAsync(privateAccess ? "/longevitymaxxing?token=browser-token" : "/longevitymaxxing");
+        await page.GotoAsync(access == "public" ? "/longevitymaxxing" : $"/longevitymaxxing?{access}=browser-token");
         await Assertions.Expect(page.Locator("main")).ToHaveAttributeAsync("aria-busy", "false");
         await Assertions.Expect(page.Locator("#lmxAccessLoadingPanel")).ToBeHiddenAsync();
-        var recovery = privateAccess ? "Resend" : "Signup";
+        var recovery = access == "token" ? "Resend" : "Signup";
         await Assertions.Expect(page.Locator($"#lmx{recovery}Panel")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator($"#lmx{recovery}Email")).ToBeEditableAsync();
+        if (access == "confirm")
+        {
+            await Assertions.Expect(page.Locator("#lmxSignupStatus")).ToHaveTextAsync("Could not load participant.");
+            Assert.Equal("saved-token", await page.EvaluateAsync<string>("localStorage.getItem('lmxAccessToken')"));
+        }
         if (!publicAvailable)
         {
             foreach (var id in new[] { "lmxHeroMode", "lmxHeroHighlights", "lmxHabitGrid", "lmxQuestionPreview", "lmxBoardSection", "lmxNotesPanel" })
