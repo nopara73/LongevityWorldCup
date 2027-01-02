@@ -1456,7 +1456,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     public async Task GeneratedCampaignHandlesDoNotSendLinksWhenTheMailboxChanges()
     {
         using var fixture = TestChallengeFixture.Create();
-        foreach (var name in new[] { "Leop x7z123bc", "Leop 123xyz45 A", " leop  123xyz45 b " })
+        foreach (var name in new[] { "Leop x7z123bc", "Leop 123xyz45 A", " leop  123xyz45 b ", "Leop123a4567", "leop_123a4567" })
         {
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 fixture.Service.SignupAsync(new("new@example.com", name, "UTC", null)));
@@ -1465,7 +1465,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Empty(fixture.Email.Confirmations);
         await fixture.Service.SignupAsync(new("alias@privaterelay.appleid.com", "Leop Robinson", "UTC", null));
         await fixture.Service.SignupAsync(new("reader@example.com", "Reader 123xyz45 A", "UTC", null));
-        Assert.Equal(2, fixture.Email.Confirmations.Count);
+        await fixture.Service.SignupAsync(new("member@example.com", "LeopoldSmith", "UTC", null));
+        Assert.Equal(3, fixture.Email.Confirmations.Count);
     }
 
     [Fact]

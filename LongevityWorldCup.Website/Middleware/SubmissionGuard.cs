@@ -45,7 +45,7 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
     {
         var address = ClientIdentifier.Address(http);
         if (address is not null && !IPAddress.IsLoopback(address)) return address.ToString();
-        // Only operators share a budget on the onion listener.
+        // Local checks can also arrive over loopback. Keep public form budgets per browser.
         return op ? address?.ToString() : Browser(http);
     }
 

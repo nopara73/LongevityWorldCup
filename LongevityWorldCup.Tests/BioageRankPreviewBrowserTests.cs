@@ -74,9 +74,10 @@ public sealed class BioageRankPreviewBrowserTests(
     }
 
     [Theory]
-    [InlineData("pheno")]
-    [InlineData("bortz")]
-    public async Task FlagInvitation_CalculatorAndEditedApplicationMatchTheScoredTrio(string clock)
+    [InlineData("pheno", "pheno")]
+    [InlineData("bortz", "bortz")]
+    [InlineData("bortz", "pheno")]
+    public async Task FlagInvitation_CalculatorAndEditedApplicationMatchTheScoredTrio(string clock, string teamClock)
     {
         await using var context = await Browser.NewContextAsync(new()
         {
@@ -85,6 +86,7 @@ public sealed class BioageRankPreviewBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
         using var client = App.CreateClient();
         var field = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
 
@@ -116,9 +118,12 @@ public sealed class BioageRankPreviewBrowserTests(
                     field.dispatchEvent(new Event('input', {bubbles:true}));
             }
             """);
+        if (teamClock != clock)
+            await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2027-01-01");
         await page.Locator("#lwcToStep2Btn").ClickAsync();
-        var preview = page.Locator($".bioage-rank-preview .flag-impact-row[data-clock='{clock}']");
+        var preview = page.Locator($".bioage-rank-preview .flag-impact-row[data-clock='{teamClock}']");
         await Assertions.Expect(preview).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".bioage-rank-label")).ToContainTextAsync(clock == "bortz" ? "Bortz" : "Pheno");
         var projected = await preview.GetAttributeAsync("data-rank");
         // A navigation that leaves the calculator open must still carry the invitation on retry.
         await page.RouteAsync("**/apply?team=*", route => route.FulfillAsync(new() { Status = 204 }), new() { Times = 1 });
@@ -134,10 +139,10 @@ public sealed class BioageRankPreviewBrowserTests(
         panel["Flag"] = "Test Pair";
         field.Add(panel);
         var scored = new PublicLeaderboardSnapshot(field, DateTime.UtcNow.Date);
-        var actual = FlagLeaderboard.Build(scored.Athletes, clock).Single(t => t.Flag.Name == "Test Pair");
+        var actual = FlagLeaderboard.Build(scored.Athletes, teamClock).Single(t => t.Flag.Name == "Test Pair");
         Assert.NotNull(actual.Rank);
         Assert.Equal(actual.Rank.ToString(), projected);
-        await Assertions.Expect(page.Locator($"#flagImpact [data-clock='{clock}']"))
+        await Assertions.Expect(page.Locator($"#flagImpact [data-clock='{teamClock}']"))
             .ToHaveAttributeAsync("data-rank", projected!);
         await flag.FillAsync("Open Country");
         await flag.PressAsync("Tab");

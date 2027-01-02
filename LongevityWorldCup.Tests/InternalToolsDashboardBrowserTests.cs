@@ -42,6 +42,13 @@ public sealed class InternalToolsDashboardBrowserTests(
             await page.GotoAsync(Designer);
             await Assertions.Expect(page.Locator("#statsLogin")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("#designerSecretInput")).ToHaveCountAsync(0);
+
+            await page.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["CF-IPCountry"] = "T1" });
+            await page.GotoAsync(Statistics + "?tab=Events#designer");
+            await Assertions.Expect(page.Locator("#trafficDailyChart")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#statsAccess")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#statsLogin")).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#statsExport")).ToBeHiddenAsync();
         }
     }
 

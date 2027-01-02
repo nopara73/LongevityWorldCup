@@ -26,6 +26,8 @@ public sealed class PublicPostRateLimitingTests
             ("longevitymaxxing/signup", new { email = "visitor@BwMyGa.com.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/signup", new { email = "visitor@RipeLane.COM", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/signup", new { email = "Visitor <mailto:test@TanPony.COM.>", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/signup", new { email = "visitor@ReplyLoop.COM.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/signup", new { email = "visitor@Gmeenramy.COM", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/resend", new { email = "test@YOPmail.com" }, "Valid email is required."),
             ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
             ("application/application", new { name = "Test", mediaContact = "mailto:test@MAILINATOR.com" }, "Media contact is invalid."),
@@ -45,15 +47,22 @@ public sealed class PublicPostRateLimitingTests
         Assert.True(SubmissionEmail.IsBlocked("visitor@discardmail.com"));
         Assert.True(SubmissionEmail.IsBlocked("visitor@OoYnIb.Com."));
         Assert.True(SubmissionEmail.IsBlocked("test@leop-probe.io"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@Robot-Mail.COM."));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@1secmail\u3002net"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@10minutemail.com"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@dropmail.me"));
         foreach (var address in new[]
         {
             "leop@example.test", "a82b47@privaterelay.appleid.com", "random.alias@private.icloud.com",
             "words.42@icloud.com", "alias@mozmail.com", "tag+signup@simplelogin.com",
+            "alias@duck.com", "test@fastmail.com", "alias@addy.io", "user@proton.me",
+            "visitor@private.robot-mail.com", "visitor@1secmail.net.example.test",
             "maildrop.cc@domain.test", "visitor@notmaildrop.cc", "visitor@maildrop.cc.example.test",
             "visitor@private.mailinator.com", "visitor@bücher.example",
             "visitor@discardmail.de", "visitor@spambog.de", "visitor@bwmyga.com.example.test",
             "visitor@private.ooynib.com", "visitor@ripelane.com.example.test", "visitor@leop-probe.io.example.test",
-            "visitor@private.tanpony.com", "visitor@tanpony.com.example.test"
+            "visitor@private.tanpony.com", "visitor@tanpony.com.example.test",
+            "visitor@private.replyloop.com", "visitor@replyloop.com.example.test"
         })
             Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
     }

@@ -56,7 +56,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var quote = page.Locator("#lmxQuoteDialog");
         await Assertions.Expect(quote).ToBeVisibleAsync();
         await Assertions.Expect(quote).ToHaveAttributeAsync("data-quote-bucket", bucket);
-        Assert.False(string.IsNullOrWhiteSpace(await quote.Locator("#lmxQuoteDialogContext").InnerTextAsync()));
+        await Assertions.Expect(quote.Locator("#lmxQuoteDialogMain > blockquote:first-child")).ToBeVisibleAsync();
+        await Assertions.Expect(quote.Locator("#lmxQuoteDialogRank")).ToHaveTextAsync(
+            new System.Text.RegularExpressions.Regex(@"^#([1-9]|10) (in|for) .+$"));
         Assert.False(string.IsNullOrWhiteSpace(await quote.Locator("#lmxQuoteDialogText").InnerTextAsync()));
         await Assertions.Expect(quote.Locator(".lmx-quote-athlete a")).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("^/athlete/"));
         var source = quote.Locator("#lmxQuoteDialogLink");
@@ -132,6 +134,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     private static async Task<IPage> OpenNutritionQuoteAsync(IBrowserContext context)
     {
+        var page = await SubmitNutritionCheckInAsync(context);
+        await Assertions.Expect(page.Locator("#lmxQuoteDialogLink")).ToBeVisibleAsync();
+        return page;
+    }
+
+    private static async Task<IPage> SubmitNutritionCheckInAsync(IBrowserContext context)
+    {
         var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
         var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
         await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
@@ -145,42 +154,69 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await FillHabitAnswersAsync(form);
         await AnswerHabitAsync(form, "nutrition", "somewhat");
         await form.Locator("button[type='submit']").ClickAsync();
-        await Assertions.Expect(page.Locator("#lmxQuoteDialogLink")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxHomeTab")).ToHaveAttributeAsync("aria-selected", "true");
         return page;
     }
 
-    [Fact]
-    public async Task Quote_AthleteLinkKeepsFocusWhenRankArrives()
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task Quote_UsesBestLeagueTopTenEvenOutsideOverallTopTen(int bestRank)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
-        var athlete = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/api/data/athletes", async route =>
+        await using var context = await NewReducedMotionContextAsync();
+        await RouteAthleteFixtureAsync(context, athletes =>
         {
-            var slug = await athlete.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await FulfillJsonAsync(route, JsonSerializer.Serialize(new[]
+            var yan = athletes.Single(a => a!["AthleteSlug"]!.GetValue<string>() == "yan_lin")!;
+            athletes.Clear();
+            // Identical scores sort by name. One other division puts Yan a place lower overall.
+            for (var i = 0; i <= bestRank; i++)
             {
-                new { AthleteSlug = slug, Name = "Athlete", DateOfBirth = new { Year = 1980, Month = 1, Day = 1 } }
-            }));
+                var row = yan.DeepClone();
+                row["Name"] = $"Athlete {i:00}";
+                row["AthleteSlug"] = i == bestRank ? "yan_lin" : $"other_{i}";
+                if (i == 0) row["Division"] = "Men's";
+                athletes.Add(row);
+            }
         });
-        IPage page;
-        ILocator link;
-        try
+        var page = await SubmitNutritionCheckInAsync(context);
+        if (bestRank == 11)
         {
-            page = await OpenNutritionQuoteAsync(context);
-            link = page.Locator("#lmxQuoteDialogAthlete");
-            await page.Keyboard.PressAsync("Tab");
-            await Assertions.Expect(link).ToBeFocusedAsync();
-            athlete.SetResult((await link.GetAttributeAsync("href"))!.Split('/').Last());
+            await Assertions.Expect(page.Locator("#lmxQuoteDialog")).ToHaveCountAsync(0);
+            Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('lmxQuotes.nutrition')"));
+            return;
         }
-        finally { athlete.TrySetResult("unused"); }
 
-        await Assertions.Expect(page.Locator("#lmxQuoteDialogRank")).ToContainTextAsync("#1 in");
-        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#lmxQuoteDialogRank")).ToHaveTextAsync("#10 in Women's League");
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Yan Lin" })).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#lmxQuoteDialogAthlete")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(page.Locator("#lmxQuoteDialogOk")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#lmxQuoteDialog")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#lmxHomeTab")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task Quote_MissingRanksDoNotInterruptCheckInOrConsumeAQuote()
+    {
+        await using var context = await NewReducedMotionContextAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await route.ContinueAsync();
+        });
+        try
+        {
+            var page = await SubmitNutritionCheckInAsync(context);
+            await Assertions.Expect(page.Locator("#lmxQuoteDialog")).ToHaveCountAsync(0);
+            release.SetResult();
+            await Assertions.Expect(page.Locator("#lmxSignupAthlete")).ToHaveAttributeAsync("aria-busy", "false");
+            await Assertions.Expect(page.Locator("#lmxQuoteDialog")).ToHaveCountAsync(0);
+            Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('lmxLastQuoteAthlete')"));
+        }
+        finally { release.TrySetResult(); }
     }
 
     [Fact]

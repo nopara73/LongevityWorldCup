@@ -64,12 +64,13 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
     [EnableRateLimiting(PublicWorkLimits.Analytics)]
     public async Task<IActionResult> Dashboard([FromQuery] SiteStatisticsDashboardQuery query, CancellationToken ct)
     {
-        var canViewEvents = User.IsInRole(InternalToolsController.Role);
+        var canSignIn = !ClientIdentifier.IsTorRequest(HttpContext);
+        var canViewEvents = canSignIn && User.IsInRole(InternalToolsController.Role);
         var data = await _statistics.GetDashboardAsync(query, ct, includeEvents: canViewEvents).ConfigureAwait(false);
         if (canViewEvents) return Ok(data);
 
         // Keep the public response an explicit allowlist, even if diagnostics gain new fields.
-        return Ok(new { data.GeneratedAtUtc, data.Filters, data.TrafficSummary, data.AiReferrals, canViewEvents });
+        return Ok(new { data.GeneratedAtUtc, data.Filters, data.TrafficSummary, data.AiReferrals, canViewEvents, canSignIn });
     }
 
     [HttpGet("dashboard/events")]

@@ -158,6 +158,7 @@ interface LwcBioageFlowApi {
     hasPanelPrefill: (clock: BioageClock, params: URLSearchParams) => boolean;
     readMeasuredPanel: (clock: BioageClock, age: number) => BioageMeasuredPanel | null;
     showPartialReview: (clock: BioageClock, panel: BioageMeasuredPanel) => void;
+    readBloodDrawDate: (input: HTMLInputElement, reportError?: boolean) => Date | null;
     hasValidDates: (form: HTMLFormElement) => boolean;
     showDateError: (control: HTMLInputElement | HTMLSelectElement, message: string) => void;
     announceBioageResult: (
@@ -2665,8 +2666,7 @@ interface Window {
         if (preview) new MutationObserver(attachRank).observe(preview, { childList: true });
 
         const sync = (now: Date) => {
-            // A native date input exposes the chosen calendar day at UTC midnight.
-            const sample = input.validity.valid ? input.valueAsDate?.getUTCFullYear() : undefined;
+            const sample = readBloodDrawDate(input)?.getUTCFullYear();
             const state = stampState(now, sample);
             const offer = state ? bortzPaymentOffer(input.value) : null;
             const amount = offer?.amountUsd ?? 0;
@@ -3705,6 +3705,25 @@ interface Window {
         pulseClass(group, 'bioage-unit--morph', 700);
     }
 
+    // Date controls fall back to text in some browsers. Match the native
+    // UTC calendar day and reject dates that roll into the following month.
+    function readBloodDrawDate(input: HTMLInputElement, reportError = false): Date | null {
+        const value = input.value;
+        const date = input.valueAsDate ?? new Date(`${value}T00:00:00Z`);
+        let error: string;
+        if (!value) {
+            error = 'Please enter the date when your blood was drawn.';
+        } else if (!(date.getUTCFullYear() > 0) || date.toISOString().slice(0, 10) !== value) {
+            error = 'Please enter a valid blood draw date (YYYY-MM-DD).';
+        } else if (input.max && value > input.max) {
+            error = 'Blood draw date cannot be in the future.';
+        } else {
+            return date;
+        }
+        if (reportError) showDateError(input, error);
+        return null;
+    }
+
     function readBioageDates(form: HTMLFormElement): { birth: Date; draw: Date } | null {
         const year = form.querySelector<HTMLSelectElement>('#dob-year');
         const drawDate = form.querySelector<HTMLInputElement>('#blood-draw-date');
@@ -3713,7 +3732,7 @@ interface Window {
         const birth = new Date(Number(year?.value), month - 1, day);
         const draw = new Date(`${drawDate?.value}T00:00:00`);
         const valid = !!year?.value && year.validity.valid
-            && !!drawDate?.value && drawDate.validity.valid
+            && !!drawDate && !!readBloodDrawDate(drawDate)
             && Number.isFinite(birth.getTime()) && Number.isFinite(draw.getTime())
             && birth <= draw;
         return valid ? { birth, draw } : null;
@@ -3985,6 +4004,7 @@ interface Window {
         showPartialReview,
         readCrpEntry,
         restoreReportedCrp,
+        readBloodDrawDate,
         hasValidDates,
         showDateError,
         announceBioageResult,

@@ -108,7 +108,7 @@ location = /api/application/application {
 }
 ```
 
-For the exact-match location in both onion server blocks, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and omit the two lines for `CF-Connecting-IP` and `Onion-Location`. Keep the longer timeout local to the application submission route.
+For the exact-match location in both onion server blocks, use `proxy_set_header Host $server_name;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and omit the two lines for `CF-Connecting-IP` and `Onion-Location`. Keep the longer timeout local to the application submission route.
 
 Before editing, confirm that the enabled symlinks resolve to those two files and create timestamped backups in `sites-available` (never `sites-enabled`, whose wildcard include would load them). After editing:
 
@@ -118,6 +118,12 @@ Before editing, confirm that the enabled symlinks resolve to those two files and
 4. Verify `/health`, then send an empty JSON `POST /api/application/application` through the public host and both onion listeners (use `127.0.0.1` plus the onion `Host` header for local probes, because curl intentionally refuses `.onion` DNS resolution). Each submission probe must return `400`, proving that the exact location reaches ASP.NET Core validation rather than static handling.
 
 Keep the backups until the application submission path has been verified after deployment.
+
+### Onion service and operator tools
+
+In every proxy location on both loopback listeners in `/etc/nginx/sites-available/tor`, keep `proxy_set_header Host $server_name;`. This passes the configured onion identity to the application regardless of the incoming Host header. Leave the public proxy on `$host` with Cloudflare IP geolocation enabled. The application also recognizes Tor exits on public HTTPS through [Cloudflare's T1 country code](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-ipcountry).
+
+After a proxy change, check both loopback listeners as above. Expect 200 for the homepage, health checks, `/internal/site-statistics.html` and its aggregate dashboard. The sign-in API, designer, preview, publishing and individual events should return 403. On ordinary public HTTPS the statistics page should offer operator sign-in, and anonymous requests for individual events should still return 401.
 
 ### Reverse proxy error responses
 

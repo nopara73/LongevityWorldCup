@@ -1,44 +1,44 @@
 {
     "sleep": [
-        {"athlete": "inka_land", "story": "inka-land-on-short-bursts-of-exercise", "startSeconds": 1278, "context": "Sleep starts in the morning", "text": "I think the single most effective thing for my sleep actually was the morning walk."},
-        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "context": "What changed with a fixed bedtime", "text": "When I locked in a 9:30 PM lights-out and treated it like a medical prescription, everything else got better."},
-        {"athlete": "wen_z", "story": "meet-the-first-seasons-bronze-medalist", "startSeconds": 1448, "context": "Making time to be bored", "text": "Be bored, do nothing. No screens, no bright lights, all of that. Wind down properly."},
-        {"athlete": "klaus_townsend", "story": "klaus-townsends-protocol", "context": "Working back from wake-up time", "text": "Instead of using alarms to wake up, I adjust my bedtimes to roughly wake up at the right time."},
-        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 4974, "context": "One night, four sleep scores", "text": "I’ve got four different devices that track my sleep and they all radically disagree."},
-        {"athlete": "wen_z", "story": "meet-the-first-seasons-bronze-medalist", "startSeconds": 1426, "context": "Where the day begins", "text": "I think your day obviously starts with what goes on the night before, right?"}
+        {"athlete": "inka_land", "story": "inka-land-on-short-bursts-of-exercise", "startSeconds": 1278, "text": "I think the single most effective thing for my sleep actually was the morning walk."},
+        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "text": "When I locked in a 9:30 PM lights-out and treated it like a medical prescription, everything else got better."},
+        {"athlete": "wen_z", "story": "meet-the-first-seasons-bronze-medalist", "startSeconds": 1448, "text": "Be bored, do nothing. No screens, no bright lights, all of that. Wind down properly."},
+        {"athlete": "klaus_townsend", "story": "klaus-townsends-protocol", "text": "Instead of using alarms to wake up, I adjust my bedtimes to roughly wake up at the right time."},
+        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 4974, "text": "I’ve got four different devices that track my sleep and they all radically disagree."},
+        {"athlete": "wen_z", "story": "meet-the-first-seasons-bronze-medalist", "startSeconds": 1426, "text": "I think your day obviously starts with what goes on the night before, right?"}
     ],
     "exercise": [
-        {"athlete": "charlotte_wong", "story": "singapores-pull-up-grandma", "context": "Starting strength training at 72", "text": "Within a year, I could do an unassisted sit-up. Within four years, I could do a chin-up."},
-        {"athlete": "nopara73", "story": "how-do-you-turn-longevity-into-a-sport", "startSeconds": 2156, "context": "Starting again after his first child", "text": "Five years ago, I started to work out five minutes three times a week. My goal was to never skip a single workout for half a year."},
-        {"athlete": "healthoptimisers", "story": "derek-wright-on-the-rejuvenation-olympics", "startSeconds": 407, "context": "What it costs to start running", "text": "You can get a pair of shoes, step outside, and start running. You don’t need to go on a health retreat. You don’t need to pay thousands of dollars."},
-        {"athlete": "markus_mattiasson", "story": "theyre-hacking-their-bodies-to-beat-aging", "startSeconds": 1917, "context": "Staying strong for decades", "text": "After a while, maintenance is progress."}
+        {"athlete": "charlotte_wong", "story": "singapores-pull-up-grandma", "text": "Within a year, I could do an unassisted sit-up. Within four years, I could do a chin-up."},
+        {"athlete": "nopara73", "story": "how-do-you-turn-longevity-into-a-sport", "startSeconds": 2156, "text": "Five years ago, I started to work out five minutes three times a week. My goal was to never skip a single workout for half a year."},
+        {"athlete": "healthoptimisers", "story": "derek-wright-on-the-rejuvenation-olympics", "startSeconds": 407, "text": "You can get a pair of shoes, step outside, and start running. You don’t need to go on a health retreat. You don’t need to pay thousands of dollars."},
+        {"athlete": "markus_mattiasson", "story": "theyre-hacking-their-bodies-to-beat-aging", "startSeconds": 1917, "text": "After a while, maintenance is progress."}
     ],
     "nutrition": [
-        {"athlete": "nopara73", "story": "how-do-you-turn-longevity-into-a-sport", "startSeconds": 3191, "context": "From logging meals to one question", "text": "Every day I wake up and I check a check box. Did I eat healthy yesterday or not?"},
-        {"athlete": "wen_z", "story": "the-2025-podium-shares-its-habits", "context": "What matters more than 75 supplements", "text": "If someone reads this and takes one thing away, I’d want it to be the sleep, training, seafood, and metabolic markers — not the pill list."},
-        {"athlete": "max", "story": "inside-maxs-protocol", "startSeconds": 4656, "context": "What he learned from Chinese cooking", "text": "Texture is not a food ingredient. It’s just a cooking skill."},
-        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 5481, "context": "Before he took over the grocery shopping", "text": "I was initially trying to supplement my way out of a bad diet."},
-        {"athlete": "yan_lin", "story": "yan-lin-on-the-longevity-world-cup", "startSeconds": 2541, "context": "Why her family takes cooking seriously", "text": "I just want people to know that healthy food can be tasty. It’s not boring and bland like most people think, because if it’s boring and bland, you can’t sustain it for very long."}
+        {"athlete": "nopara73", "story": "how-do-you-turn-longevity-into-a-sport", "startSeconds": 3191, "text": "Every day I wake up and I check a check box. Did I eat healthy yesterday or not?"},
+        {"athlete": "wen_z", "story": "the-2025-podium-shares-its-habits", "text": "If someone reads this and takes one thing away, I’d want it to be the sleep, training, seafood, and metabolic markers — not the pill list."},
+        {"athlete": "max", "story": "inside-maxs-protocol", "startSeconds": 4656, "text": "Texture is not a food ingredient. It’s just a cooking skill."},
+        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 5481, "text": "I was initially trying to supplement my way out of a bad diet."},
+        {"athlete": "yan_lin", "story": "yan-lin-on-the-longevity-world-cup", "startSeconds": 2541, "text": "I just want people to know that healthy food can be tasty. It’s not boring and bland like most people think, because if it’s boring and bland, you can’t sustain it for very long."}
     ],
     "vices": [
-        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "context": "A decision at 16", "text": "I’ve never drunk alcohol and never smoked. I decided that at 16, and I think it’s the most underrated longevity decision I ever made."},
-        {"athlete": "michael_lustgarten", "story": "michael-lustgarten-on-the-rejuvenation-olympics", "startSeconds": 4659, "context": "Managing a taste for junk food", "text": "Junk food is a vice, but I’ve learned to minimize it. I wouldn’t say conquer it."},
-        {"athlete": "richard_heck", "story": "richard-heck-on-the-rejuvenation-olympics", "startSeconds": 2665, "context": "Choosing when to indulge", "text": "There’s a donut shop in my area that says, ‘Eat one that’s worth it.’"},
-        {"athlete": "yan_lin", "story": "yan-lin-on-the-longevity-world-cup", "startSeconds": 1746, "context": "When work took over", "text": "I was too busy running the gym to actually really care for myself."}
+        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "text": "I’ve never drunk alcohol and never smoked. I decided that at 16, and I think it’s the most underrated longevity decision I ever made."},
+        {"athlete": "michael_lustgarten", "story": "michael-lustgarten-on-the-rejuvenation-olympics", "startSeconds": 4659, "text": "Junk food is a vice, but I’ve learned to minimize it. I wouldn’t say conquer it."},
+        {"athlete": "richard_heck", "story": "richard-heck-on-the-rejuvenation-olympics", "startSeconds": 2665, "text": "There’s a donut shop in my area that says, ‘Eat one that’s worth it.’"},
+        {"athlete": "yan_lin", "story": "yan-lin-on-the-longevity-world-cup", "startSeconds": 1746, "text": "I was too busy running the gym to actually really care for myself."}
     ],
     "mindset": [
-        {"athlete": "dave_pascoe", "story": "my-daily-routines", "context": "When friends change his plans", "text": "I’ll trade that workout, sauna session, or biohack for connected quality time, every time. A single day of missing a few routines will not kill me."},
-        {"athlete": "jon_victory", "story": "my-first-marathon", "context": "Booking the party before the marathon", "text": "To put more stress on me, I had arranged a ‘Winner’s party’ right after the Marathon. With Pizzas. So I had to finish the Marathon :)"},
-        {"athlete": "richard_heck", "story": "richard-heck-on-the-rejuvenation-olympics", "startSeconds": 2725, "context": "Fitting a routine around work and two kids", "text": "I can’t have a perfect routine and maintain it. … If I’m miserable, I’m not going to follow it."},
-        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "context": "Measuring before making a change", "text": "Without a baseline, it’s not an experiment, it’s a story."},
-        {"athlete": "martin_helstab", "story": "how-a-filmmaker-trains-for-longevity", "context": "What money can’t buy", "text": "Exercise is one of my favourite parts of biohacking because it is a ground leveller – whether you’re rich or poor you still have to put in the work."},
-        {"athlete": "benjamin_garden", "story": "bens-world-cup-debut", "context": "Beyond the blood test", "text": "Tracking blood markers is useful but really it’s the functional stuff I care most about. Being able to move well and maintaining strength and speed as I grow older is what keeps me going."},
-        {"athlete": "zhivko_gichev", "story": "inside-zhivko-gichevs-training-week", "context": "What comes before expensive biohacks", "text": "Ignore the exotic biohacks, expensive supplements, and cold plunges until you master the fundamentals."},
-        {"athlete": "dave_pascoe", "story": "inside-dave-pascoes-daily-routine", "startSeconds": 755, "context": "A late concert with friends", "text": "What’s the point of longevity if you’re not living your life?"},
-        {"athlete": "keith_blondin", "story": "keith-blondin-on-competing-in-longevity", "startSeconds": 790, "context": "On taking ordinary days for granted", "text": "Your average day is somebody’s dream day."},
-        {"athlete": "valerie_orsoni", "story": "in-conversation-with-valerie-orsoni", "startSeconds": 141, "context": "Why she still climbs mountains", "text": "I think joy is more important than a biomarker."},
-        {"athlete": "martin_helstab", "story": "training-for-the-world-cup", "startSeconds": 598, "context": "Why he wants more time", "text": "I feel like one life wouldn’t be enough for all the plans and all the experiences that I want to live, and I want more time."},
-        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 1685, "context": "When someone copied his supplement list", "text": "Don’t just copy and do what I do, because I’m still learning myself. So I still could be making mistakes."},
-        {"athlete": "markus_mattiasson", "story": "theyre-hacking-their-bodies-to-beat-aging", "startSeconds": 1740, "context": "What fitness means to him", "text": "I try to be hard to kill rather than focusing on not dying."}
+        {"athlete": "dave_pascoe", "story": "my-daily-routines", "text": "I’ll trade that workout, sauna session, or biohack for connected quality time, every time. A single day of missing a few routines will not kill me."},
+        {"athlete": "jon_victory", "story": "my-first-marathon", "text": "To put more stress on me, I had arranged a ‘Winner’s party’ right after the Marathon. With Pizzas. So I had to finish the Marathon :)"},
+        {"athlete": "richard_heck", "story": "richard-heck-on-the-rejuvenation-olympics", "startSeconds": 2725, "text": "I can’t have a perfect routine and maintain it. … If I’m miserable, I’m not going to follow it."},
+        {"athlete": "valerie_orsoni", "story": "sleep-training-and-blood-tests", "text": "Without a baseline, it’s not an experiment, it’s a story."},
+        {"athlete": "martin_helstab", "story": "how-a-filmmaker-trains-for-longevity", "text": "Exercise is one of my favourite parts of biohacking because it is a ground leveller – whether you’re rich or poor you still have to put in the work."},
+        {"athlete": "benjamin_garden", "story": "bens-world-cup-debut", "text": "Tracking blood markers is useful but really it’s the functional stuff I care most about. Being able to move well and maintaining strength and speed as I grow older is what keeps me going."},
+        {"athlete": "zhivko_gichev", "story": "inside-zhivko-gichevs-training-week", "text": "Ignore the exotic biohacks, expensive supplements, and cold plunges until you master the fundamentals."},
+        {"athlete": "dave_pascoe", "story": "inside-dave-pascoes-daily-routine", "startSeconds": 755, "text": "What’s the point of longevity if you’re not living your life?"},
+        {"athlete": "keith_blondin", "story": "keith-blondin-on-competing-in-longevity", "startSeconds": 790, "text": "Your average day is somebody’s dream day."},
+        {"athlete": "valerie_orsoni", "story": "in-conversation-with-valerie-orsoni", "startSeconds": 141, "text": "I think joy is more important than a biomarker."},
+        {"athlete": "martin_helstab", "story": "training-for-the-world-cup", "startSeconds": 598, "text": "I feel like one life wouldn’t be enough for all the plans and all the experiences that I want to live, and I want more time."},
+        {"athlete": "dave_pascoe", "story": "four-sleep-trackers-four-answers", "startSeconds": 1685, "text": "Don’t just copy and do what I do, because I’m still learning myself. So I still could be making mistakes."},
+        {"athlete": "markus_mattiasson", "story": "theyre-hacking-their-bodies-to-beat-aging", "startSeconds": 1740, "text": "I try to be hard to kill rather than focusing on not dying."}
     ]
 }

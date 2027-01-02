@@ -430,6 +430,19 @@ window.LwcLeaderboardBestRank = {
     assignBestRankCandidates,
     compareBestRankCandidates,
     computeBestLeagueRank,
+    // Embedded views can rank their existing directory without opening a profile or fetching it again.
+    bestRanksBySlug(athletes) {
+        const profiles = athletes.filter(athlete => athlete.DateOfBirth && !athlete.Disqualification)
+            .map(createProfileResultMapper());
+        rankProfiles(profiles);
+        const ranks = new Map();
+        for (const profile of profiles) {
+            if (!profile.hasPhenoRankData && !profile.bortzRankResult) continue;
+            const best = computeBestLeagueRank(profile).bestCandidate;
+            if (best) ranks.set(profile.athleteSlug, best);
+        }
+        return ranks;
+    },
     renderBestRankLink
 };
 
@@ -1375,6 +1388,106 @@ const rankMarkerObserver = window.IntersectionObserver && new IntersectionObserv
     }
 });
 
+function createProfileResultMapper() {
+    // calculateAgeAtDate reads calendar fields. Keep the whole field on one UTC day,
+    // including when a new guess updates just one athlete in place.
+    const now = new Date();
+    const todayUtc = new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return athlete => {
+        // Calculate the chronological age from the athlete's DateOfBirth
+        const dob = new Date(
+            athlete.DateOfBirth.Year,
+            athlete.DateOfBirth.Month - 1, // Months are zero-indexed in JavaScript Date
+            athlete.DateOfBirth.Day
+        );
+        const asOf = window.biomarkerTestDay(athlete.Disqualification?.AsOf);
+        const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf + 'T00:00:00') : todayUtc);
+
+        const crowdAge = athlete.CrowdAge;
+        const crowdCount = athlete.CrowdCount;
+        const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
+        const draws = scoreBloodDraws(athlete, dob);
+        const pheno = summarizeClock(draws, 'pheno');
+        const bortz = summarizeClock(draws, 'bortz');
+        const lowestPhenoAge = pheno.lowest?.bio ?? chronologicalAgeNow;
+        const chronoAtLowestPhenoAge = pheno.lowest?.chrono ?? chronologicalAgeNow;
+
+        // Get birth year and generation
+        const birthYear = athlete.DateOfBirth.Year;
+        const generation = window.getGeneration(birthYear);
+        const displayName = (athlete.DisplayName && athlete.DisplayName.trim()) ? athlete.DisplayName.trim() : athlete.Name;
+
+        // Placements: [yesterday, last week, last month, last year]
+        // Store last month's rank (index 2). If missing or not a number, use null.
+        const lastMonthRank =
+            Array.isArray(athlete.Placements) && Number.isFinite(athlete.Placements[2])
+                ? athlete.Placements[2]
+                : null;
+
+        const rawFlag = athlete.Flag || '';
+        const canonicalFlag = getCanonicalFlagName(rawFlag);
+
+        const result = {
+            name: athlete.Name,
+            playComparison: athlete.playComparison,
+            displayName: displayName,
+            athleteSlug: athlete.AthleteSlug,
+            mediaContact: athlete.MediaContact,
+            dateOfBirth: dob,
+            chronologicalAge: chronologicalAgeNow,
+            crowdAge: crowdAge,
+            crowdCount: crowdCount,
+            crowdAgeReduction: crowdAgeReduction,
+            lowestBortzAge: bortz.lowest?.bio ?? null,
+            chronoAtLowestBortzAge: bortz.lowest?.chrono ?? null,
+            bortzAgeReduction: bortz.reduction,
+            bortzAgeReductionPercent: bortz.percent,
+            lowestPhenoAge,
+            hasPhenoRankData: pheno.ranked !== null,
+            chronoAtLowestPhenoAge,
+            ageReduction: pheno.reduction ?? 0,
+            ageReductionPercent: pheno.percent,
+            phenoPaceOfAging: chronoAtLowestPhenoAge > 0 ? lowestPhenoAge / chronoAtLowestPhenoAge : null,
+            bestBiomarkerValues: bestPhenoMarkers(draws, chronologicalAgeNow),
+            bestBortzValues: bortz.lowest?.values ?? null,
+            phenoRankResult: pheno.ranked,
+            bortzRankResult: bortz.ranked,
+            personalLink: athlete.PersonalLink,
+            profilePic: athlete.ProfilePic,
+            profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
+            profileImageId: athlete.ProfileImageId,
+            flag: rawFlag,
+            canonicalFlag: canonicalFlag,
+            flagFilterKey: getFlagFilterKey(canonicalFlag),
+            why: athlete.Why || '',
+            division: athlete.Division,
+            generation: generation,
+            exclusiveLeague: athlete.ExclusiveLeague,
+            submissionCount: draws.filter(draw => draw.complete).length,
+            phenoAgeImprovement: Number.isFinite(athlete.PhenoAgeImprovementFromWorst)
+                ? athlete.PhenoAgeImprovementFromWorst
+                : null,
+            bortzAgeImprovement: Number.isFinite(athlete.BortzAgeImprovementFromWorst)
+                ? athlete.BortzAgeImprovementFromWorst
+                : null,
+            lastMonthRank: lastMonthRank,
+            placements: athlete.Placements || [],
+            isNew: !!athlete.IsNew,
+            Badges: athlete.Badges || [],
+        };
+        result.orderValues = window.LwcLeaderboardOrder.values(athlete, result);
+        return result;
+    };
+}
+
+function rankProfiles(profiles) {
+    profiles.sort(window.compareAthleteRank);
+    profiles.forEach((athlete, index) => {
+        athlete.rank = athlete.playComparison ? athlete.playComparison.ranks.ultimate : index + 1;
+    });
+    assignBestRankCandidates(profiles);
+}
+
 function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false, retry = null) {
     window.initializeSharedPageData();
     includePodiumGlobal = includePodium;
@@ -1433,95 +1546,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 leaderboardPendingMotion = captureLeaderboardRowMotion();
                 holdLeaderboardScroll();
             }
-            // calculateAgeAtDate reads calendar fields. Keep the whole field on one UTC day,
-            // including when a new guess updates just one athlete in place.
-            const now = new Date();
-            const todayUtc = new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-            const profileResult = athlete => {
-                // Calculate the chronological age from the athlete's DateOfBirth
-                const dob = new Date(
-                    athlete.DateOfBirth.Year,
-                    athlete.DateOfBirth.Month - 1, // Months are zero-indexed in JavaScript Date
-                    athlete.DateOfBirth.Day
-                );
-                const asOf = window.biomarkerTestDay(athlete.Disqualification?.AsOf);
-                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf + 'T00:00:00') : todayUtc);
-
-                const crowdAge = athlete.CrowdAge;
-                const crowdCount = athlete.CrowdCount;
-                const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
-                const draws = scoreBloodDraws(athlete, dob);
-                const pheno = summarizeClock(draws, 'pheno');
-                const bortz = summarizeClock(draws, 'bortz');
-                const lowestPhenoAge = pheno.lowest?.bio ?? chronologicalAgeNow;
-                const chronoAtLowestPhenoAge = pheno.lowest?.chrono ?? chronologicalAgeNow;
-
-                // Get birth year and generation
-                const birthYear = athlete.DateOfBirth.Year;
-                const generation = window.getGeneration(birthYear);
-                const displayName = (athlete.DisplayName && athlete.DisplayName.trim()) ? athlete.DisplayName.trim() : athlete.Name;
-
-                // Placements: [yesterday, last week, last month, last year]
-                // Store last month's rank (index 2). If missing or not a number, use null.
-                const lastMonthRank =
-                    Array.isArray(athlete.Placements) && Number.isFinite(athlete.Placements[2])
-                        ? athlete.Placements[2]
-                        : null;
-
-                const rawFlag = athlete.Flag || '';
-                const canonicalFlag = getCanonicalFlagName(rawFlag);
-
-                const result = {
-                    name: athlete.Name,
-                    playComparison: athlete.playComparison,
-                    displayName: displayName,
-                    athleteSlug: athlete.AthleteSlug,
-                    mediaContact: athlete.MediaContact,
-                    dateOfBirth: dob,
-                    chronologicalAge: chronologicalAgeNow,
-                    crowdAge: crowdAge,
-                    crowdCount: crowdCount,
-                    crowdAgeReduction: crowdAgeReduction,
-                    lowestBortzAge: bortz.lowest?.bio ?? null,
-                    chronoAtLowestBortzAge: bortz.lowest?.chrono ?? null,
-                    bortzAgeReduction: bortz.reduction,
-                    bortzAgeReductionPercent: bortz.percent,
-                    lowestPhenoAge,
-                    hasPhenoRankData: pheno.ranked !== null,
-                    chronoAtLowestPhenoAge,
-                    ageReduction: pheno.reduction ?? 0,
-                    ageReductionPercent: pheno.percent,
-                    phenoPaceOfAging: chronoAtLowestPhenoAge > 0 ? lowestPhenoAge / chronoAtLowestPhenoAge : null,
-                    bestBiomarkerValues: bestPhenoMarkers(draws, chronologicalAgeNow),
-                    bestBortzValues: bortz.lowest?.values ?? null,
-                    phenoRankResult: pheno.ranked,
-                    bortzRankResult: bortz.ranked,
-                    personalLink: athlete.PersonalLink,
-                    profilePic: athlete.ProfilePic,
-                    profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
-                    profileImageId: athlete.ProfileImageId,
-                    flag: rawFlag,
-                    canonicalFlag: canonicalFlag,
-                    flagFilterKey: getFlagFilterKey(canonicalFlag),
-                    why: athlete.Why || '',
-                    division: athlete.Division,
-                    generation: generation,
-                    exclusiveLeague: athlete.ExclusiveLeague,
-                    submissionCount: draws.filter(draw => draw.complete).length,
-                    phenoAgeImprovement: Number.isFinite(athlete.PhenoAgeImprovementFromWorst)
-                        ? athlete.PhenoAgeImprovementFromWorst
-                        : null,
-                    bortzAgeImprovement: Number.isFinite(athlete.BortzAgeImprovementFromWorst)
-                        ? athlete.BortzAgeImprovementFromWorst
-                        : null,
-                    lastMonthRank: lastMonthRank,
-                    placements: athlete.Placements || [],
-                    isNew: !!athlete.IsNew,
-                    Badges: athlete.Badges || [],
-                };
-                result.orderValues = window.LwcLeaderboardOrder.values(athlete, result);
-                return result;
-            };
+            const profileResult = createProfileResultMapper();
             athleteResults = athletes.map(profileResult);
             window.LwcOwnRow?.setAthletes(athletes);
             // A refresh redraws only the rows whose athlete changed.
@@ -1554,11 +1579,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
             }
 
-            athleteResults.sort(window.compareAthleteRank);
-            athleteResults.forEach((athlete, index) => {
-                athlete.rank = athlete.playComparison ? athlete.playComparison.ranks.ultimate : index + 1;
-            });
-            assignBestRankCandidates(athleteResults);
+            rankProfiles(athleteResults);
             athleteResultsReady = true;
 
             // Standalone pages reuse the leaderboard's exact dialog and rank

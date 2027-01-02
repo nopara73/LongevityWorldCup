@@ -129,6 +129,12 @@ interface CustomEventMarkupApi {
     setMentionResolver(resolver: MentionResolver | null | undefined): void;
 }
 
+interface BestLeagueRank {
+    readonly rank: number;
+    readonly leagueLabel: string;
+    readonly leagueType: string;
+}
+
 interface RankedAthlete {
     readonly name: string;
     readonly dateOfBirth: string;
@@ -510,6 +516,9 @@ interface Window {
     TryGetLeagueTrackFaIcon?: ((leagueTrack: string | null | undefined) => string) | undefined;
     TryGetGenerationFaIcon?: ((generation: string) => string) | undefined;
     LwcFlags?: LwcFlagsApi;
+    LwcLeaderboardBestRank?: {
+        bestRanksBySlug(athletes: readonly object[]): ReadonlyMap<string, BestLeagueRank>;
+    };
     highlightsFigures?: HighlightsFiguresApi;
     CustomEventMarkup?: CustomEventMarkupApi;
     __lwcPlayFlowScrollInitialized?: boolean;

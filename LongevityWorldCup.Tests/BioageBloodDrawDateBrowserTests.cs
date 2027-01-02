@@ -68,6 +68,19 @@ public sealed class BioageBloodDrawDateBrowserTests(
         await Assertions.Expect(date).Not.ToHaveAttributeAsync("aria-invalid", "true");
         await Assertions.Expect(date).ToHaveAccessibleDescriptionAsync(
             $"This draw is in {year} and must be accepted before the season closes.");
+
+        // Browsers without a native date control use a plain text input.
+        await date.EvaluateAsync("input => input.type = 'text'");
+        await date.FillAsync($"{year + 1}-01-01");
+        await Assertions.Expect(stamp.Locator(".season-price")).ToHaveTextAsync("$10");
+        await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("1");
+        await date.FillAsync($"{year}-02-30");
+        await Assertions.Expect(stamp).ToBeHiddenAsync();
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await Assertions.Expect(date).ToHaveAttributeAsync("aria-invalid", "true");
+        await date.FillAsync($"{year}-12-31");
+        await Assertions.Expect(stamp.Locator(".season-price")).ToHaveTextAsync("$100");
+        await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("31");
     }
 
     internal static async Task AssertSentDateBoundariesAsync(IBrowser browser, BrowserTestApp app,

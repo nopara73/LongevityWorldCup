@@ -37,7 +37,7 @@ public sealed partial class LongevitymaxxingChallengeService
         return match.Success && match.Groups[1].Value.Count(char.IsAsciiDigit) is >= 3 and < 8;
     }
 
-    [GeneratedRegex(@"^leop\s+([a-z0-9]{8})(?:\s+[ab])?$",
+    [GeneratedRegex(@"^leop[\s._-]*([a-z0-9]{8})(?:\s+[ab])?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex CampaignHandle();
 

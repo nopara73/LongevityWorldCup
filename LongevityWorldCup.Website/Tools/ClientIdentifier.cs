@@ -8,6 +8,11 @@ public static class ClientIdentifier
 
     public static string From(HttpContext context) => Address(context)?.ToString() ?? Unknown;
 
+    // Onion listeners pin Host to the service name. Cloudflare marks Tor exits on the public site.
+    internal static bool IsTorRequest(HttpContext context) =>
+        context.Request.Host.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase) ||
+        context.Request.Headers["CF-IPCountry"].Any(value => string.Equals(value?.Trim(), "T1", StringComparison.OrdinalIgnoreCase));
+
     internal static IPAddress? Address(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

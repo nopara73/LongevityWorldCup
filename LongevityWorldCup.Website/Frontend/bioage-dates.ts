@@ -105,10 +105,8 @@ interface Window {
         const monthFmt = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "short", timeZone: "UTC" });
         let shown: string | null = null;
         let flip: Animation | null = null;
-        const paintCalendar = (animate: boolean): void => {
+        const paintCalendar = (animate: boolean, date: Date | null): void => {
             const value = draw!.value;
-            // A date input represents a calendar day, independent of local DST.
-            const date = draw!.valueAsDate;
             const valid = !!date;
             page.classList.toggle("is-empty", !valid);
             const key = valid ? value : "";
@@ -135,9 +133,9 @@ interface Window {
         let armed = false;
         function sync(animate: boolean): void {
             const dobDone = !!year!.value && year!.validity.valid;
-            const drawDone = !!draw!.value && draw!.validity.valid;
+            const drawDate = window.LwcBioageFlow.readBloodDrawDate(draw!);
             dob!.classList.toggle("is-complete", dobDone);
-            drawSet!.classList.toggle("is-complete", drawDone);
+            drawSet!.classList.toggle("is-complete", !!drawDate);
             const ready = window.LwcBioageFlow.hasValidDates(form!);
             if (next) {
                 next.classList.toggle("is-armed", ready);
@@ -150,7 +148,7 @@ interface Window {
                 }
             }
             armed = ready;
-            paintCalendar(animate);
+            paintCalendar(animate, drawDate);
         }
 
         // Bubble after the calculators have clamped days and applied minor privacy.
