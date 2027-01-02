@@ -11,6 +11,11 @@
     const root = document.documentElement;
     const paper = window.matchMedia("print");
     const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
+    // A phone held sideways has room for one pinned bar. The docked tools take
+    // the site header's own row, between the phoenix and Play.
+    const sideways = window.matchMedia("(max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
+    const siteBar = document.getElementById("site-sticky-header");
+    const barActions = siteBar?.querySelector<HTMLElement>(".site-sticky-actions");
     const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
     const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
     const panel = sidebar?.querySelector<HTMLElement>(".sidebar-panel");
@@ -44,6 +49,7 @@
     let measuredHeight = 0;
     let measuredFont = 0;
     let measuredCompact = compact.matches;
+    let inBar = false;
     let layoutFrame = 0;
     const px = (value: string) => parseFloat(value) || 0;
     const inlineHeader = () => px(root.style.getPropertyValue("--site-visible-sticky-height")) || px(root.style.getPropertyValue("--site-sticky-height"));
@@ -116,7 +122,7 @@
             desktopSlot = 0;
             put(controls!, "--lb-slot-adjustment", "");
         }
-        toolbar!.classList.toggle("is-tools-only", fixed && lead > 0);
+        toolbar!.classList.toggle("is-tools-only", fixed && (lead > 0 || inBar));
         toolbar!.classList.toggle("is-docked", fixed);
         toolbar!.classList.toggle("is-away", next === "away");
         if (awayChanged) offsets();
@@ -176,6 +182,30 @@
     window.visualViewport?.addEventListener("resize", revealSearch);
     window.addEventListener("resize", revealSearch);
 
+    // The free middle of the header's row, if Search keeps 10em beside all
+    // four tools there. The brand's words give way to it while docked.
+    function fitBar(font: number): boolean {
+        const mark = siteBar?.querySelector<HTMLElement>(".site-sticky-header-logo");
+        const link = mark?.closest<HTMLElement>("a");
+        if (!siteBar || !mark || !link || !barActions) return false;
+        // The bar's own gap, --sticky-gap, is at most 8px.
+        const start = mark.getBoundingClientRect().right + px(getComputedStyle(link).paddingRight) + 8;
+        const end = barActions.getBoundingClientRect().left - 8;
+        // Each tool is the bar's max(44px, 2.75rem) square.
+        if (end - start < 10 * font + 4 * Math.max(44, 2.75 * font)) return false;
+        put(toolbar!, "--lb-bar-left", start + "px");
+        put(toolbar!, "--lb-bar-width", (end - start) + "px");
+        return true;
+    }
+
+    // Sideways, the keyboard covers everything below a search at rest. Its
+    // first match lands under the header's row, as it does from the dock.
+    document.addEventListener("lwc:standings-ready", event => {
+        const detail = (event as CustomEvent<{ selectionChanged: boolean; fromControls: boolean }>).detail;
+        if (inBar && state === "rest" && detail?.selectionChanged && detail.fromControls
+            && search.contains(document.activeElement) && !locked()) firstResult();
+    });
+
     function measure(): void {
         layoutFrame = 0;
         // A hidden toolbar would replace the space reserved for it on screen.
@@ -217,6 +247,10 @@
         const tools = (strip && strip.height > 0 ? strip.top : box.bottom) - box.top;
         deckHeight = !compact.matches && sidebar?.classList.contains("expanded") ? panel?.offsetHeight || 0 : 0;
         sticky = inlineHeader() || px(getComputedStyle(root).getPropertyValue("--site-sticky-height")) || 52;
+        // In the header's row only an open order strip still docks below it.
+        inBar = compact.matches && sideways.matches && fitBar(font);
+        toolbar!.classList.toggle("fits-header", inBar);
+        const deck = strip && strip.height > 0 ? strip.height : 0;
 
         if (!compact.matches) {
             lead = 0;
@@ -239,7 +273,7 @@
             const stripMargin = order && strip?.height ? -pad - px(getComputedStyle(order).marginBottom) : 0;
             restHeight = box.height;
             put(spacer, "height", restHeight + "px");
-            dockHeight = lead > 0 ? box.height - lead - px(style.paddingBottom) + 2 * pad + stripMargin : box.height;
+            dockHeight = inBar ? deck : lead > 0 ? box.height - lead - px(style.paddingBottom) + 2 * pad + stripMargin : box.height;
             put(spacer, "margin-top", margins[0]);
             put(spacer, "margin-bottom", margins[1]);
             put(toolbar!, "--lb-dock-pad-start", start + "px");
@@ -247,8 +281,9 @@
             put(toolbar!, "--lb-dock-pad-block", pad + "px");
         } else {
             // Remember the new natural height without displacing the row being read.
-            restHeight += box.height - dockHeight;
-            dockHeight = box.height;
+            const next = inBar ? deck : box.height;
+            restHeight += next - dockHeight;
+            dockHeight = next;
         }
         if (compact.matches) {
             put(toolbar!, "--lb-dock-left", left + "px");
@@ -257,7 +292,9 @@
         const toolHeight = resting ? tools - lead + 2 * pad : tools;
         const roomy = toolHeight <= window.innerHeight / 4 + (resting ? 0 : 2);
         controls!.classList.toggle("dock-too-tall", !roomy);
-        const start = anchorTop + lead - sticky - pad;
+        // Search passes under the header and docks level with its own row,
+        // so it only widens or narrows into the row and leaves no gap behind.
+        const start = anchorTop + lead - (inBar ? (sticky - search!.getBoundingClientRect().height) / 2 : sticky + pad);
         dockAt = roomy ? start + y : Infinity;
         deckAt = results.top + y - sticky - (roomy ? dockHeight : 0);
         leaveAt = results.bottom + y - sticky - dockHeight - headHeight - 60;
@@ -290,7 +327,8 @@
     window.addEventListener("resize", scheduleLayout, { passive: true });
     if (typeof ResizeObserver === "function") {
         const observer = new ResizeObserver(scheduleLayout);
-        for (const element of [main, controls, toolbar, board, head, panel, status]) if (element) observer.observe(element);
+        // In the header's row an open order strip no longer resizes the toolbar.
+        for (const element of [main, controls, toolbar, board, head, panel, status, order, barActions]) if (element) observer.observe(element);
     }
     if (typeof MutationObserver === "function") {
         let wasLocked = locked();
@@ -321,7 +359,7 @@
             const y = window.scrollY;
             // Opening Sort can change the toolbar before its resize callback runs.
             // The compact toolbar still in flow needs its predicted docked height.
-            const toolbarHeight = compact.matches && state === "rest" ? dockHeight : toolbar!.getBoundingClientRect().height;
+            const toolbarHeight = inBar || (compact.matches && state === "rest") ? dockHeight : toolbar!.getBoundingClientRect().height;
             const nextRestHeight = restHeight + (toolbarHeight - dockHeight);
             const extra = spacer.hidden ? 0 : nextRestHeight - px(spacer.style.height);
             // The card ends at the results in both views and is outside the By Flag entrance animation.
