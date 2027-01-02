@@ -737,6 +737,7 @@
     grid.addEventListener('click', async e => {
         const entry = entries.get(e.target.closest('button')?.dataset.day);
         if (!entry) return;
+        show(blocks.get(entry.year));
         if (e.isTrusted && document.activeElement !== entry.cell) entry.cell.focus({ preventScroll: true });
         const fromBand = !!dropBand;
         closeDrop();
