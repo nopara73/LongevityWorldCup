@@ -2799,13 +2799,19 @@
                 else window.LwcFlowActionDock?.refresh();
             }
 
+            // Back cancels the crop instead of leaving the application.
+            let releaseCropBack = null;
             function openProfileCrop() {
                 profileCropOpen = true;
+                if (!releaseCropBack) releaseCropBack = window.LwcTouch?.holdBack(() => document.getElementById('cancelProfileCropButton').click()) || null;
                 syncProfileCropDialog();
             }
 
             function closeProfileCrop() {
                 profileCropOpen = false;
+                const release = releaseCropBack;
+                releaseCropBack = null;
+                release?.();
                 window.clearUploadProblem(cropError);
                 syncProfileCropDialog();
             }

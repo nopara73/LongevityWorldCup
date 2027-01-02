@@ -33,6 +33,7 @@
     drop.hidden = true;
     page.appendChild(drop);
     let dropBand = null;
+    let releaseBack = null;
     let dropWidth = window.innerWidth;
     let leavingRail = false;
     let folding = null;
@@ -337,6 +338,8 @@
 
     function openDrop(band, fromKeyboard, edge = band.getBoundingClientRect()) {
         if (wide.matches || calendar.hidden || !band.isConnected) return;
+        // Back closes the sheet instead of leaving the feed.
+        releaseBack ||= window.LwcTouch?.holdBack(() => closeDrop()) || null;
         const keepFocus = calendar.contains(document.activeElement);
         dropWidth = window.innerWidth;
         dropTurn++;
@@ -364,6 +367,9 @@
     // closings fold it back into the band.
     function closeDrop(fold = false) {
         if (!dropBand || (fold && folding)) return;
+        const release = releaseBack;
+        releaseBack = null;
+        release?.();
         // An immediate close (resize or navigation) supersedes any fold in progress.
         folding?.cancel();
         const band = dropBand;

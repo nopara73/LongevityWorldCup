@@ -5594,6 +5594,7 @@ function writeLeaderboardUrl(selectedState, query, { keepHomepage = false } = {}
     if (selectedState.byFlag) url.searchParams.set('group', 'flags');
     else url.searchParams.delete('group');
     if (url.href !== location.href) history.replaceState(history.state || {}, "", url.href);
+    window.LwcTouch?.keepAddress();
 }
 
 function updateRankingExplanation(currentLeaderboardView, byFlag = getSelectedLeaderboardState().byFlag) {
@@ -9810,6 +9811,8 @@ function populateProofsGallery(fullAthleteData) {
 let leaderboardHistoryRestoreTimer = 0;
 function reconcileRestoredLeaderboard(event) {
     if (isAthleteDialogOnlyRuntime) return;
+    // Closing the filter sheet steps back: keep the filters chosen in it.
+    if (event.type === 'popstate') window.LwcTouch?.keepAddress(true);
     const url = new URL(location.href);
     const filterUrlKey = getLeaderboardFilterUrlKey(url);
     const restoreFilters = filterUrlKey !== null && renderedLeaderboardFilterUrlKey !== null &&
@@ -9930,6 +9933,7 @@ const mobileDrawerMediaQuery = window.matchMedia('(max-width: 768px), (max-width
 let leaderboardTableHeightFrame = 0;
 let leaderboardTableResizeObserver = null;
 let sidebarDrawerCloseTimer = 0;
+let releaseSidebarBack = null;
 let sidebarDeckCloseAnimation = null;
 let sidebarDealTimer = 0;
 let stopResultsGlide = () => {};
@@ -10093,6 +10097,14 @@ function syncSidebarDrawerBackdrop() {
     clearTimeout(sidebarDrawerCloseTimer);
     sidebarDrawerCloseTimer = 0;
     sidebar.inert = isMobileDrawer && !isOpenMobileDrawer;
+    // Back closes the phone's filter sheet instead of leaving the board.
+    if (isOpenMobileDrawer && !releaseSidebarBack) {
+        releaseSidebarBack = window.LwcTouch?.holdBack(() => closeSidebar({ restoreFocus: true })) || null;
+    } else if (!isOpenMobileDrawer && releaseSidebarBack) {
+        const release = releaseSidebarBack;
+        releaseSidebarBack = null;
+        release();
+    }
     if (isOpenMobileDrawer) {
         window.lwcFitSheetViewport?.(sidebar);
         const wasOpen = document.body.classList.contains('sidebar-drawer-open');
