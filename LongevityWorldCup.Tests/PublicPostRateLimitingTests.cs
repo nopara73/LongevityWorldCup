@@ -26,6 +26,7 @@ public sealed class PublicPostRateLimitingTests
             ("longevitymaxxing/signup", new { email = "visitor@BwMyGa.com.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/signup", new { email = "visitor@RipeLane.COM", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/signup", new { email = "Visitor <mailto:test@TanPony.COM.>", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/signup", new { email = "visitor@ReplyLoop.COM.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/resend", new { email = "test@YOPmail.com" }, "Valid email is required."),
             ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
             ("application/application", new { name = "Test", mediaContact = "mailto:test@MAILINATOR.com" }, "Media contact is invalid."),
@@ -53,7 +54,8 @@ public sealed class PublicPostRateLimitingTests
             "visitor@private.mailinator.com", "visitor@bücher.example",
             "visitor@discardmail.de", "visitor@spambog.de", "visitor@bwmyga.com.example.test",
             "visitor@private.ooynib.com", "visitor@ripelane.com.example.test", "visitor@leop-probe.io.example.test",
-            "visitor@private.tanpony.com", "visitor@tanpony.com.example.test"
+            "visitor@private.tanpony.com", "visitor@tanpony.com.example.test",
+            "visitor@private.replyloop.com", "visitor@replyloop.com.example.test"
         })
             Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
     }
