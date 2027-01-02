@@ -2910,8 +2910,9 @@ function setAthleteHeaderPinned(header, pinned) {
     return true;
 }
 
-// Pin the name and actions when the original name clears the header.
-function trackAthleteHeader(modalContent) {
+// Pin the name and actions when the original name clears the header, in the next
+// frame, or at once where a press may already be on its way to the docked buttons.
+function trackAthleteHeader(modalContent, atOnce = false) {
     stopTrackingAthleteHeader(modalContent);
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
@@ -2956,7 +2957,8 @@ function trackAthleteHeader(modalContent) {
     };
     modalContent._athleteHeaderListener = update;
     modalContent.addEventListener('scroll', update, { passive: true });
-    update();
+    if (atOnce) render();
+    else update();
 }
 
 // Keyboard navigation for modal
@@ -3172,8 +3174,12 @@ function getAthleteStepPlace(modalContent) {
     if (modalContent.scrollTop <= 0) return null;
     const wanted = athleteStepWanted;
     if (wanted && Math.abs(modalContent.scrollTop - wanted.landed) <= 1) return wanted;
+    // With the name still in view it is the top that is being read: a nudged
+    // profile does not open the next one with the portrait cut off.
+    const docked = getRuntimeElementById('modalStickyHeader');
+    if (!docked.classList.contains('visible')) return null;
     const view = modalContent.getBoundingClientRect();
-    const header = getRuntimeElementById('modalStickyHeader').getBoundingClientRect().bottom;
+    const header = docked.getBoundingClientRect().bottom;
     const focused = document.activeElement?.closest?.('#athlete-biomarkers tr');
     const focusedTop = focused?.getBoundingClientRect().top;
     const line = focused && focusedTop >= header && focusedTop < view.bottom ? focusedTop + 1 : (Math.max(header, view.top) + view.bottom) / 2;
@@ -7698,7 +7704,7 @@ function fetchFullAthleteData(athleteData, options) {
             athleteStepPlace = null;
             if (stepPlace) holdAthleteStepPlace(modalContent, stepPlace);
             else athleteStepWanted = null;
-            trackAthleteHeader(modalContent);
+            trackAthleteHeader(modalContent, !!stepPlace);
             rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
             if (options?.place?.element.getClientRects().length) {
