@@ -4092,7 +4092,8 @@ function restoreLeaderboardSelection(event) {
     const fromPanel = document.activeElement === panel || event?.currentTarget === panel;
     const chip = getRuntimeElementById('restoreLeaderboardSelection');
     const fromChip = fromPanel || document.activeElement === chip || event?.currentTarget === chip;
-    const place = !fromPanel && chip?.getBoundingClientRect();
+    // Only a press on the chip itself has a finger or pointer to stay under.
+    const place = !fromPanel && fromChip && chip?.getBoundingClientRect();
     const stayed = Math.abs(scrollY - (kept.scrolled ?? scrollY)) < 1;
     selectionReturnFrom = place?.width ? place : null;
     endSelectionReturn();
