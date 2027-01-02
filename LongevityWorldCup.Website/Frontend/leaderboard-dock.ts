@@ -338,12 +338,121 @@
             if (Math.abs(y - target) > 1) window.scrollTo({ top: target, behavior: "instant" });
         });
     }
+
+    // Looking something up from deep in the board is a detour. Coming back to a
+    // selection brings back the athlete who was being read there, at the same
+    // height. From the top there is nothing to come back to, and a reader who
+    // settles more than a screen away from where a detour landed has a new place.
+    type Place = { name: string; top: number; slot: number; width: number; height: number };
+    const places = new Map<string, Place>();
+    let reading: { selection: string; place: Place } | null = null;
+    let landed = NaN;
+    let noteTimer = 0;
+    let letGo: (() => void) | null = null;
+    const rows = () => [...board.querySelectorAll<HTMLElement>(":scope > table > tbody > tr[data-athlete-name]")];
+    // Rows can be mid-reorder. Their layout place, not their animated one.
+    const layoutTop = (row: HTMLElement) => {
+        const parent = row.offsetParent;
+        return parent ? parent.getBoundingClientRect().top + row.offsetTop : row.getBoundingClientRect().top;
+    };
+    const covered = () => locked() || /\b(athlete-scroll-locked|site-menu-open|sidebar-drawer-open)\b/.test(document.body.className);
+    function note(): void {
+        noteTimer = 0;
+        if (covered() || paper.matches) return;
+        const y = window.scrollY;
+        if (Number.isFinite(landed) && Math.abs(y - landed) > window.innerHeight) {
+            places.clear();
+            landed = NaN;
+        }
+        reading = null;
+        if (!Number.isFinite(dockAt) || y <= dockAt || y > leaveAt) return;
+        // The middle of what the docked toolbar leaves in view.
+        const line = (toolbar!.getBoundingClientRect().bottom + window.innerHeight) / 2;
+        const row = rows().find(candidate => {
+            const box = candidate.getBoundingClientRect();
+            return box.height > 0 && box.bottom > line;
+        });
+        if (row) reading = { selection, place: { name: row.dataset["athleteName"] ?? "", top: layoutTop(row), slot: desktopSlot,
+            width: window.innerWidth, height: window.innerHeight } };
+    }
+    // A turned phone shows other rows without scrolling.
+    const noteSoon = () => {
+        clearTimeout(noteTimer);
+        noteTimer = window.setTimeout(note, 150);
+    };
+    window.addEventListener("scroll", noteSoon, { passive: true });
+    window.addEventListener("resize", noteSoon, { passive: true });
+
+    // Leaving a selection keeps the place read in it. Returns whether the board
+    // came back to a selection with a kept place and so to that place.
+    function detour(previous: string): boolean {
+        letGo?.();
+        if (reading?.selection === previous) {
+            places.delete(previous);
+            places.set(previous, reading.place);
+            if (places.size > 8) places.delete(places.keys().next().value!);
+        }
+        reading = null;
+        const place = places.get(selection);
+        places.delete(selection);
+        landed = NaN;
+        // Where this selection landed, after any jump to its first result.
+        requestAnimationFrame(() => requestAnimationFrame(() => { landed = window.scrollY; }));
+        return !!place && returnTo(place);
+    }
+
+    // The same row at the same height, held while late portraits and the
+    // restored rows settle above it, until the reader moves. It lands after the
+    // rows' first layout and after the empty result's own Clear search has
+    // brought the board's top into view.
+    function returnTo(place: Place): boolean {
+        const row = rows().find(candidate => candidate.dataset["athleteName"] === place.name && candidate.getClientRects().length > 0);
+        if (!row) return false;
+        // The toolbar's place in the document is the one it had there, so an
+        // order strip left open closes without moving the row.
+        if (desktopSlot && place.slot && !compact.matches) {
+            desktopSlot = place.slot;
+            put(controls!, "--lb-slot-adjustment", (desktopSlot - dockHeight) + "px");
+        }
+        // A turned phone keeps the row at the same share of the screen, below
+        // the docked toolbar and above the bottom edge.
+        const top = window.innerWidth === place.width ? place.top
+            : Math.min(Math.max(sticky + dockHeight, place.top * window.innerHeight / place.height),
+                window.innerHeight - row.offsetHeight);
+        const align = () => {
+            const shift = layoutTop(row) - top;
+            if (Math.abs(shift) > 0.5) window.scrollTo({ top: window.scrollY + shift, behavior: "instant" });
+        };
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(align) : null;
+        const inputs = ["wheel", "touchstart", "pointerdown", "keydown"];
+        const stop = () => letGo?.();
+        const timer = window.setTimeout(stop, 3000);
+        let frame = 0;
+        const hold = () => {
+            align();
+            frame = requestAnimationFrame(hold);
+        };
+        letGo = () => {
+            observer?.disconnect();
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+            inputs.forEach(type => window.removeEventListener(type, stop, true));
+            letGo = null;
+        };
+        inputs.forEach(type => window.addEventListener(type, stop, { capture: true, passive: true }));
+        frame = requestAnimationFrame(() => {
+            observer?.observe(board!);
+            hold();
+        });
+        return true;
+    }
+
     if (panel && typeof MutationObserver === "function") {
         new MutationObserver(() => {
             if (panel.hasAttribute("aria-modal")) {
                 if (state === "docked") drawer ??= { selection, y: window.scrollY };
             } else if (drawer) {
-                if (drawer.selection !== selection) firstResult();
+                if (drawer.selection !== selection && !detour(drawer.selection)) firstResult();
                 else if (window.scrollY !== drawer.y) window.scrollTo({ top: drawer.y, behavior: "instant" });
                 drawer = null;
             }
@@ -361,7 +470,9 @@
         }
         if (typeof ResizeObserver !== "function") scheduleLayout();
         if (!detail) return;
+        const previous = selection;
         selection = detail.selection;
+        if (detail.selectionChanged && detail.fromControls && !drawer && detour(previous)) return;
         if (detail.selectionChanged && detail.fromControls && (state === "docked" || detail.fromDockedFilters) && !drawer) firstResult();
     });
     scheduleLayout();
