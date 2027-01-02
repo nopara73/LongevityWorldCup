@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -565,7 +566,9 @@ public sealed class SiteStatisticsServiceTests
     [Fact]
     public async Task OnlyOperatorsCanReadIndividualEventsOrUseDesignerPreviews()
     {
-        await using var factory = new TestWebApplicationFactory();
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        await using var factory = new TestWebApplicationFactory(b =>
+            b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
         using var client = factory.CreateClient(new()
         {
             BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
@@ -589,6 +592,9 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/custom-event-preview/image", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/internal/custom-event-designer.html")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(session, new { secret = "wrong" })).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync(session, new { secret = "test-operator" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(dashboard)).StatusCode);
+        clock.Advance(TimeSpan.FromSeconds(5));
         using var login = await client.PostAsJsonAsync(session, new { secret = "test-operator" });
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
@@ -631,6 +637,8 @@ public sealed class SiteStatisticsServiceTests
         using var logout = await client.DeleteAsync(session);
         Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(dashboard + "/events")).StatusCode);
+        using var anotherTypo = await client.PostAsJsonAsync(session, new { secret = "wrong" });
+        Assert.Equal(TimeSpan.FromSeconds(5), anotherTypo.Headers.RetryAfter?.Delta);
     }
 
     [Fact]

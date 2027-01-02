@@ -1,4 +1,7 @@
 using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
@@ -123,12 +126,42 @@ public sealed class SubmissionGuardTests
     }
 
     [Fact]
+    public async Task ConcurrentOperatorChecksAreIsolatedByAddressAndReleaseOnCancellation()
+    {
+        using var guard = new SubmissionGuard(new EphemeralDataProtectionProvider(), TimeProvider.System);
+        static DefaultHttpContext Request(string ip)
+        {
+            var http = new DefaultHttpContext();
+            http.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+            http.Request.Method = "POST";
+            http.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(
+                new EnableRateLimitingAttribute(PublicWorkLimits.Operator)), null));
+            return http;
+        }
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = guard.InvokeAsync(Request("192.0.2.1"), _ => pending.Task);
+        var concurrent = Request("::ffff:192.0.2.1");
+        await guard.InvokeAsync(concurrent, _ => throw new InvalidOperationException("Concurrent check admitted"));
+        Assert.Equal(429, concurrent.Response.StatusCode);
+        var other = Request("192.0.2.2");
+        await guard.InvokeAsync(other, _ => Task.CompletedTask);
+        Assert.Equal(200, other.Response.StatusCode);
+        pending.SetCanceled();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        var retry = Request("192.0.2.1");
+        await guard.InvokeAsync(retry, _ => Task.CompletedTask);
+        Assert.Equal(200, retry.Response.StatusCode);
+    }
+
+    [Fact]
     public async Task SignedOperatorWaitFollowsTheBrowserAndAlsoSurvivesCookieDeletion()
     {
         var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
         await using var factory = new TestWebApplicationFactory(b =>
             b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock))) { UseFormTickets = true };
-        async Task<Microsoft.AspNetCore.Http.HttpResponse> Attempt(string ip, string? cookie = null)
+        factory.Services.GetRequiredService<Website.Config>().CustomEventDesignerSecretHash =
+            Website.Tools.SecretHashVerifier.CreateHash("test-operator");
+        async Task<Microsoft.AspNetCore.Http.HttpResponse> Attempt(string ip, string? cookie = null, bool publish = false)
         {
             var ctx = await factory.Server.SendAsync(context =>
             {
@@ -136,7 +169,7 @@ public sealed class SubmissionGuardTests
                 context.Request.Scheme = "https";
                 context.Request.Host = new("localhost");
                 context.Request.Method = "POST";
-                context.Request.Path = "/api/internal-tools/session";
+                context.Request.Path = publish ? "/api/custom-events" : "/api/internal-tools/session";
                 context.Request.ContentType = "application/json";
                 if (cookie is not null) context.Request.Headers.Cookie = cookie;
                 var body = """{"secret":"invalid"}"""u8.ToArray();
@@ -146,14 +179,30 @@ public sealed class SubmissionGuardTests
             return ctx.Response;
         }
         const string first = "192.0.2.5", next = "192.0.2.6";
-        for (var i = 0; i < 2; i++) Assert.Equal(401, (await Attempt(first)).StatusCode);
-        var third = await Attempt(first);
-        var token = third.Headers.SetCookie.ToString().Split(';')[0];
+        var failure = await Attempt(first);
+        Assert.Equal(401, failure.StatusCode);
+        Assert.Equal("5", failure.Headers.RetryAfter.ToString());
+        var token = failure.Headers.SetCookie.ToString().Split(';')[0];
         Assert.StartsWith("LwcOperatorWait=", token);
-        Assert.Equal(429, (await Attempt(first)).StatusCode);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        var early = await Attempt(first, publish: true);
+        Assert.Equal(429, early.StatusCode);
+        Assert.Equal("1", early.Headers.RetryAfter.ToString());
         Assert.Equal(429, (await Attempt(next, token)).StatusCode);
         Assert.Equal(401, (await Attempt(next, token[..25])).StatusCode);
-        clock.Advance(TimeSpan.FromSeconds(16));
-        Assert.Equal(401, (await Attempt(first, token)).StatusCode);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var second = await Attempt(first, token, publish: true);
+        Assert.Equal(401, second.StatusCode);
+        Assert.Equal("10", second.Headers.RetryAfter.ToString());
+        Assert.Equal(429, (await Attempt(first)).StatusCode);
+        foreach (var wait in new[] { 5, 10, 20, 40, 80, 160, 320, 640, 900, 900 })
+        {
+            var result = await Attempt("192.0.2.7");
+            Assert.Equal(401, result.StatusCode);
+            Assert.Equal(wait.ToString(), result.Headers.RetryAfter.ToString());
+            clock.Advance(TimeSpan.FromSeconds(wait));
+        }
+        clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal("5", (await Attempt(first)).Headers.RetryAfter.ToString());
     }
 }

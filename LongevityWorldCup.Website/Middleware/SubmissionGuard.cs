@@ -24,6 +24,7 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
     };
     private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 32768 });
     private readonly Lock _gate = new();
+    private readonly HashSet<string> _operatorAttempts = new(StringComparer.Ordinal);
     private readonly IDataProtector _cooldown = protection.CreateProtector("Lwc.SubmissionCooldown.v1");
     private sealed record Ticket(string Token, DateTimeOffset Until);
     private sealed record Question(string Answer, DateTimeOffset Until);
@@ -43,10 +44,11 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
 
     private static string? Source(HttpContext http, bool op)
     {
+        if (op) return ClientIdentifier.From(http);
         var address = ClientIdentifier.Address(http);
         if (address is not null && !IPAddress.IsLoopback(address)) return address.ToString();
         // Local checks can also arrive over loopback. Keep public form budgets per browser.
-        return op ? address?.ToString() : Browser(http);
+        return Browser(http);
     }
 
     private Failures? Recent(string? source, bool op) =>
@@ -85,8 +87,11 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
             var prior = Recent(source, op);
             if (prior?.Retry > now) return;
             var count = (prior?.Count ?? 0) + 1;
-            var wait = count < 3 ? 0 : Math.Min(300, 15 << Math.Min(5, count - 3));
-            var until = prior?.Until ?? now.AddMinutes(10);
+            // Operator failures double from 5 seconds to 15 minutes. Only a new
+            // failed check moves the one-hour expiry. Early retries never do.
+            var wait = op ? Math.Min(900, 5 << Math.Min(8, count - 1))
+                : count < 3 ? 0 : Math.Min(300, 15 << Math.Min(5, count - 3));
+            var until = op ? now.AddHours(1) : prior?.Until ?? now.AddMinutes(10);
             var retry = now.AddSeconds(wait);
             if (retry > until) until = retry;
             Keep((source, op), new Failures(count, until, retry), until - now);
@@ -178,21 +183,70 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
         }
     }
 
+    private async Task OperatorAttempt(HttpContext http, RequestDelegate next)
+    {
+        // Both sign-in and direct publishing verify the same secret. Admit
+        // one check per address, so a burst cannot race the first failure.
+        var source = ClientIdentifier.From(http);
+        lock (_gate)
+        {
+            if (!_operatorAttempts.Add(source))
+            {
+                http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                http.Response.Headers.RetryAfter = "1";
+                return;
+            }
+        }
+        // The caller can retry as soon as it receives the headers. Record
+        // the result and release the address together, even for empty bodies.
+        var finished = false;
+        void Finish(bool recordResult)
+        {
+            lock (_gate)
+            {
+                if (finished) return;
+                finished = true;
+                _operatorAttempts.Remove(source);
+                if (!recordResult) return;
+                if (http.Response.StatusCode is 401 or 403) Failed(http, true);
+                else if (http.Response.StatusCode is >= 200 and < 300) _cache.Remove((source, true));
+            }
+        }
+        try
+        {
+            if (Paused(http, true)) return;
+            http.Response.OnStarting(() =>
+            {
+                Finish(true);
+                return Task.CompletedTask;
+            });
+            await next(http);
+            Finish(true);
+        }
+        finally
+        {
+            Finish(false);
+        }
+    }
+
     public async Task InvokeAsync(HttpContext http, RequestDelegate next)
     {
         if (!HttpMethods.IsPost(http.Request.Method)) { await next(http); return; }
+        if (http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == PublicWorkLimits.Operator)
+        {
+            await OperatorAttempt(http, next);
+            return;
+        }
         var path = http.Request.Path.Value!.TrimEnd('/').ToLowerInvariant();
-        var form = Forms.Contains(path);
-        var op = http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == PublicWorkLimits.Operator;
-        if (!op && IsQuiet(http) && QuietSubmission.Result(path) is { } finish)
+        if (IsQuiet(http) && QuietSubmission.Result(path) is { } finish)
         {
             http.Response.Headers.CacheControl = "no-store";
             await finish.ExecuteAsync(http);
             return;
         }
-        if (!op && (!form || !RequireTickets)) { await next(http); return; }
-        if (Paused(http, op)) return;
-        if (form && !Spend(http, path))
+        if (!RequireTickets || !Forms.Contains(path)) { await next(http); return; }
+        if (Paused(http, false)) return;
+        if (!Spend(http, path))
         {
             Failed(http, false);
             http.Response.Headers.CacheControl = "no-store";
@@ -200,12 +254,12 @@ internal sealed class SubmissionGuard(IDataProtectionProvider protection, TimePr
             await http.Response.WriteAsJsonAsync(new { message = "Please refresh the page and try again." });
             return;
         }
-        if (form) http.Items[typeof(SubmissionGuard)] = true;
+        http.Items[typeof(SubmissionGuard)] = true;
         http.Response.OnStarting(() =>
         {
             var status = http.Response.StatusCode;
-            if (status is 401 or 403 || !op && status == 400 && http.Items.ContainsKey(typeof(QuietSubmission)))
-                Failed(http, op);
+            if (status is 401 or 403 || status == 400 && http.Items.ContainsKey(typeof(QuietSubmission)))
+                Failed(http, false);
             return Task.CompletedTask;
         });
         await next(http);
