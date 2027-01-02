@@ -4298,6 +4298,43 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     main[data-leaderboard-page="full"] .leaderboard table thead{ position:sticky; top:var(--board-sticky-top); z-index:2; }
 }
 
+/* A phone held sideways: rows no taller than upright ones, and column heads
+   no taller than their touch targets, under the one bar the docked tools share
+   with the site header. */
+@media (max-width: 932px) and (max-height: 480px) and (orientation: landscape){
+    html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard{ --portrait-size:40px; }
+    html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard .portrait{ margin:0; }
+    html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard table tbody tr[data-athlete-name] > td{ padding-block:6px; }
+    html body main[data-leaderboard-page="full"],
+    html body main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck] > table > thead{ --board-head-height:44px; }
+    html body main[data-leaderboard-page="full"] .leaderboard table thead th{ padding-block:0; }
+    /* Wider than 768px the small-phone type scale would make names smaller than upright. */
+    html body main[data-leaderboard-page="full"] .leaderboard table td,
+    html body main[data-leaderboard-page="full"] .leaderboard table tbody .athlete-name{ font-size:var(--lwc-type-body); }
+    html body main[data-leaderboard-page="full"] .leaderboard tbody .age-reduction:not(.skeleton-shimmer){ font-size:1.0625rem; }
+}
+/* On the full board the width a turn adds, and a tablet's empty middle, go
+   to the athlete's badges. They keep the desktop's count (three and "+N")
+   and show all together or not at all, in what the name leaves: a name never
+   wraps for them. Each is the 44px touch size linked badges have below 900px. */
+@media (max-width: 932px) and (max-height: 480px) and (orientation: landscape), (min-width: 769px) and (max-width: 900px){
+    html body main[data-leaderboard-page="full"] :is(#athleteLeaderboard, .leaderboard) table tbody tr[data-athlete-name] > td.athlete-td{
+        display:flex; align-items:center; column-gap:8px;
+        & > .portrait-wrapper{ flex:none; }
+        & > .athlete-identity{ flex:0 1 auto; }
+        & > .badge-section{
+            container:lb-badges / inline-size;
+            /* One column for every row, ending where the results begin. */
+            display:flex; flex:1 1 0; flex-wrap:nowrap; justify-content:flex-end; min-width:0; gap:.4rem;
+        }
+        & > .badge-section > .badge-class{ min-width:44px; min-height:44px; }
+    }
+    @container lb-badges (width < calc(4 * 44px + 3 * .4rem)){ html body .badge-section:has(> :nth-child(4)) > *{ display:none; } }
+    @container lb-badges (width < calc(3 * 44px + 2 * .4rem)){ html body .badge-section:has(> :nth-child(3)) > *{ display:none; } }
+    @container lb-badges (width < calc(2 * 44px + .4rem)){ html body .badge-section:has(> :nth-child(2)) > *{ display:none; } }
+    @container lb-badges (width < 44px){ html body .badge-section > *{ display:none; } }
+}
+
 /* =========================
    15) Athlete dialog data: one analytics view
    =========================
